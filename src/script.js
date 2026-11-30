@@ -24,6 +24,13 @@ export const VISUAL_STYLES = {
     suffix:
       'Chinese ink wash painting, expressive brush strokes, generous negative space, monochrome with one restrained accent color, rice paper grain, vertical composition, no text, no seal, no calligraphy',
   },
+  flatStory: {
+    label: '扁平插画',
+    // 画幅不写进后缀：同一个风格要能出竖屏也要能出横屏，画幅由 composePrompt 按宽高追加
+    aspectless: true,
+    suffix:
+      'flat vector cartoon illustration, comic book style, every shape closed by a uniform bold dark outline, every surface filled with one flat unshaded colour, no gradients, no highlights, no metallic rendering, no texture, no airbrush',
+  },
   dark: {
     label: '暗调悬疑',
     suffix:

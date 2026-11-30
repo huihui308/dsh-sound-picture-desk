@@ -9,7 +9,54 @@ function trimSlash(value) {
 export function buildPrompt(content, styleId) {
   const style = VISUAL_STYLES[styleId] ?? VISUAL_STYLES.cinematic
   const body = String(content ?? '').trim().replace(/\s+/g, ' ')
-  return `${body}. ${style.suffix}`
+  // 无画幅风格（扁平插画那类）的 suffix 里不含画幅，这里补默认竖屏，避免老路径出无画幅提示词
+  const tail = style.aspectless ? `${style.suffix}, ${ASPECT_FALLBACK}` : style.suffix
+  return `${body}. ${tail}`
+}
+
+const ASPECT_FALLBACK = 'vertical 9:16 composition'
+
+/**
+ * 由生图宽高算画幅短语。以前画幅写死在各风格后缀里，横屏项目只能靠改源码。
+ * 容差留给常见近似值（1024×1792 与 1080×1920 都是 9:16）。
+ */
+export function aspectPhrase(width, height) {
+  const w = Number(width)
+  const h = Number(height)
+  if (!(w > 0) || !(h > 0)) return ASPECT_FALLBACK
+  const ratio = w / h
+  const near = (target, tol = 0.03) => Math.abs(ratio - target) <= tol
+  if (near(9 / 16)) return ASPECT_FALLBACK
+  if (near(16 / 9)) return 'wide 16:9 cinematic framing'
+  if (near(1)) return 'square 1:1 composition'
+  if (near(4 / 3)) return 'landscape 4:3 composition'
+  if (near(3 / 4)) return 'portrait 3:4 composition'
+  if (near(21 / 9)) return 'ultrawide 21:9 composition'
+  return ratio < 1 ? `vertical ${w}x${h} composition` : `landscape ${w}x${h} composition`
+}
+
+/**
+ * 六段式拼装：风格 / 光 / 骨架 / 主体 / 背景 / 正文 + 画幅。
+ *
+ * 为什么分段而不是拼成一句：模型对长提示词的注意力会衰减，段首才是真正被读到的地方。
+ * 实测（WW2 解说复刻，7 个镜头）里，光和骨架两段缺失是画面失控的主因——
+ * 不写光就是平均光，不写地平线和占比，主体就撑满画面。
+ *
+ * spec: { body, lighting, frame, subject, background }
+ */
+export function composePrompt(spec, styleId, { width, height } = {}) {
+  const src = typeof spec === 'string' ? { body: spec } : (spec ?? {})
+  const style = VISUAL_STYLES[styleId] ?? VISUAL_STYLES.cinematic
+  const body = String(src.body ?? '').trim().replace(/\s+/g, ' ')
+  const blocks = [style.suffix]
+  if (src.lighting) blocks.push(`Lighting: ${String(src.lighting).trim()}`)
+  if (src.frame) blocks.push(`Frame: ${String(src.frame).trim()}`)
+  if (src.subject) blocks.push(`Subject: ${String(src.subject).trim()}`)
+  if (src.background) blocks.push(`Background: ${String(src.background).trim()}`)
+  if (body) blocks.push(body)
+  // 无画幅风格才追加画幅：老风格后缀里已经带着自己的画幅，重复追加会互相打架
+  if (style.aspectless) blocks.push(aspectPhrase(width, height))
+  return blocks.join('\n\n')
 }
 
 /** MiniMax 原生接口的 prompt 上限（官方 1500 字符，超了整个请求直接 400）。 */
@@ -251,12 +298,15 @@ async function generateMinimaxNative({ endpoint, key, model, prompt, suffix, wid
 }
 
 /** 生成一张分镜图，返回图片字节（PNG/JPEG 不论，调用方会统一规范化）。 */
-export async function generateImage(settings, secrets, { content, width, height, signal }) {
+export async function generateImage(settings, secrets, { content, spec, width, height, signal }) {
   const endpoint = settings.imageEndpoint
   const model = settings.imageModel
   const key = secrets?.imageKey
   const style = VISUAL_STYLES[settings.visualStyle] ?? VISUAL_STYLES.cinematic
-  const prompt = buildPrompt(content, settings.visualStyle)
+  // spec 走六段拼装；只有 content 的老路径保持原样，线上竖屏流程不受影响
+  const prompt = spec
+    ? composePrompt({ ...spec, body: spec.body ?? content }, settings.visualStyle, { width, height })
+    : buildPrompt(content, settings.visualStyle)
   return isMinimaxNativeModel(model)
     ? generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
     : generatePlatform({ endpoint, key, model, prompt, width, height, signal })
