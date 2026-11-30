@@ -84,3 +84,18 @@ test('缺三段时只用 Subject 一段，不产生空行', () => {
   }, 3)
   assert.equal(shots[0].prompt, 'Subject: 一盏台灯')
 })
+
+
+test('一句一镜：批次输入带句子序号，逐句清洗按句数补齐', async () => {
+  const { buildSentenceBatchPrompt, normalizeSentencePrompts } = await import('../src/shots.js')
+  const requested = [
+    { idx: 0, text: 'A。B。', sentences: ['A。', 'B。'] },
+    { idx: 1, text: 'C。', sentences: ['C。'] },
+  ]
+  const prompt = buildSentenceBatchPrompt(requested)
+  assert.match(prompt, /\[0\] A。/)
+  assert.match(prompt, /\[1\] B。/)
+  const got = normalizeSentencePrompts({ segments: [{ idx: 0, prompts: [' 一 ', '二'] }] }, requested)
+  assert.deepEqual(got.get(0), ['一', '二'])
+  assert.equal(got.has(1), false)
+})

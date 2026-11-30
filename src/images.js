@@ -3,6 +3,8 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { readFile } from 'node:fs/promises'
+
 import { VISUAL_STYLES } from './script.js'
 
 function trimSlash(value) {
@@ -531,15 +533,75 @@ async function generateMinimaxNative({ endpoint, key, model, prompt, suffix, wid
 }
 
 /** 生成一张分镜图，返回图片字节（PNG/JPEG 不论，调用方会统一规范化）。 */
-export async function generateImage(settings, secrets, { content, spec, width, height, seed, signal }) {
+/**
+ * 本机 Qwen 的参考图通道：走原生 /generate（不是 OpenAI 兼容端点），
+ * 把上传的真照片作为参考，专门治「日军军装被画成中国军装」这类形制问题。
+ */
+async function generateLocalReference({ endpoint, prompt, references, width, height, seed, signal }) {
+  const base = trimSlash(endpoint).replace(/\/v1$/i, '')
+  const response = await fetch(`${base}/generate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      prompt,
+      images: references,
+      width,
+      height,
+      return_b64: true,
+      ...(Number.isInteger(seed) ? { seed } : {}),
+    }),
+    signal,
+  })
+  const raw = await response.text()
+  if (!response.ok) throw new Error(`本机参考图生图失败（HTTP ${response.status}）：${raw.slice(0, 200)}`)
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('本机参考图生图返回的不是 JSON')
+  }
+  const b64 = parsed?.images?.[0]?.b64 || parsed?.images_b64?.[0]
+  if (typeof b64 === 'string' && b64) {
+    return Buffer.from(b64.replace(/^data:image\/[\w.+-]+;base64,/, ''), 'base64')
+  }
+  const path = parsed?.images?.[0]?.path
+  if (typeof path === 'string' && path) return readFile(path)
+  throw new Error('本机参考图生图没有返回图片')
+}
+
+/**
+ * 角色锁：长解说一条两百多张图，人物必须长一个样。
+ * 把角色设定插在风格段之后、内容段之前——风格决定媒介，角色决定这一张里站着谁。
+ */
+export function attachCharacter(prompt, character) {
+  const lock = String(character ?? '').trim().slice(0, 400)
+  if (!lock) return prompt
+  const block = `Character lock (must look identical in every frame): ${lock}`
+  const parts = String(prompt ?? '').split('\n\n')
+  if (parts.length <= 1) return `${prompt}\n\n${block}`
+  return [parts[0], block, ...parts.slice(1)].join('\n\n')
+}
+
+export async function generateImage(settings, secrets, { content, spec, width, height, seed, signal, references = [] }) {
   const endpoint = settings.imageEndpoint
   const model = settings.imageModel
   const key = secrets?.imageKey
   const style = VISUAL_STYLES[settings.visualStyle] ?? VISUAL_STYLES.cinematic
   // spec 走完整六段拼装；老 content 路径也按请求宽高构建，避免横屏仍拿到竖屏约束。
-  const prompt = spec
+  const rawPrompt = spec
     ? composePrompt({ ...spec, body: spec.body ?? content }, settings.visualStyle, { width, height })
     : buildPrompt(content, settings.visualStyle, { width, height })
+  const prompt = attachCharacter(rawPrompt, settings.character)
+  const refs = Array.isArray(references) ? references.filter(Boolean).slice(0, 2) : []
+  // 只有本机 Qwen 原生接口吃参考图；平台通道忽略参考图，走原来的协议。
+  if (refs.length && isLocalEndpoint(endpoint) && !isMinimaxNativeModel(model)) {
+    try {
+      return await generateLocalReference({ endpoint, prompt, references: refs, width, height, seed, signal })
+    } catch (err) {
+      // 参考图失败就退回纯文生图：照片是加分项，不能把整张图卡死
+      console.warn?.('[sound-picture-desk] 参考图生图失败，退回文生图：', err?.message ?? err)
+    }
+  }
   return isMinimaxNativeModel(model)
     ? generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
     : generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal })

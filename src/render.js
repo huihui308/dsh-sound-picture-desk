@@ -61,6 +61,39 @@ async function probeStreamDuration(file) {
   return probeDuration(file)
 }
 
+/**
+ * 读一段音频里的静音区间。一句一镜靠它把图片切换点放到停顿处，而不是按字数硬切。
+ * 解析失败返回空数组：调用方会退回按字数分配，不会让整片失败。
+ */
+export async function probePauses(file, { noise = '-35dB', min = 0.12 } = {}) {
+  try {
+    const { stderr } = await run(FFMPEG, [
+      '-hide_banner', '-nostats', '-i', file,
+      '-af', `silencedetect=noise=${noise}:d=${min}`,
+      '-f', 'null', '-',
+    ], { timeout: 60_000 })
+    const rows = []
+    let start = null
+    for (const line of String(stderr).split('\n')) {
+      const begin = /silence_start: ([\d.]+)/.exec(line)
+      if (begin) start = Number(begin[1])
+      const end = /silence_end: ([\d.]+)/.exec(line)
+      if (end && start !== null) {
+        rows.push({ start, end: Number(end[1]) })
+        start = null
+      }
+    }
+    if (start !== null) {
+      const total = await probeDuration(file)
+      if (total > start) rows.push({ start, end: total })
+    }
+    return rows
+  } catch {
+    return []
+  }
+}
+
+
 function even(value) {
   const n = Math.round(value)
   return n % 2 === 0 ? n : n + 1
@@ -236,6 +269,91 @@ export async function renderShot({ image, audio, output, seconds, width, height,
 }
 
 /**
+ * 一句一镜的单镜：只出画面，不带音轨。同段的多句先各自成片，拼好再整体套上段音频。
+ * 时长按帧给，句界量化到整帧后不会和字幕差半帧。
+ */
+export async function renderShotClip({ image, output, frames, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
+  await resolveEncoder()
+  const w = even(width)
+  const h = even(height)
+  const count = Math.max(2, Math.round(Number(frames) || 2))
+  const mode = motion || (kenBurns === false ? 'none' : 'zoom-in')
+  const gradeFilter = GRADES[grade] ?? null
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-framerate', '30', '-i', image]
+
+  if (mode === 'none') {
+    const vf = [
+      `scale=${w}:${h}:force_original_aspect_ratio=increase`,
+      `crop=${w}:${h}`,
+      gradeFilter,
+      'format=yuv420p',
+    ].filter(Boolean).join(',')
+    args.push('-vf', vf)
+  } else {
+    // 每镜固定推近 7%：短句 2 秒和长句 8 秒的运镜速度一致，不会短句几乎不动
+    const inc = 0.07 / count
+    const maxZoom = 1 + inc * count
+    const z = mode === 'zoom-out'
+      ? `'if(eq(on,0),${maxZoom.toFixed(4)},max(zoom-${inc.toFixed(7)},1.001))'`
+      : `'min(zoom+${inc.toFixed(7)},${maxZoom.toFixed(4)})'`
+    const vf = [
+      `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase`,
+      `crop=${w * 2}:${h * 2}`,
+      `zoompan=z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${count}:s=${w}x${h}:fps=30`,
+      gradeFilter,
+      'format=yuv420p',
+    ].filter(Boolean).join(',')
+    args.push('-vf', vf)
+  }
+
+  args.push(...encoderArgsSync(), '-r', '30', '-frames:v', String(count), '-an', output)
+  try {
+    await run(FFMPEG, args, { signal })
+  } catch (err) {
+    if (!isHardwareEncoderFailure(err?.message)) throw err
+    markHardwareBroken(err?.message)
+    try {
+      onHardwareFallback?.()
+    } catch {}
+    await run(FFMPEG, swapToCpuEncoder(args), { signal })
+  }
+  return output
+}
+
+/** 把硬件编码参数换成 CPU：与 renderShot 的降级走同一套替换规则。 */
+function swapToCpuEncoder(args) {
+  const rebuilt = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '-c:v') {
+      rebuilt.push(...CPU_ENCODER_ARGS)
+      i += 1
+      while (i + 1 < args.length && ['-preset', '-cq', '-global_quality', '-q:v', '-b:v', '-maxrate', '-bufsize', '-quality', '-qp_i', '-qp_p'].includes(args[i + 1])) i += 2
+      continue
+    }
+    rebuilt.push(args[i])
+  }
+  return rebuilt
+}
+
+/** 把同段多句的无声镜头拼好，再套上这一段的旁白（补齐到段长）。 */
+export async function muxSegmentAudio({ video, audio, output, seconds, signal }) {
+  const duration = segmentSpan(seconds)
+  const pad = `apad=whole_dur=${duration.toFixed(6)},atrim=duration=${duration.toFixed(6)}`
+  await run(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', video, '-i', audio,
+    '-map', '0:v', '-map', '1:a',
+    '-c:v', 'copy',
+    '-af', pad,
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    '-t', duration.toFixed(6),
+    '-movflags', '+faststart',
+    output,
+  ], { signal })
+  return output
+}
+
+/**
  * 带淡入淡出的拼接：xfade 必须重编码，所以只在用户开了转场时走这条。
  * 逐段两两合并，避免一次性塞几十个输入。
  */
@@ -397,7 +515,17 @@ export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } 
   for (const row of segments) {
     const text = String(row.text ?? '').trim()
     const span = segmentSpan(row.audioSecs)
-    if (text) {
+    const shots = Array.isArray(row.shots) ? row.shots : []
+    if (shots.length) {
+      // 一句一镜：直接用合成时算出的句界，不再按字数比例猜
+      for (const shot of shots) {
+        const cueText = String(shot.text ?? '').trim()
+        if (!cueText) continue
+        const start = Math.max(0, Number(shot.start) || 0)
+        const end = Math.min(span, Math.max(start + 0.2, Number(shot.end) || 0))
+        cues.push({ start: cursor + start, end: cursor + end, text: cueText })
+      }
+    } else if (text) {
       const parts = splitCues(text, maxChars)
       const totalChars = parts.reduce((sum, part) => sum + part.length, 0) || 1
       let at = cursor

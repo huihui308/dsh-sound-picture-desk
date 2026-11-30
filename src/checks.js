@@ -6,7 +6,7 @@
 //
 // 同一套判据给三方用：界面（GET /sound-picture-desk/checks）、命令行
 // （scripts/check.js）、agent（直接读 JSON）。所以这里只做纯函数，不碰文件、不碰网络。
-import { RAW_TEXT_MAX, expectedSegmentChars } from './script.js'
+import { RAW_TEXT_MAX, chapterChars, expectedSegmentChars } from './script.js'
 
 /** 判据版本：加了新规则就改它，方便对照「这条片子是按哪版标准体检的」。 */
 export const CHECK_VERSION = '2026-11-30'
@@ -73,7 +73,11 @@ export function runChecks(item, settings = {}) {
   const title = String(item?.title ?? '').trim()
 
   const segmentSeconds = Math.min(90, Math.max(12, Number(settings?.segmentSeconds) || 40))
-  const expected = expectedSegmentChars(segmentSeconds)
+  // 长解说的段是一章（60–120 秒），不能套短视频 260 字的总上限，否则每段都被判「拖长」
+  const isLong = item?.format === 'long' || settings?.format === 'long'
+  const expected = isLong ? chapterChars(segmentSeconds, item?.language) : expectedSegmentChars(segmentSeconds)
+  // 一句一镜时长解说：画面描述在句层，段上没有 imagePrompt 是正常的
+  const sentenceMode = (settings?.shotMode ?? item?.settings?.shotMode) === 'sentence'
 
   // ── 材料 ────────────────────────────────────────────────────────────────
   const rawText = String(item?.rawText ?? '').trim()
@@ -118,7 +122,7 @@ export function runChecks(item, settings = {}) {
       }
     }
 
-    if (!String(segment?.imagePrompt ?? '').trim() && !segment?.imagePath) {
+    if (!sentenceMode && !String(segment?.imagePrompt ?? '').trim() && !segment?.imagePath) {
       push('warn', 'image-prompt', `第 ${no} 段没有画面描述`, '出图时会拿旁白前 400 字兜底，画出来的东西多半不对。',
         { ...where, hint: '在分镜图页补一句「谁、在哪、在做什么」。' })
     }
@@ -152,9 +156,11 @@ export function runChecks(item, settings = {}) {
   // ── 标题 ────────────────────────────────────────────────────────────────
   if (title) {
     const length = chars(title)
-    if (length > TITLE_MAX) {
+    // 长解说标题是横屏 YouTube 列表里的一行，能放 40 字上下；竖屏才卡 22 字
+    const titleMax = isLong ? 45 : TITLE_MAX
+    if (length > titleMax) {
       push('warn', 'title-long', '标题偏长',
-        `${length} 字，竖屏列表里会折行或被截断（建议 ${TITLE_MAX} 字以内）。`,
+        `${length} 字，${isLong ? '横屏标题建议' : '竖屏列表里会折行或被截断（建议'} ${titleMax} 字以内）。`,
         { hint: '把背景信息挪进角度，标题只留冲突或结果。' })
     }
     if (!HOOK_RE.test(title)) {

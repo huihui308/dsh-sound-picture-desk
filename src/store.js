@@ -39,8 +39,14 @@ export const DEFAULT_SETTINGS = {
   coverInVideo: true,
   width: 1080,
   height: 1920,
-  imageWidth: 1024,
-  imageHeight: 1792,
+  imageWidth: 1152,
+  imageHeight: 2048,
+  // 一句一镜：出图前把每段按句切开；老项目没有这个字段时仍按段出图
+  shotMode: 'segment',
+  // 体裁：short = 竖屏短视频（默认），long = 长解说（10–30 分钟，先大纲再扩写）
+  format: 'short',
+  // 角色锁：写进每张图的提示词，跨几百镜保持一致；空 = 不锁
+  character: '',
   burnSubtitles: false,
   kenBurns: false,
   motion: 'none',
@@ -62,7 +68,10 @@ export function stageOf(item) {
   if (!segments.length) return 'idea'
   if (item?.render?.path) return 'rendered'
   const allVoiced = segments.every(row => row.audioPath && row.audioSecs > 0)
-  const allImaged = segments.every(row => row.imagePath)
+  // 一句一镜的段要每一句都有图；没有 shots 的老项目仍按段判
+  const allImaged = segments.every(row => (Array.isArray(row.shots) && row.shots.length
+    ? row.shots.every(shot => shot.imagePath)
+    : row.imagePath))
   if (allVoiced && allImaged) return 'imaged'
   if (allVoiced) return 'voiced'
   return 'scripted'

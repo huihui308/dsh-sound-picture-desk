@@ -19,7 +19,7 @@ const CANDIDATES = [
   {
     id: 'h264_nvenc',
     label: 'NVIDIA NVENC',
-    args: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '21'],
+    args: ['-c:v', 'h264_nvenc', '-preset', 'p6', '-cq', '19'],
     platform: 'any',
   },
   {
@@ -39,7 +39,7 @@ const CANDIDATES = [
 const CPU = {
   id: 'libx264',
   label: 'CPU（x264）',
-  args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21'],
+  args: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'],
   platform: 'any',
   hardware: false,
 }

@@ -55,9 +55,17 @@ export function normalizeNewIdea(input = {}) {
   const body = input && typeof input === 'object' ? input : {}
   const title = String(body.title ?? '').trim().slice(0, 120)
   if (!title) return { error: '先写个标题' }
+  // 长解说候选带章节骨架：收进池子时不能丢，否则下次开工只剩一个标题
+  const chapters = (Array.isArray(body.chapters) ? body.chapters : [])
+    .map(name => String(name ?? '').trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 13)
   return {
     idea: {
       title,
+      chapters,
+      minutes: Math.max(0, Math.min(30, Math.round(Number(body.minutes) || 0))),
+      thumbnail: String(body.thumbnail ?? '').trim().slice(0, 60),
       angle: String(body.angle ?? '').trim().slice(0, 300),
       kind: String(body.kind ?? 'history').slice(0, 20),
       region: String(body.region ?? '').trim().slice(0, 20),
@@ -82,3 +90,71 @@ export function normalizeIdeaCandidates(parsed, limit = 6) {
     .filter(row => row.title)
     .slice(0, limit)
 }
+
+// ------------------------------------------------------------------ 长解说选题
+
+/**
+ * 长解说（12–22 分钟）的选题：和短视频那一套不是同一种题。
+ * 基准取自 David 点赞的一批 YouTube 历史长解说（Genius History / The Entire War /
+ * Stickman Shogun / Ink Explainer），共同点是「一个反常问题 + 一段完整时间线 + 10 章上下」，
+ * 标题几乎都是「整个 X 的历史，为什么 Y」这种架子，而不是「XX 简介」。
+ */
+export const LONG_IDEA_SYSTEM = `你在给一个「用十几分钟讲完一整段历史」的长解说频道想选题。观众点进来是想一次听懂一件事，不是来听综述。
+
+硬要求：
+1. 每条能撑 12–22 分钟，拆 10–13 章；chapters 一章一句，按时间或因果推进。
+2. 标题必须有钩子，并且指向具体对象。可用这几种骨架：
+   - 整个 X 的历史，为什么 Y（通史 + 反常问题）
+   - 为什么 X 领先了几百年，却输掉了 Y（反差）
+   - 某个朝代/阶层的一天到底怎么过（日常史）
+   - X 是怎么丢掉 Y 的（失败复盘）
+   不要「XX 的历史」「XX 简介」这种没有钩子的标题。
+3. 每一章都要落到具体事件、制度、器物或数字，不许「背景介绍」「影响深远」这种空章。
+4. hook 一句话说清反常识在哪，40 字以内；thumbnail 是缩略图上那行大字，4–8 个字，摘出来也能单独成立。
+5. 人名、地名、年份不确定就换成确定的说法，绝不编造。source 写书名篇名，想不出就留空。
+6. 不要和已有选题重复，换个说法重述也不行。
+
+只输出 JSON，不要别的文字：
+{"ideas":[{"title":"...","hook":"...","minutes":18,"thumbnail":"...","chapters":["...","..."],"source":"..."}]}`
+
+/** 拼长解说的选题 prompt。 */
+export function buildLongIdeaPrompt({ region, era, field, taken = [], count = 3, language = 'zh' }) {
+  const scope = [region, era, field].filter(Boolean).join(' · ') || '不限地域 / 时代 / 领域'
+  // 英文频道（YouTube 长解说的主流写法）标题、章节、钩子全用英文，别中英混排
+  const langLine = language === 'en'
+    ? '语言：标题、hook、章节名、thumbnail 全部用英文写，给英语观众看。\n'
+    : ''
+  const lock = region ? `地域是硬约束：所有候选都必须属于${region}的历史，一条都不能跑题。\n` : ''
+  const lines = taken.map((title, index) => `${index + 1}. ${title}`).join('\n')
+  return `补这个范围：${scope}
+${lock}${langLine}每条都是长解说：12–22 分钟，10–13 章，章与章之间要能接成一条时间线或因果链。
+
+已经有这些选题，必须避开：
+${taken.length ? lines : '（池子还是空的）'}
+
+给 ${count} 条。`
+}
+
+/** 长解说候选的清洗：分钟数夹到 12–22，章节名去空、限 13 章。 */
+export function normalizeLongIdeaCandidates(parsed, limit = 4) {
+  const list = Array.isArray(parsed?.ideas) ? parsed.ideas : []
+  return list
+    .map(row => {
+      const chapters = (Array.isArray(row?.chapters) ? row.chapters : [])
+        .map(name => String(name ?? '').trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 13)
+      return {
+        title: String(row?.title ?? '').trim().slice(0, 120),
+        angle: String(row?.hook ?? row?.angle ?? '').trim().slice(0, 300),
+        hook: String(row?.hook ?? '').trim().slice(0, 300),
+        thumbnail: String(row?.thumbnail ?? '').trim().slice(0, 60),
+        minutes: Math.max(12, Math.min(22, Math.round(Number(row?.minutes) || 18))),
+        chapters,
+        source: String(row?.source ?? '').trim().slice(0, 300),
+      }
+    })
+    .filter(row => row.title && row.chapters.length >= 3)
+    .slice(0, limit)
+}
+

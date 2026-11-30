@@ -1,6 +1,7 @@
 // 说书稿：把一个题材写成能念出来的分段旁白，每段配一个可画的画面提示词。
 import { callModel, extractJson } from './llm.js'
 import { newId } from './store.js'
+import { splitSentences } from './sentences.js'
 
 /** 视觉风格预设。风格后缀由代码追加，模型只负责画面内容，换风格不用重写稿。 */
 export const VISUAL_STYLES = {
@@ -35,6 +36,14 @@ export const VISUAL_STYLES = {
     label: '暗调悬疑',
     suffix:
       'moody low-key cinematic still, hard rim light, deep shadow with retained shadow detail and midtone separation, desaturated cool palette with one warm practical source, film grain, no text, no watermark',
+  },
+  // 长解说基准（Genius History / Ink Explainer 那一类）：扁平、粗描边、单色块。
+  // 画面复杂度低，换来的是跨两百多镜还能长一个样，角色一致性全压在轮廓和配色上。
+  flatExplain: {
+    label: '扁平解说',
+    aspectless: true,
+    suffix:
+      'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
   },
 }
 
@@ -241,3 +250,220 @@ export async function writeScript(ctx, { topic, rawText, settings, signal, route
     segments,
   }
 }
+
+
+// ------------------------------------------------------------------ 长解说（15–25 分钟）
+
+/**
+ * 长解说不是把短视频写长，是两种结构：
+ * 短视频一段一个转折；长解说先有章，章里再落句。
+ * 基准是 David 点赞的那批历史长解说——一句一镜（4–6 秒）、10 章上下、每章 1–2 分钟。
+ */
+export const LONG_FORM = {
+  minMinutes: 10,
+  maxMinutes: 30,
+  minChapters: 6,
+  maxChapters: 13,
+  chaptersPerBatch: 3,
+}
+
+/** 一章的秒数 → 旁白预算：中文按 4.2 字/秒，英文按词。 */
+export function chapterChars(seconds, language = 'zh') {
+  const secs = Math.max(30, Math.min(150, Number(seconds) || 90))
+  return language === 'en' ? Math.round(secs * 2.6) : Math.round(secs * 4.2)
+}
+
+export function buildOutlineSystem(language = 'zh') {
+  const langHint = language === 'en'
+    ? '\n语言：全英文，给英语观众听；历史名词用通行英文写法。'
+    : ''
+  return `你是长解说的总编剧。先搭骨架，不写正文。
+
+给出一部片子的标题、一句话立意，和 10–13 章。每章要有：
+- title：章节名，8–14 字，必须是具体的事件、制度、器物或问题；禁止「背景介绍」「历史影响」这类空章。
+- seconds：这一章讲多久，60–110 秒。
+- beats：3–5 个必须讲到的具体事实（人名、年份、数字、器物、动作），写成短句。
+
+结构硬要求：
+1. 第 1 章在 30 秒内抛出反常识的问题或结论，禁止从「很久以前」开始铺。
+2. 中段按时间或因果推进，每章回答一个「为什么」或「怎么做到」，章与章不许重复同一个论点。
+3. 最后两章收束：先给一个反直觉的结论，再给一个今天还能看到的痕迹。
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint}
+
+只输出 JSON，不要解释：
+{"title":"...","angle":"一句话立意","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}`
+}
+
+export function buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language = 'zh' }) {
+  const lines = [
+    language === 'en' ? `Topic: ${topic}` : `题材：${topic}`,
+    `目标时长：${minutes} 分钟；分 ${chapterCount} 章。`,
+  ]
+  if (references?.length) {
+    lines.push('', '参考作品（学它们的选题角度、章节推进和开场钩子，不要照搬内容）：',
+      ...references.map(ref => `- ${ref.title ? `${ref.title}｜` : ''}${ref.url}`))
+  }
+  if (rawText && String(rawText).trim()) {
+    const material = String(rawText).trim()
+    lines.push('', '原始材料（按它写，不要偏离）：', '', material.slice(0, RAW_TEXT_MAX))
+  }
+  return lines.join('\n')
+}
+
+/** 大纲清洗：章数、秒数、beats 都夹到可用区间；总时长按目标重分配。 */
+export function normalizeOutline(parsed, { minutes = 18, language = 'zh' } = {}) {
+  const raw = Array.isArray(parsed?.chapters) ? parsed.chapters : []
+  const chapters = raw
+    .map(row => ({
+      title: String(row?.title ?? '').trim().slice(0, 40),
+      seconds: Math.max(45, Math.min(120, Math.round(Number(row?.seconds) || 90))),
+      beats: (Array.isArray(row?.beats) ? row.beats : [])
+        .map(beat => String(beat ?? '').trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 5),
+    }))
+    .filter(row => row.title && row.beats.length)
+    .slice(0, LONG_FORM.maxChapters)
+  if (chapters.length < LONG_FORM.minChapters) {
+    throw new Error(`大纲只给了 ${chapters.length} 章，至少要 ${LONG_FORM.minChapters} 章才撑得起长解说，重试一次`)
+  }
+  // 总秒数按目标时长重分配：模型常把每章都写成 90 秒，13 章就 19.5 分钟，和 12 分钟的目标对不上
+  const want = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(minutes) || 18)) * 60
+  const sum = chapters.reduce((total, row) => total + row.seconds, 0)
+  const scale = sum > 0 ? want / sum : 1
+  for (const row of chapters) row.seconds = Math.max(45, Math.min(120, Math.round(row.seconds * scale)))
+  return {
+    title: String(parsed?.title ?? '').trim().slice(0, 60),
+    angle: String(parsed?.angle ?? '').trim().slice(0, 200),
+    chapters,
+  }
+}
+
+export function buildChapterSystem(language = 'zh') {
+  const langHint = language === 'en'
+    ? '\n语言：全英文，短句，一句一个意思；不要中文式排比。'
+    : ''
+  return `你是长解说撰稿人。给你几章大纲，把每章写成可以直接念的旁白。
+
+规则：
+1. 每章 6–10 句，每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。
+2. 只写这一章 beats 里的具体事实；数字拿不准就写「大约」，不编精确值。
+3. 句子之间靠事实推进，禁止「接下来」「让我们看看」「话虽如此」这类过场话。
+4. 每章最后一句留扣子，指向下一章要回答的问题。
+5. 不写章节标题、不写小标题、不写「画面：」这类提示。
+6. 每章另给 image：这一章最有代表性的一个画面，25–60 字，只写看得见的主体、动作、环境、光。${langHint}
+
+只输出 JSON：
+{"chapters":[{"idx":0,"text":"这一章的旁白","image":"这一章的画面"}]}`
+}
+
+export function buildChapterBatchPrompt({ chapters, topic, previousTail, language = 'zh' }) {
+  const lines = [language === 'en' ? `Episode topic: ${topic}` : `这一期的题材：${topic}`]
+  if (previousTail) lines.push('', `上一章的结尾（这一章要接住它）：${previousTail}`)
+  chapters.forEach((chapter, index) => {
+    lines.push('', `【第 ${index} 章】${chapter.title}（约 ${chapter.seconds} 秒，${chapterChars(chapter.seconds, language)} 字）`)
+    lines.push('必须讲到的：')
+    chapter.beats.forEach(beat => lines.push(`- ${beat}`))
+  })
+  return lines.join('\n')
+}
+
+export function normalizeChapterExpand(parsed, chapters) {
+  const rows = Array.isArray(parsed?.chapters) ? parsed.chapters : []
+  const out = []
+  for (const row of rows) {
+    const idx = Number(row?.idx)
+    if (!Number.isInteger(idx) || idx < 0 || idx >= chapters.length) continue
+    const text = String(row?.text ?? '').trim()
+    if (!text) continue
+    out.push({
+      idx,
+      text,
+      image: String(row?.image ?? '').trim().slice(0, 300),
+    })
+  }
+  return out.sort((a, b) => a.idx - b.idx)
+}
+
+/** 一章的旁白按句子打包成若干段：每段不超过目标字数的 1.05 倍，给 TTS 留余量。 */
+export function packChapterSegments(text, seconds, language = 'zh') {
+  const sentences = splitSentences(text)
+  if (!sentences.length) return []
+  const budget = Math.max(60, chapterChars(seconds, language))
+  const chunks = []
+  let current = ''
+  for (const sentence of sentences) {
+    const next = current ? `${current}${sentence}` : sentence
+    // 中文句子间不需要空格；英文靠原句里的空格已经带了
+    if (current && next.length > budget * 1.05) {
+      chunks.push(current)
+      current = sentence
+    } else {
+      current = next
+    }
+  }
+  if (current) chunks.push(current)
+  return chunks
+}
+
+/**
+ * 长解说写稿：大纲 → 分批扩写 → 每章按句打包成段。
+ * 返回结构和 writeScript 一样（segments 可直接进现有流水线），多一个 outline 供界面显示。
+ */
+export async function writeLongScript(ctx, { topic, rawText, settings, signal, route, references, onProgress, language = 'zh' }) {
+  const minutes = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(settings?.targetMinutes) || 18))
+  const chapterCount = Math.max(8, Math.min(LONG_FORM.maxChapters, Math.round(minutes * 0.65)))
+  if (onProgress) onProgress({ reasoning: 0, text: 0, phase: 'outline' })
+  const outlineCall = await callModel(ctx, {
+    system: buildOutlineSystem(language),
+    user: buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language }),
+    maxTokens: 8000,
+    signal,
+    route,
+    onProgress,
+  })
+  const outline = normalizeOutline(extractJson(outlineCall.text), { minutes, language })
+  if (!outline.title) outline.title = String(topic).slice(0, 60)
+  const segments = []
+  let tail = ''
+  for (let i = 0; i < outline.chapters.length; i += LONG_FORM.chaptersPerBatch) {
+    const batch = outline.chapters.slice(i, i + LONG_FORM.chaptersPerBatch)
+    const call = await callModel(ctx, {
+      system: buildChapterSystem(language),
+      user: buildChapterBatchPrompt({ chapters: batch, topic: outline.title || topic, previousTail: tail, language }),
+      maxTokens: Math.min(24000, 2000 + batch.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
+      signal,
+      route,
+      onProgress,
+    })
+    const rows = normalizeChapterExpand(extractJson(call.text), batch)
+    if (!rows.length) throw new Error('扩写返回的章节对不上号，重试一次')
+    for (const row of rows) {
+      const chapter = batch[row.idx]
+      const chunks = packChapterSegments(row.text, chapter.seconds, language)
+      chunks.forEach((text, index) => {
+        segments.push({
+          id: newId('seg'),
+          idx: segments.length,
+          text,
+          // 一句一镜时这个字段不参与；按段出图时才用，多段共用一张代表图
+          imagePrompt: index === 0 ? row.image : '',
+          chapter: chapter.title,
+          imagePath: null,
+          audioPath: null,
+          audioSecs: 0,
+          error: null,
+        })
+      })
+      tail = row.text.slice(-80)
+    }
+  }
+  if (segments.length < 4) throw new Error('长解说只落出几段，重试一次或换个题材')
+  return {
+    title: outline.title || String(topic).slice(0, 40),
+    angle: outline.angle,
+    segments,
+    outline,
+  }
+}
+

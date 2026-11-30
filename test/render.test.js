@@ -69,6 +69,25 @@ test('layoutCues/buildSrt/buildAss 时间轴 = 量化 span 累加 - overlap + of
   assert.match(ass, /PlayResY: 1920/)
 })
 
+test('一句一镜：有 shots 时字幕直接用句界，不再按字数比例切', () => {
+  const segments = [{
+    text: '第一句。第二句更长一些。',
+    audioSecs: 4,
+    shots: [
+      { text: '第一句。', start: 0, end: 1.5 },
+      { text: '第二句更长一些。', start: 1.5, end: 4 },
+    ],
+  }]
+  const cues = layoutCues(segments, 17, { offset: 2 })
+  assert.equal(cues.length, 2)
+  assert.ok(Math.abs(cues[0].start - 2) < 1e-9)
+  assert.ok(Math.abs(cues[0].end - 3.5) < 1e-9)
+  assert.ok(Math.abs(cues[1].start - 3.5) < 1e-9)
+  assert.ok(Math.abs(cues[1].end - 6) < 1e-9)
+  const srt = buildSrt(segments, { offset: 2 })
+  assert.match(srt, /第一句。\n\n2\n00:00:03,500 --> 00:00:06,000\n第二句更长一些。/)
+})
+
 test('XFADE_PRESETS 只收 xfade 支持的说书转场', () => {
   assert.ok(XFADE_PRESETS instanceof Set)
   for (const id of ['fade', 'fadeblack', 'dissolve', 'wipeleft', 'wiperight', 'circleopen', 'circleclose', 'smoothleft']) {

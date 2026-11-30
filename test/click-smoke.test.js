@@ -98,7 +98,7 @@ function labelOf(children, props) {
 
 const settings = {
   width: 1080, height: 1920, visualStyle: 'cinematic', voice: '白桦', tone: 'storyteller',
-  segmentSeconds: 20, imageWidth: 1024, imageHeight: 1792, kenBurns: false, motion: 'none',
+  segmentSeconds: 20, imageWidth: 1152, imageHeight: 2048, kenBurns: false, motion: 'none', shotMode: 'sentence',
   grade: 'none', transition: 'none', intro: 'none', burnSubtitles: false, coverInVideo: true,
   renderWorkers: 0, theme: 'warm', imageEndpoint: '', imageModel: '', ttsEndpoint: '', ttsModel: '',
 }
@@ -115,10 +115,13 @@ function makeItem() {
     id: `seg${idx}`, idx, text: `第 ${idx + 1} 段`, imagePrompt: 'a scene',
     imagePath: idx === 0 ? 'images/s001.png' : null, imageAt: null, imageLocked: false,
     candidates: [], audioPath: null, audioSecs: 0, lastPrompt: null, imageSize: null, error: null,
+    shots: idx === 0
+      ? [{ id: 'sh1', idx: 0, text: '第一句。', prompt: 'a scene', imagePath: 'images/s001.png', imageAt: null, imageSize: null, error: null }]
+      : [],
   }))
   return {
     id: 'bk_test', title: '测试项目', topic: '测试主题', angle: '', segments,
-    counts: { segments: segments.length, voiced: 0, imaged: 1 }, totalSecs: 60,
+    counts: { segments: segments.length, voiced: 0, imaged: 1, shots: 1, imageTotal: 3, imageDone: 2 }, totalSecs: 60,
     settings: {}, samples: {}, anchors: [], shotPreview: null, task: null, render: null, log: [],
   }
 }

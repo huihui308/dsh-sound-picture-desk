@@ -140,3 +140,36 @@ test('summarize 只列非零项', () => {
   assert.equal(summarize({ counts: { error: 0, warn: 0, info: 0 } }), '没发现问题')
   assert.equal(summarize({ counts: { error: 1, warn: 2, info: 0 } }), '1 处错误 · 2 处提醒')
 })
+
+test('长解说：一章 400 字不算「拖长」，标题 30 字也不报长', () => {
+  const text = '字'.repeat(400)
+  const result = runChecks({
+    id: 'bk_long',
+    title: '整个日本战国史，为什么统一天下的是德川家康',
+    topic: '日本战国',
+    format: 'long',
+    targetMinutes: 15,
+    settings: { segmentSeconds: 90, shotMode: 'sentence' },
+    segments: Array.from({ length: 10 }, (_, i) => ({
+      id: `seg_${i}`, idx: i, text, imagePrompt: '', audioPath: '', audioSecs: 0, imagePath: null,
+    })),
+    render: null,
+  }, { segmentSeconds: 90, shotMode: 'sentence' })
+  const list = codes(result)
+  assert.ok(!list.includes('segment-length'), '长段不该被判字数对不上')
+  assert.ok(!list.includes('title-long'), '长解说标题 30 字不该报长')
+  assert.ok(!list.includes('image-prompt'), '一句一镜时长段没有 imagePrompt 是正常的')
+})
+
+test('长解说：章节字数真离谱时仍然报', () => {
+  const result = runChecks({
+    id: 'bk_long2',
+    title: '整个日本史',
+    format: 'long',
+    targetMinutes: 15,
+    settings: { segmentSeconds: 90, shotMode: 'sentence' },
+    segments: [{ id: 's1', idx: 0, text: '字'.repeat(1200), imagePrompt: '', audioPath: '', audioSecs: 0, imagePath: null }],
+    render: null,
+  }, { segmentSeconds: 90, shotMode: 'sentence' })
+  assert.ok(codes(result).includes('segment-length'))
+})
