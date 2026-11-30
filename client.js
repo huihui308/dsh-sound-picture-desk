@@ -1614,13 +1614,15 @@ window.__ModuleLoader__.load({
           }, typeof notice === 'string' ? notice : notice.text) : null),
 
         h('div', { className: 'sd-body' },
-          active === 'idea' ? h(IdeaPage, pages)
-            : active === 'scripted' ? h(ScriptPage, pages)
-              : active === 'voiced' ? h(VoicePage, pages)
-                : active === 'anchors' ? h(AnchorPage, pages)
-                  : active === 'imaged' ? h(ImagePage, pages)
-                  : active === 'publish' ? h(PublishPage, pages)
-                    : h(RenderPage, pages)),
+          // key 用当前阶段：切页时重建边界，一页崩了不影响别的页
+          h(PageBoundary, { key: active },
+            active === 'idea' ? h(IdeaPage, pages)
+              : active === 'scripted' ? h(ScriptPage, pages)
+                : active === 'voiced' ? h(VoicePage, pages)
+                  : active === 'anchors' ? h(AnchorPage, pages)
+                    : active === 'imaged' ? h(ImagePage, pages)
+                    : active === 'publish' ? h(PublishPage, pages)
+                      : h(RenderPage, pages))),
 
         // 任务条固定在底部：切阶段、滚页面都不丢进度
         task && (task.running || task.error)
@@ -1772,6 +1774,40 @@ window.__ModuleLoader__.load({
      * 分组标题压成三级文字色，键盘上下、回车、Esc 都能走。
      * rows = [{ kind: 'group', key, label } | { kind: 'option', value, label }]，由上层拼好。
      */
+    /**
+     * 渲染兜底：任何一个页面里抛错，React 会卸载整棵树，用户看到的是「整个工作台不见了」。
+     * 之前稿子页引用了一个在别的函数里定义的变量，就是这个下场。
+     * 边界把崩溃限制在当前页面，并把它显示出来，而不是白屏。
+     */
+    class PageBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      componentDidCatch(error, info) {
+        // 控制台留完整栈，界面只给一句话
+        console.error('[sound-picture-desk] 页面渲染出错', error, info)
+      }
+
+      render() {
+        const { error } = this.state
+        if (!error) return this.props.children
+        return h('div', { className: 'sd-card', style: { padding: 16 } },
+          h('div', { className: 'sd-block-title' }, '这个页面渲染出错了'),
+          h('div', { className: 'sd-hint', style: { marginTop: 6 } },
+            String(error?.message ?? error)),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button', style: { marginTop: 10 },
+            onClick: () => this.setState({ error: null }),
+          }, '重新加载这一页'))
+      }
+    }
+
     function DropSelect({ value, rows, label, onChange, disabled }) {
       const [open, setOpen] = useState(false)
       const [active, setActive] = useState(-1)
@@ -2026,8 +2062,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const shotPreview = item.shotPreview
-      const shootBusy = item.task?.running && item.task.kind === 'shots-preview'
       // 切镜预览放在稿子页：它验证的是稿子能不能拆成一镜一画面
       const dirty = topic !== (item.topic ?? '')
         || Number(minutes) !== (item.targetMinutes ?? 5)
@@ -2189,6 +2223,9 @@ window.__ModuleLoader__.load({
 
     function ScriptPage({ item, data, busy, onAction, onReload }) {
       const settings = { ...data.settings, ...(item.settings ?? {}) }
+      // 切镜预览的状态：这块 UI 在稿子页，变量必须在这里取，缺了就是整页白屏
+      const shotPreview = item.shotPreview
+      const shootBusy = Boolean(item.task?.running && item.task.kind === 'shots-preview')
       const words = item.segments.reduce((sum, row) => sum + String(row.text ?? '').length, 0)
       const estimate = Math.round(words / 4.2)
 

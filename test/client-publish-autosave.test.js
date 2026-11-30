@@ -13,7 +13,20 @@ vm.runInNewContext(source, {
   },
 })
 
+// 错误边界用的是 class 组件，mock 里必须有 Component 才能被 extends
+class Component {
+  constructor(props) {
+    this.props = props
+    this.state = {}
+  }
+
+  setState(partial) {
+    this.state = { ...this.state, ...(typeof partial === 'function' ? partial(this.state) : partial) }
+  }
+}
+
 const React = {
+  Component,
   createElement() {},
   Fragment: {},
   useCallback(fn) { return fn },
