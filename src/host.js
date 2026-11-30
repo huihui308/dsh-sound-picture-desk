@@ -773,8 +773,13 @@ async function startImages(store, secrets, itemId, onlyIds, note) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)
-  const targets = item.segments.filter(row => (!onlyIds?.length || onlyIds.includes(row.id)))
-  if (!targets.length) throw Object.assign(new Error('还没有分段，先写稿'), { status: 400 })
+  // imageLocked：这段的图不重新生成。用来插外部素材（公有领域档案、手绘稿、地图截图），
+  // 也给「这张已经满意，别再动」留个闸门。只有 0 张要画时才报错，不算成没分段。
+  const targets = item.segments
+    .filter(row => (!onlyIds?.length || onlyIds.includes(row.id)))
+    .filter(row => row.imageLocked !== true)
+  if (!item.segments.length) throw Object.assign(new Error('还没有分段，先写稿'), { status: 400 })
+  if (!targets.length) return { skipped: item.segments.length }
   const dirs = await store.ensureItemDirs(itemId)
   const width = Number(settings.imageWidth) || 1024
   const height = Number(settings.imageHeight) || 1792
@@ -1113,7 +1118,7 @@ async function tryShots(ctx, store, secrets, itemId, segIdx, signal) {
       continue
     }
     const raw = await generateImage(settings, secrets, {
-      content: shot.desc,
+      content: shot.prompt || shot.desc,
       width: wantW,
       height: wantH,
       signal,

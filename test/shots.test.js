@@ -49,3 +49,38 @@ test('乱输入不炸', () => {
   assert.deepEqual(normalizeShots({ shots: [null, 1, 'x'] }), [])
   assert.ok(SHOT_SIZES.includes('wide'))
 })
+
+test('分镜三段（光/骨架/背景）被解析并拼成分段提示词', () => {
+  const shots = normalizeShots({
+    shots: [{
+      text: '波兰人夜袭电台',
+      shot: 'wide',
+      desc: '六个士兵冲向砖房',
+      lighting: 'deep blue night, only the window glows',
+      frame: 'horizon above the middle, hut a quarter of the width',
+      background: 'steel lattice mast behind the roof',
+      reuse: false,
+    }],
+  }, 3)
+  assert.equal(shots.length, 1)
+  const shot = shots[0]
+  assert.equal(shot.desc, '六个士兵冲向砖房', 'desc 保持简短，给界面看')
+  assert.match(shot.prompt, /^Lighting: deep blue night/)
+  assert.match(shot.prompt, /Frame: horizon above the middle/)
+  assert.match(shot.prompt, /Subject: 六个士兵冲向砖房/)
+  assert.match(shot.prompt, /Background: steel lattice mast/)
+})
+
+test('reuse 的评论句不拼分段，prompt 回落到 desc', () => {
+  const shots = normalizeShots({
+    shots: [{ text: '真正的转折在这里', shot: 'medium', desc: '沿用上一镜', reuse: true }],
+  }, 3)
+  assert.equal(shots[0].prompt, '沿用上一镜')
+})
+
+test('缺三段时只用 Subject 一段，不产生空行', () => {
+  const shots = normalizeShots({
+    shots: [{ text: 'x', shot: 'close', desc: '一盏台灯' }],
+  }, 3)
+  assert.equal(shots[0].prompt, 'Subject: 一盏台灯')
+})

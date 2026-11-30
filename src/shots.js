@@ -16,9 +16,10 @@ export const SHOT_SYSTEM = `你是纪录片分镜师。给你一段旁白，拆�
 6. 数量要写具体数字：「大约二十张」「只有三辆」，不写「许多」「大量」「成百上千」——形容词会被放大成失控。
 7. 主体必须给尺度：占画面多少、最近的那个不能超过画面高度几分之一。
 8. 指定什么能出现在哪里：坦克士兵只站陆地、船只在海上、纸上只写字——该类元素一律加排他句。
+9. 每镜除 desc 外，必须单独给三段：lighting（光）、frame（机位/地平线/主体占比）、background（背景层）。评论句 reuse 时这三段留空。
 
 输出 JSON，不要解释：
-{"shots":[{"text":"这一镜对应的原文片段","shot":"wide","desc":"画面描述","reuse":false}]}`
+{"shots":[{"text":"这一镜对应的原文片段","shot":"wide","desc":"画面描述","lighting":"光：什么时候、哪里亮、暗部还看得见什么","frame":"骨架：机位 + 地平线位置 + 主体占画面多少","background":"背景层放什么","reuse":false}]}`
 
 /** 拼给模型的用户消息：带上上一段用过的构图，避免撞图。 */
 export function buildShotPrompt({ text, prevImage }) {
@@ -47,9 +48,10 @@ export const SHOT_BATCH_SYSTEM = `你是纪录片分镜师。给你一组旁白�
 6. 数量要写具体数字：「大约二十张」「只有三辆」，不写「许多」「大量」「成百上千」——形容词会被放大成失控。
 7. 主体必须给尺度：占画面多少、最近的那个不能超过画面高度几分之一。
 8. 指定什么能出现在哪里：坦克士兵只站陆地、船只在海上、纸上只写字——该类元素一律加排他句。
+9. 每镜除 desc 外，必须单独给三段：lighting（光）、frame（机位/地平线/主体占比）、background（背景层）。评论句 reuse 时这三段留空。
 
 输出 JSON，不要解释：
-{"segments":[{"idx":0,"shots":[{"text":"原文片段","shot":"wide","desc":"画面描述","reuse":false}]}]}
+{"segments":[{"idx":0,"shots":[{"text":"原文片段","shot":"wide","desc":"画面描述","lighting":"光","frame":"机位与占比","background":"背景","reuse":false}]}]}
 其中 idx 是这段在输入里的序号。`
 
 /** 拼一批段的输入。 */
@@ -86,11 +88,26 @@ export function normalizeShots(parsed, limit = 4) {
     if (shots.length && shots[shots.length - 1].shot === shot) {
       shot = SHOT_SIZES.find(size => size !== shot) ?? shot
     }
+    const lighting = String(row.lighting ?? '').trim().slice(0, 200)
+    const frame = String(row.frame ?? '').trim().slice(0, 200)
+    const background = String(row.background ?? '').trim().slice(0, 200)
+    const reuse = row.reuse === true
+    // 分段拼装：下游只认一个字符串字段，所以在这里就把光/骨架/背景排成段，
+    // 而不是等出图时再拼——拼装函数只处理已有分段的输入。
+    const prompt = reuse
+      ? desc
+      : [
+        lighting && `Lighting: ${lighting}`,
+        frame && `Frame: ${frame}`,
+        `Subject: ${desc}`,
+        background && `Background: ${background}`,
+      ].filter(Boolean).join('\n\n')
     shots.push({
       text: String(row.text ?? '').trim().slice(0, 200),
       shot,
       desc,
-      reuse: row.reuse === true,
+      prompt,
+      reuse,
     })
     if (shots.length >= limit) break
   }

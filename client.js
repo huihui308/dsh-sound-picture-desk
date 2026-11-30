@@ -2220,7 +2220,7 @@ window.__ModuleLoader__.load({
                     ? row.shots.map((shot, index) => h('div', { key: index, className: 'sd-shot-item' },
                       h('span', { className: 'sd-tag', 'data-shot': shot.shot }, SHOT_LABEL[shot.shot] ?? shot.shot),
                       shot.reuse ? h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '沿用') : null,
-                      h('span', { className: 'sd-shot-desc' }, shot.desc)))
+                      h('span', { className: 'sd-shot-desc' }, shot.prompt || shot.desc)))
                     : h('div', { className: 'sd-hint' }, '这段没切出来')))))
             : null),
 
