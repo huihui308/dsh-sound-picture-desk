@@ -2634,7 +2634,7 @@ window.__ModuleLoader__.load({
               h('select', {
                 className: 'sd-select', value: settings.visualStyle,
                 onChange: event => patch({ visualStyle: event.target.value }),
-              }, data.styles.map(row => h('option', { key: row.id, value: row.id }, row.label)))),
+              }, (data.styles ?? []).map(row => h('option', { key: row.id, value: row.id }, row.label)))),
             h('div', { className: 'sd-field', style: { flex: 1 } },
               h('label', null, '画面比例'),
               h('select', {
@@ -2722,7 +2722,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'sd-samples' },
               h('div', { className: 'sd-hint', style: { marginBottom: 7 } }, '同一段文字，五种画法。点一张定风格；已经出过的分镜图不会自动重画。'),
               h('div', { className: 'sd-style-row' },
-                data.styles.map(row => h('button', {
+                (data.styles ?? []).map(row => h('button', {
                   key: row.id, type: 'button', className: 'sd-style',
                   'data-on': settings.visualStyle === row.id ? '1' : '0',
                   disabled: !samples[row.id],
@@ -5078,7 +5078,8 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
-      __test: { createSerialSaveRunner },
+      // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
+      __test: { createSerialSaveRunner, Project },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))
