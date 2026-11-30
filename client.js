@@ -2206,9 +2206,19 @@ window.__ModuleLoader__.load({
     }
 
         /** 按阶段 id 跳到对应页签，顺序改了也不会指错地方。 */
-    function goTab(key) {
+    /**
+     * 阶段跳转。pages 里的 onGoTab 是正路（PublishPage 一直这么用）；
+     * 早期版本靠查 .sd-tabnav-btn 再 click，但阶段条按钮的类名是 sd-stage-i，
+     * 查不到就静默什么都不做——「去分镜图出画面」点了没反应就是这个。
+     */
+    function goTab(key, onGoTab) {
+      if (typeof onGoTab === 'function') {
+        onGoTab(key)
+        return
+      }
       const index = TAB_KEYS.indexOf(key)
-      document.querySelectorAll('.sd-tabnav-btn')[index]?.click()
+      if (index < 0) return
+      document.querySelectorAll('.sd-stage-i')[index]?.click()
     }
 
     /** 任务进度百分比，没有任务就是 0。 */
@@ -2221,7 +2231,7 @@ window.__ModuleLoader__.load({
 
     const SHOT_LABEL = { wide: '全景', medium: '中景', close: '特写', detail: '细节' }
 
-    function ScriptPage({ item, data, busy, onAction, onReload }) {
+    function ScriptPage({ item, data, busy, onAction, onReload, onGoTab }) {
       const settings = { ...data.settings, ...(item.settings ?? {}) }
       // 切镜预览的状态：这块 UI 在稿子页，变量必须在这里取，缺了就是整页白屏
       const shotPreview = item.shotPreview
@@ -2233,10 +2243,7 @@ window.__ModuleLoader__.load({
         return h(NeedPrev, {
           text: '还没有稿子。先去「① 选题」定主题并写稿。',
           label: '去选题',
-          onGo: () => {
-            const btn = document.querySelector('.sd-tabnav-btn')
-            if (btn) btn.click()
-          },
+          onGo: () => goTab('idea', onGoTab),
         })
       }
 
@@ -2299,7 +2306,7 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ③ 旁白
 
-    function VoicePage({ item, data, busy, onAction, onReload }) {
+    function VoicePage({ item, data, busy, onAction, onReload, onGoTab }) {
       const settings = { ...data.settings, ...(item.settings ?? {}) }
       const samples = item.samples?.voice ?? {}
       const task = item.task
@@ -2316,7 +2323,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null)
 
       if (!item.counts.segments) {
-        return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted') })
+        return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
       }
 
       const patch = async next => {
@@ -2401,7 +2408,7 @@ window.__ModuleLoader__.load({
             }, recording
               ? '配音中…'
               : missing ? `全部配音（${missing} 段）` : '全部配好了'),
-            h('button', { className: 'sd-btn', 'data-kind': missing ? 'ghost' : 'primary', type: 'button', onClick: () => goTab('imaged') }, '去分镜图出画面'),
+            h('button', { className: 'sd-btn', 'data-kind': missing ? 'ghost' : 'primary', type: 'button', onClick: () => goTab('imaged', onGoTab) }, '去分镜图出画面'),
             h('span', { style: { flex: 1 } }),
             h('span', { className: 'sd-hint' }, `已配 ${item.counts.voiced}/${item.counts.segments} 段`))),
 
@@ -2605,7 +2612,7 @@ window.__ModuleLoader__.load({
       const missing = item.counts.segments - item.counts.imaged
 
       if (!item.counts.segments) {
-        return h(NeedPrev, { text: '还没有稿子，先写稿再来出图。', label: '去写稿', onGo: () => goTab('scripted') })
+        return h(NeedPrev, { text: '还没有稿子，先写稿再来出图。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
       }
 
       const patch = async next => {
