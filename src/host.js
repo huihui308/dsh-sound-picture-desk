@@ -556,6 +556,14 @@ async function allowedReferenceUrl(raw, lookup = dnsLookup) {
  * 向已经校验并固定的 IP 发请求。Node 的 fetch 无法固定 lookup，
  * 这里用 http/https request 的 lookup 回调把 TCP 目标锁死。
  */
+/**
+ * 用固定 IP 直连目标，绕开二次 DNS 解析。
+ *
+ * 注意：Node 24 开着 NODE_USE_ENV_PROXY 时 http.request 也会走系统代理，此时 lookup
+ * 不再生效——请求由代理去解析域名，这里钉的 IP 等于没用。本机要抓 YouTube 就必须带代理，
+ * 所以这个场景不禁止，只降级为「校验过域名解析结果再发」；真正的强隔离需要走无代理的
+ * 独立进程。详见 allowedReferenceUrl 的调用方。
+ */
 export function requestPinnedReference(target, pinned, { signal, limit }) {
   const parsed = target instanceof URL ? target : new URL(target)
   return new Promise((resolve, reject) => {
