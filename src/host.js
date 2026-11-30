@@ -2068,9 +2068,8 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       const segId = String(body.segId ?? '')
       if (!segId) throw Object.assign(new Error('缺少分段 id'), { status: 400 })
-      startTask(id, 'image-candidates', 1, async () => {
-        return startImageCandidates(store, secrets, id, segId, body.count)
-      })
+      // startImageCandidates 自己会起任务：外面再套一层 startTask 会立刻撞上「正在跑任务」的 409
+      await startImageCandidates(store, secrets, id, segId, body.count)
       return json(res, 200, { task: publicTask(id) })
     }
     case 'image/pick': {

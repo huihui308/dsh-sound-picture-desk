@@ -582,10 +582,23 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------ 工具
 
     async function api(path, options) {
-      const response = await fetch(`${API}/${path}`, {
-        headers: { 'content-type': 'application/json' },
-        ...options,
-      })
+      // 必须有超时：服务重启或网络挂起时 fetch 会永远 pending，
+      // 而 saveInfo 里 await 一个永不返回的 promise，界面就彻底没反应了。
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 60_000)
+      let response
+      try {
+        response = await fetch(`${API}/${path}`, {
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          ...options,
+        })
+      } catch (err) {
+        clearTimeout(timer)
+        if (err?.name === 'AbortError') throw new Error('请求超时（60 秒）：服务可能正在重启，稍后再试')
+        throw err
+      }
+      clearTimeout(timer)
       let body = null
       try {
         body = await response.json()
@@ -1948,11 +1961,18 @@ window.__ModuleLoader__.load({
         // 同一时刻只留一个保存请求：输入框失焦和点「生成稿件」会连着触发，后者等前者回来再按最新输入存一次
         if (savePromiseRef.current) {
           try {
-            await savePromiseRef.current
+            // 上一次请求可能已经挂死：等它有上限，否则点「生成稿件」永远不往下走
+            await Promise.race([
+              savePromiseRef.current,
+              new Promise((_, reject) => setTimeout(() => reject(new Error('上一次保存超时')), 65_000)),
+            ])
           } catch {
             // 上一次失败也继续按最新输入重试
           }
-          if (savePromiseRef.current) return false
+          if (savePromiseRef.current) {
+            savePromiseRef.current = null
+            setSaving(false)
+          }
         }
         const run = (async () => {
           setSaving(true)
