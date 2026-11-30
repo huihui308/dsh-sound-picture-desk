@@ -408,7 +408,7 @@ async function listModels(endpoint, key, signal) {
   }
 }
 
-async function generatePlatform({ endpoint, key, model, prompt, width, height, signal, plainFormat = false }) {
+async function generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal, plainFormat = false }) {
   // 本机自建服务免密钥；平台通道必须填 key
   if (!key && !isLocalEndpoint(endpoint)) throw new Error('还没有配置平台生图密钥')
   // 读 body 也要算进超时：b64 大图有上百 KB，卡在读取阶段时只包住建连是没用的
@@ -424,6 +424,8 @@ async function generatePlatform({ endpoint, key, model, prompt, width, height, s
           prompt,
           size: `${width}x${height}`,
           ...(plainFormat ? {} : { response_format: 'b64_json' }),
+          // seed 只在明确传入时才发：严格校验的服务会因未知字段直接 400
+          ...(Number.isInteger(seed) ? { seed } : {}),
           n: 1,
         }),
         signal,
@@ -437,14 +439,14 @@ async function generatePlatform({ endpoint, key, model, prompt, width, height, s
   if (!response.ok) {
     // 服务不认识 response_format：去掉这个可选参数，按标准默认（url）再要一次
     if (!plainFormat && /response_format|unknown (field|parameter)|extra (field|input)|invalid (field|parameter)/i.test(raw)) {
-      return generatePlatform({ endpoint, key, model, prompt, width, height, signal, plainFormat: true })
+      return generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal, plainFormat: true })
     }
     // 模型名大小写写错是最常见的一类：拉一次模型列表，纠正得了就重试一次
     const looksLikeModel = response.status === 404 || /model/i.test(raw)
     if (looksLikeModel) {
       const fixed = matchModelName(await listModels(endpoint, key, signal), model)
       if (fixed && fixed !== model) {
-        return generatePlatform({ endpoint, key, model: fixed, prompt, width, height, signal })
+        return generatePlatform({ endpoint, key, model: fixed, prompt, width, height, seed, signal })
       }
     }
     throw new Error(describeFailure(response.status, raw, endpoint))
@@ -529,7 +531,7 @@ async function generateMinimaxNative({ endpoint, key, model, prompt, suffix, wid
 }
 
 /** 生成一张分镜图，返回图片字节（PNG/JPEG 不论，调用方会统一规范化）。 */
-export async function generateImage(settings, secrets, { content, spec, width, height, signal }) {
+export async function generateImage(settings, secrets, { content, spec, width, height, seed, signal }) {
   const endpoint = settings.imageEndpoint
   const model = settings.imageModel
   const key = secrets?.imageKey
@@ -540,7 +542,7 @@ export async function generateImage(settings, secrets, { content, spec, width, h
     : buildPrompt(content, settings.visualStyle, { width, height })
   return isMinimaxNativeModel(model)
     ? generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
-    : generatePlatform({ endpoint, key, model, prompt, width, height, signal })
+    : generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal })
 }
 
 /**

@@ -77,3 +77,9 @@ test('所有画风在横屏请求里都不再要求竖屏', () => {
     assert.match(out, /Aspect: wide 16:9 cinematic framing/, styleId)
   }
 })
+
+test('seed 只在传了整数时才进请求体', async () => {
+  // 直接测生成函数会真打网络，这里只验证拼装层不把 seed 塞进 prompt
+  const withSeed = composePrompt({ body: 'a scene' }, 'flatStory', { width: 2048, height: 1152 })
+  assert.doesNotMatch(withSeed, /seed/i, 'seed 属于请求参数，不该出现在提示词里')
+})

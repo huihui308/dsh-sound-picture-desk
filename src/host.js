@@ -227,10 +227,11 @@ function segmentSummary(row, index) {
     text: row.text,
     imagePrompt: row.imagePrompt,
     imagePath: row.imagePath ?? null,
+    imageLocked: row.imageLocked === true,
+    candidates: Array.isArray(row.candidates) ? row.candidates : [],
     imageAt: row.imageAt ?? null,
     lastPrompt: row.lastPrompt ?? null,
     imageSize: row.imageSize ?? null,
-    imageLocked: row.imageLocked === true,
     audioPath: row.audioPath ?? null,
     audioSecs: row.audioSecs ?? 0,
     error: row.error ?? null,
@@ -886,6 +887,49 @@ async function purgeExpiredTrash(store) {
     await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
   }
   return expired.length
+}
+
+/**
+ * 候选图：同一段一次出 count 张（不同 seed），存到 candidates/ 让用户挑。
+ * 实测下来单张命中率大概四分之一，一张定稿等于把废片率直接写进成片。
+ */
+async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = effectiveSettings(state, item)
+  const seg = (item.segments ?? []).find(row => row.id === segId)
+  if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
+  const dirs = await store.ensureItemDirs(itemId)
+  const candDir = join(dirs.base, 'candidates')
+  await mkdir(candDir, { recursive: true })
+  const width = Number(settings.imageWidth) || 1024
+  const height = Number(settings.imageHeight) || 1792
+  const content = `${seg.imagePrompt || seg.text.slice(0, 400)}${anchorHint(item)}`
+  const total = Math.max(1, Math.min(8, Number(count) || 4))
+
+  return startTask(itemId, 'image-candidates', total, async ({ report, signal }) => {
+    const files = []
+    // 用随机基数错开 seed，避免每次都是同一组
+    const baseSeed = Math.floor(Math.random() * 900_000) + 1000
+    for (let i = 0; i < total; i += 1) {
+      if (signal.aborted) throw new Error('已停止')
+      report(i, `候选 ${i + 1}/${total}`)
+      const raw = await generateImage(settings, secrets, {
+        content, width, height, seed: baseSeed + i * 7919, signal,
+      })
+      const norm = await normalizeImageBuffer(raw, dirs, width, height, signal)
+      const name = `${seg.id}-${baseSeed + i * 7919}.png`
+      await writeFile(join(candDir, name), norm.buffer)
+      files.push({ seed: baseSeed + i * 7919, path: `candidates/${name}` })
+    }
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      const row = target.segments.find(one => one.id === segId)
+      if (row) row.candidates = files
+      return null
+    })
+    return { segId, files }
+  })
 }
 
 async function startImages(store, secrets, itemId, onlyIds, note) {
@@ -2018,6 +2062,82 @@ async function route(ctx, store, req, res) {
         return summary
       })
       return json(res, 200, { task: publicTask(id) })
+    }
+    case 'image/candidates': {
+      // 同一段一次出几张候选，用户挑一张定稿
+      const id = String(body.id ?? '')
+      const segId = String(body.segId ?? '')
+      if (!segId) throw Object.assign(new Error('缺少分段 id'), { status: 400 })
+      startTask(id, 'image-candidates', 1, async () => {
+        return startImageCandidates(store, secrets, id, segId, body.count)
+      })
+      return json(res, 200, { task: publicTask(id) })
+    }
+    case 'image/pick': {
+      // 从候选里定一张：复制成正式图，写回该段
+      const id = String(body.id ?? '')
+      const segId = String(body.segId ?? '')
+      const from = String(body.path ?? '').replace(/^\/+/, '')
+      if (!segId || !from.startsWith('candidates/')) {
+        throw Object.assign(new Error('参数不对：需要 segId 与 candidates/ 下的路径'), { status: 400 })
+      }
+      const dirs = await store.ensureItemDirs(id)
+      const { state } = await store.mutate(async draft => {
+        const target = findItem(draft, id)
+        const seg = (target.segments ?? []).find(row => row.id === segId)
+        if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
+        const buffer = await readFile(join(dirs.base, from))
+        const name = `s${String(seg.idx + 1).padStart(3, '0')}.png`
+        await writeFile(join(dirs.images, name), buffer)
+        seg.imagePath = `images/${name}`
+        seg.imageAt = Date.now()
+        seg.imageSize = ''
+        seg.imageLocked = false
+        seg.error = null
+        target.render = null
+        target.updatedAt = new Date().toISOString()
+        return null
+      })
+      return json(res, 200, { item: itemView(findItem(state, id)) })
+    }
+    case 'shots/apply': {
+      // 把分镜预览写回各段：一段一图，所以每段取一个镜头（默认第一个非沿用镜）。
+      // picks 允许按段指定用第几个：{ "3": 1 } 表示第 4 段用它的第 2 个镜头。
+      const id = String(body.id ?? '')
+      assertNotBusy(id)
+      const picks = body.picks && typeof body.picks === 'object' ? body.picks : {}
+      let applied = 0
+      let skipped = 0
+      const { state } = await store.mutate(draft => {
+        const target = findItem(draft, id)
+        const rows = Array.isArray(target.shotPreview?.rows) ? target.shotPreview.rows : []
+        if (!rows.length) throw Object.assign(new Error('还没有分镜预览，先切一遍镜头'), { status: 400 })
+        for (const row of rows) {
+          const seg = (target.segments ?? []).find(item => item.idx === row.segIdx)
+          if (!seg) continue
+          const picked = Number(picks[row.segIdx])
+          const shot = (Number.isInteger(picked) ? row.shots?.[picked] : null)
+            ?? (row.shots ?? []).find(one => !one.reuse)
+            ?? row.shots?.[0]
+          const prompt = String(shot?.prompt || shot?.desc || '').trim()
+          if (!prompt) { skipped += 1; continue }
+          if (prompt === seg.imagePrompt) continue
+          seg.imagePrompt = prompt
+          // 提示词变了，旧图对不上，作废；锁也一并解除，否则新词永远出不了图
+          seg.imagePath = null
+          seg.imageAt = null
+          seg.imageLocked = false
+          applied += 1
+        }
+        if (!applied) {
+          if (skipped) throw Object.assign(new Error('预览里没有可用的镜头'), { status: 400 })
+          throw Object.assign(new Error('画面描述和现在一致，没有需要改的段'), { status: 400 })
+        }
+        target.render = null
+        target.updatedAt = new Date().toISOString()
+        return null
+      })
+      return json(res, 200, { item: itemView(findItem(state, id)), applied, skipped })
     }
     case 'shots/try': {
       // 验证「一句一景」用：切一段 + 真画三张，结果不落正式字段

@@ -2198,13 +2198,20 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '拆镜头（只切不画，先看雷不雷同）'),
           h('div', { className: 'sd-hint' },
-            '把每一段拆成两三镜，每镜标景别。不花出图的钱——先看切出来的镜头是不是真的各不一样，再决定要不要往这一步投。'),
+            '把每一段拆成两三镜，每镜标景别。不花出图的钱——先看切出来的镜头是不是真的各不一样，再决定要不要往这一步投。点「应用到各段」把每段第一个镜头写回画面描述。'),
           h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, alignItems: 'center' } },
             h('button', {
               className: 'sd-btn', 'data-kind': shootBusy ? undefined : 'primary', type: 'button',
               disabled: busy || shootBusy,
               onClick: () => onAction('shots/preview', { id: item.id }, null),
             }, shootBusy ? '正在切…' : shotPreview ? '重新切一遍' : '切镜头预览'),
+            shotPreview
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                disabled: busy || shootBusy,
+                onClick: () => onAction('shots/apply', { id: item.id }, null),
+              }, '应用到各段')
+              : null,
             shotPreview
               ? h('span', { className: 'sd-hint' },
                 `上次：${shotPreview.rows.length} 段 → ${shotPreview.rows.reduce((n, row) => n + row.shots.length, 0)} 镜`
@@ -4256,6 +4263,31 @@ window.__ModuleLoader__.load({
               onClick: onZoom,
             })
             : h('div', { className: 'sd-thumb-empty' }, '无图'),
+        // 候选图：同一段一次出几张，挑一张定稿。单张命中率大概四分之一，抽卡这一步省不掉。
+        mode !== 'image'
+          ? null
+          : h('div', { className: 'sd-cand-block' },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              style: { fontSize: 11, padding: '2px 8px' },
+              disabled,
+              onClick: () => onAction('image/candidates', { id: item.id, segId: seg.id, count: 4 }, null),
+            }, (seg.candidates ?? []).length ? '再出 4 张' : '出 4 张候选'),
+            (seg.candidates ?? []).length
+              ? h('div', { className: 'sd-anchor-thumbs', style: { marginTop: 6 } },
+                seg.candidates.map(cand => h('button', {
+                  key: cand.path, type: 'button', className: 'sd-anchor-thumb',
+                  title: `seed ${cand.seed}`,
+                  onClick: async () => {
+                    try {
+                      await post('image/pick', { id: item.id, segId: seg.id, path: cand.path })
+                      await onReload()
+                    } catch (err) {
+                      setSaveError('选定失败：' + err.message)
+                    }
+                  },
+                }, h('img', { src: mediaUrl(item.id, cand.path), alt: `候选 ${cand.seed}` }))))
+              : null),
         h('div', { className: 'sd-card-main' },
           h('div', { className: 'sd-card-top' },
             h('span', { className: 'sd-idx' }, String(seg.idx + 1).padStart(2, '0')),
