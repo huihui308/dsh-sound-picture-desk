@@ -728,8 +728,9 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setNotice(null)
         try {
-          await post(path, payload)
-          if (label) setNotice(label)
+          const result = await post(path, payload)
+          if (result?.skipped) setNotice(result.message || '本次没有需要执行的项目')
+          else if (label) setNotice(label)
           await load()
         } catch (err) {
           setNotice({ tone: 'error', text: err.message })
@@ -2991,6 +2992,41 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * 发布草稿保存串行器：同一时间只发一个请求。
+     * 响应回来前草稿又变了，就继续保存最新快照；旧响应只更新 view，
+     * commit 的第二参数为 false，调用方据此保留本地草稿。
+     */
+    function createSerialSaveRunner({ readSnapshot, send, readRevision, commit, onError, onFinish }) {
+      let active = null
+      let queued = false
+      return function requestSave() {
+        queued = true
+        if (active) return active
+        active = (async () => {
+          let latest = null
+          try {
+            while (queued) {
+              queued = false
+              const snapshot = readSnapshot()
+              latest = await send(snapshot)
+              const unchanged = snapshot.revision === readRevision()
+              commit(latest, unchanged)
+              if (!unchanged) queued = true
+            }
+            return latest
+          } catch (err) {
+            onError?.(err)
+            return null
+          } finally {
+            active = null
+            onFinish?.()
+          }
+        })()
+        return active
+      }
+    }
+
     function PublishPage({ item, data, busy, onAction, onReload, onGoTab }) {
       const [view, setView] = useState(null)
       const [loadError, setLoadError] = useState(null)
@@ -3022,6 +3058,12 @@ window.__ModuleLoader__.load({
       const saveTimerRef = useRef(null)
       const dirtyRef = useRef(false)
       const draftsRef = useRef(null)
+      const localRevisionRef = useRef(0)
+      const savingRef = useRef(false)
+      const saveRunnerRef = useRef(null)
+      const saveRef = useRef(null)
+      const saveItemIdRef = useRef(item.id)
+      saveItemIdRef.current = item.id
       // 这批草稿属于哪个项目：卸载兜底保存只能写回它，不能写进切换后的项目
       const draftsOwnerRef = useRef(item.id)
       const prevVariantsRef = useRef(null)
@@ -3075,7 +3117,9 @@ window.__ModuleLoader__.load({
         if (!current || draftsOwnerRef.current !== item.id) {
           // 还没草稿（或换了项目）：直接以这个项目的服务端数据为准，并记下草稿归属
           draftsOwnerRef.current = item.id
-          setDrafts(JSON.parse(JSON.stringify(next)))
+          const initial = JSON.parse(JSON.stringify(next))
+          draftsRef.current = initial
+          setDrafts(initial)
           return
         }
         const merged = JSON.parse(JSON.stringify(current))
@@ -3094,6 +3138,7 @@ window.__ModuleLoader__.load({
           }
           merged[platformId] = JSON.parse(JSON.stringify(next[platformId]))
         }
+        draftsRef.current = merged
         setDrafts(merged)
         if (keptLabels.length) {
           setNote({
@@ -3136,11 +3181,13 @@ window.__ModuleLoader__.load({
       }
 
       const patchDraft = (platformId, patch) => {
-        setDrafts(prev => {
-          const next = JSON.parse(JSON.stringify(prev ?? {}))
-          next[platformId] = { ...(next[platformId] ?? {}), ...patch }
-          return next
-        })
+        const next = JSON.parse(JSON.stringify(draftsRef.current ?? {}))
+        next[platformId] = { ...(next[platformId] ?? {}), ...patch }
+        draftsRef.current = next
+        // 保存响应靠这个版本号判断是否还能安全回写草稿。
+        localRevisionRef.current += 1
+        dirtyRef.current = true
+        setDrafts(next)
         scheduleSave()
       }
 
@@ -3150,6 +3197,10 @@ window.__ModuleLoader__.load({
       const syncDraftsFromServer = publish => {
         const synced = JSON.parse(JSON.stringify(publish?.variants ?? {}))
         prevVariantsRef.current = synced
+        draftsRef.current = synced
+        // 修订采用/回滚也改变了本地基线；正在飞的旧保存响应不能把它当“未变化”回写。
+        localRevisionRef.current += 1
+        dirtyRef.current = false
         setDrafts(synced)
       }
 
@@ -3158,41 +3209,61 @@ window.__ModuleLoader__.load({
           clearTimeout(saveTimerRef.current)
           saveTimerRef.current = null
         }
-        if (saving || taskRunning) return null
-        setSaving(true)
-        setNote(null)
-        try {
-          // 两个平台都提交；从 ref 取最新草稿，避免 900ms 自动保存拿到上一次渲染的旧快照
-          const payload = draftsRef.current ?? {}
-          const body = await post('publish/save', {
-            id: item.id,
-            targets: ['xiaohongshu', 'x'],
-            variants: payload,
+        if (!savingRef.current && taskRunning) return null
+        if (!saveRunnerRef.current) {
+          saveRunnerRef.current = createSerialSaveRunner({
+            // 每次请求都从 ref 取最新草稿；不能依赖本次 render 的闭包快照。
+            readSnapshot: () => ({
+              payload: JSON.parse(JSON.stringify(draftsRef.current ?? {})),
+              revision: localRevisionRef.current,
+            }),
+            send: async snapshot => {
+              const body = await post('publish/save', {
+                id: saveItemIdRef.current,
+                targets: ['xiaohongshu', 'x'],
+                variants: snapshot.payload,
+              })
+              return body.publish
+            },
+            readRevision: () => localRevisionRef.current,
+            commit: (publish, unchanged) => {
+              if (!unchanged) return
+              setView(publish)
+              const next = JSON.parse(JSON.stringify(publish?.variants ?? {}))
+              draftsRef.current = next
+              prevVariantsRef.current = next
+              dirtyRef.current = false
+              setDrafts(next)
+              setNote({ tone: 'ok', text: '已保存' })
+            },
+            onError: err => setNote({ tone: 'error', text: err.message }),
+            onFinish: () => {
+              savingRef.current = false
+              setSaving(false)
+            },
           })
-          setView(body.publish)
-          setDrafts(JSON.parse(JSON.stringify(body.publish.variants ?? {})))
-          setNote({ tone: 'ok', text: '已保存' })
-          return body.publish
-        } catch (err) {
-          setNote({ tone: 'error', text: err.message })
-          return null
-        } finally {
-          setSaving(false)
         }
+        if (!savingRef.current) {
+          savingRef.current = true
+          setSaving(true)
+          setNote(null)
+        }
+        return saveRunnerRef.current()
       }
 
       const autoSave = () => {
-        if (dirty && !saving && !generating && !taskRunning) save()
+        if (dirty && !savingRef.current && !generating && !taskRunning) save()
       }
+      saveRef.current = save
 
       // 切走页签/切项目时兜底保存，兜住「打了字直接切页」的常见路径。
       // 草稿只写回它所属的项目：切项目时项目树整棵重挂，A 的草稿绝不能写进 B 的 publish.json
       useEffect(() => () => {
         if (draftsOwnerRef.current !== item.id) return
         if (!dirtyRef.current || generatingRef.current) return
-        const payload = draftsRef.current
-        if (!payload) return
-        post('publish/save', { id: item.id, targets: ['xiaohongshu', 'x'], variants: payload }).catch(() => {})
+        // 走与定时保存相同的串行器：已有请求在飞时让它排队补存最新草稿，
+        // 不能另起一个请求与旧响应抢写。
+        saveRef.current?.()
       }, [item.id])
 
       // 服务端出现新提案时重新弹出；用户点「稍后处理」后本轮不再自动弹
@@ -3440,6 +3511,12 @@ window.__ModuleLoader__.load({
         setNote(null)
         let coverWarn = null
         try {
+          // 修订写回前先让任何在飞的草稿保存完成；否则旧保存请求可能晚到，
+          // 在服务端把刚采用的提案又覆盖回旧文案。
+          if (dirtyRef.current || savingRef.current) {
+            const saved = await save()
+            if (!saved) return
+          }
           const payload = { id: item.id, revisionId: proposed.id }
           if (proposed.scope.includes('coverText')) payload.coverTextIndex = coverChoice
           let body
@@ -3514,6 +3591,10 @@ window.__ModuleLoader__.load({
         if (revisionBusy || !window.confirm('回滚到这次修改前的版本？')) return
         setRevisionBusy(true)
         try {
+          if (dirtyRef.current || savingRef.current) {
+            const saved = await save()
+            if (!saved) return
+          }
           const body = await post('publish/revise/revert', { id: item.id, revisionId })
           setView(body.publish)
           syncDraftsFromServer(body.publish)
@@ -4146,6 +4227,20 @@ window.__ModuleLoader__.load({
         }
       }, [dirty, item, seg.id, text, prompt, onReload])
 
+      const toggleImageLock = async () => {
+        if (!seg.imagePath || disabled) return
+        try {
+          await post('segments', {
+            id: item.id,
+            segment: { id: seg.id, imageLocked: !seg.imageLocked },
+          })
+          setSaveError(null)
+          await onReload()
+        } catch (err) {
+          setSaveError('保存锁定状态失败：' + err.message)
+        }
+      }
+
       const voiced = Boolean(seg.audioPath && seg.audioSecs > 0)
       return h('div', { className: 'sd-card', 'data-mode': mode },
         // 图只在分镜图页出现：稿子页、旁白页只管自己的事，不渲染缩略图也不占位。
@@ -4167,6 +4262,7 @@ window.__ModuleLoader__.load({
             voiced ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, formatSecs(seg.audioSecs)) : h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '未配音'),
             // 「未出图」同样是分镜图页的事，别的页不挂这个状态
             mode === 'image' && !seg.imagePath ? h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '未出图') : null,
+            mode === 'image' && seg.imageLocked ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, '已锁定') : null,
             dirty || imageDirty ? h('span', { className: 'sd-tag' }, '未保存') : null,
             seg.error ? h('span', { className: 'sd-tag', 'data-tone': 'warn', title: seg.error }, '出错了') : null),
 
@@ -4229,12 +4325,12 @@ window.__ModuleLoader__.load({
               }),
               h('button', {
                 className: 'sd-btn', 'data-kind': seg.imagePath ? undefined : 'primary', type: 'button',
-                disabled: disabled || (!seg.imagePrompt && !seg.text),
+                disabled: disabled || seg.imageLocked || (!seg.imagePrompt && !seg.text),
                 onClick: () => {
                   onAction('image', { id: item.id, only: [seg.id], note }, null)
                   setNote('')
                 },
-              }, seg.imagePath ? '按这条重出图' : '出这一张'))
+              }, seg.imageLocked ? '已锁定' : seg.imagePath ? '按这条重出图' : '出这一张'))
             : null,
 
           seg.error
@@ -4259,7 +4355,11 @@ window.__ModuleLoader__.load({
                 className: 'sd-btn', 'data-kind': 'ghost', disabled,
                 onClick: () => onAction('tts', { id: item.id, only: [seg.id] }, null),
               }, seg.audioPath ? '重配音' : '配音')
-              : null,
+              : h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                disabled: disabled || !seg.imagePath,
+                onClick: toggleImageLock,
+              }, seg.imageLocked ? '解锁这张' : '锁定这张'),
             null)))
     }
 
@@ -4881,6 +4981,8 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots'],
+      // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
+      __test: { createSerialSaveRunner },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

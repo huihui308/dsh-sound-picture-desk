@@ -7,22 +7,22 @@ export const VISUAL_STYLES = {
   cinematic: {
     label: '电影写实',
     suffix:
-      'cinematic realism, natural skin texture with pores and fine lines, anatomically correct hands, practical light with a single named key light, film grain, muted period colors, shallow depth of field, vertical 9:16 composition, no text, no watermark, no lettering',
+      'cinematic realism, natural skin texture with pores and fine lines, anatomically correct hands, practical light with a single named key light, film grain, muted period colors, shallow depth of field, no text, no watermark, no lettering',
   },
   gongbi: {
     label: '国画工笔',
     suffix:
-      'traditional Chinese gongbi fine-brush painting, mineral pigments, ink outlines, silk texture, muted earth palette, vertical hanging-scroll composition, no text, no seal, no calligraphy',
+      'traditional Chinese gongbi fine-brush painting, mineral pigments, ink outlines, silk texture, muted earth palette, no text, no seal, no calligraphy',
   },
   comic: {
     label: '连环画',
     suffix:
-      'Chinese lianhuanhua storybook illustration, ink-wash line work with flat color wash, 1980s printed book texture, vertical composition, no text, no speech bubble, no lettering',
+      'Chinese lianhuanhua storybook illustration, ink-wash line work with flat color wash, 1980s printed book texture, no text, no speech bubble, no lettering',
   },
   ink: {
     label: '水墨写意',
     suffix:
-      'Chinese ink wash painting, expressive brush strokes, generous negative space, monochrome with one restrained accent color, rice paper grain, vertical composition, no text, no seal, no calligraphy',
+      'Chinese ink wash painting, expressive brush strokes, generous negative space, monochrome with one restrained accent color, rice paper grain, no text, no seal, no calligraphy',
   },
   flatStory: {
     label: '扁平插画',
@@ -34,7 +34,7 @@ export const VISUAL_STYLES = {
   dark: {
     label: '暗调悬疑',
     suffix:
-      'moody low-key cinematic still, hard rim light, deep shadow with retained shadow detail and midtone separation, desaturated cool palette with one warm practical source, film grain, vertical 9:16 composition, no text, no watermark',
+      'moody low-key cinematic still, hard rim light, deep shadow with retained shadow detail and midtone separation, desaturated cool palette with one warm practical source, film grain, no text, no watermark',
   },
 }
 

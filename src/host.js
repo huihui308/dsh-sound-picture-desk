@@ -6,6 +6,10 @@ import { appendFile, copyFile, cp, open, rename, stat, writeFile, readFile, rm, 
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cpus, homedir } from 'node:os'
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, stageOf } from './store.js'
 import { TONES, VISUAL_STYLES, styleLabel, writeScript } from './script.js'
@@ -226,6 +230,7 @@ function segmentSummary(row, index) {
     imageAt: row.imageAt ?? null,
     lastPrompt: row.lastPrompt ?? null,
     imageSize: row.imageSize ?? null,
+    imageLocked: row.imageLocked === true,
     audioPath: row.audioPath ?? null,
     audioSecs: row.audioSecs ?? 0,
     error: row.error ?? null,
@@ -447,28 +452,76 @@ export function isPrivateAddress(host) {
   if (v4) {
     const parts = v4.slice(1).map(Number)
     if (parts.some(n => n > 255)) return true
-    const [a, b] = parts
+    const [a, b, c] = parts
     if (a === 0 || a === 10 || a === 127) return true
     if (a === 169 && b === 254) return true // 链路本地，含云厂商元数据 169.254.169.254
     if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true // 保留网段与文档网段
     if (a === 192 && b === 168) return true
     if (a === 100 && b >= 64 && b <= 127) return true // 运营商级 NAT
+    if (a === 198 && (b === 18 || b === 19)) return true // 基准测试网段
+    if (a === 198 && b === 51 && c === 100) return true // 文档网段
+    if (a === 203 && b === 0 && c === 113) return true // 文档网段
+    if (a >= 224) return true // 组播、保留地址与广播
     return false
   }
   if (raw.includes(':')) {
-    // IPv6 只判断本机、ULA、链路本地三类，不展开整段网段
     if (raw === '::1' || raw === '::') return true
-    if (raw.startsWith('fc') || raw.startsWith('fd')) return true
-    if (/^fe[89ab]/.test(raw)) return true
-    const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(raw)
-    if (mapped) return isPrivateAddress(mapped[1])
+    const mapped = /^::ffff:(?:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(raw)
+    if (mapped) {
+      if (mapped[1]) return isPrivateAddress(mapped[1])
+      const high = Number.parseInt(mapped[2], 16)
+      const low = Number.parseInt(mapped[3], 16)
+      return isPrivateAddress([high >> 8, high & 255, low >> 8, low & 255].join('.'))
+    }
+    const groups = ipv6Groups(raw)
+    if (!groups) return true
+    const first = groups[0]
+    // IPv4-compatible IPv6（::a.b.c.d）和 NAT64 都把 IPv4 放在最后两组。
+    const embeddedV4 = () => isPrivateAddress([
+      groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255,
+    ].join('.'))
+    if (groups.slice(0, 6).every(group => group === 0)) return embeddedV4()
+    if (first === 0x64 && groups[1] === 0xff9b) return true
+    if ((first & 0xfe00) === 0xfc00) return true // ULA
+    if ((first & 0xffc0) === 0xfe80) return true // 链路本地
+    if ((first & 0xffc0) === 0xfec0) return true // 已废弃的 site-local
+    if ((first & 0xff00) === 0xff00) return true // 组播
+    if (first === 0x2002) return true // 6to4 可嵌入任意 IPv4，包含私网
+    if (first === 0x2001 && groups[1] === 0) return true // Teredo
+    if (first === 0x2001 && groups[1] === 0x0db8) return true // 文档网段
     return false
   }
   return false
 }
 
-/** 只允许抓公网 http(s)；跳转的每一跳都要重新过一遍这个校验。 */
-function allowedReferenceUrl(raw) {
+/** 把合法 IPv6 拆成 8 个 16 位分组；非 IP 或畸形地址返回 null。 */
+function ipv6Groups(raw) {
+  let text = String(raw ?? '').split('%')[0]
+  if (!text || isIP(text) !== 6) return null
+  if (text.includes('.')) {
+    const at = text.lastIndexOf(':')
+    if (at < 0) return null
+    const v4 = text.slice(at + 1).split('.').map(Number)
+    if (v4.length !== 4 || v4.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return null
+    text = text.slice(0, at) + ':' + ((v4[0] << 8) | v4[1]).toString(16) + ':' + ((v4[2] << 8) | v4[3]).toString(16)
+  }
+  const halves = text.split('::')
+  if (halves.length > 2) return null
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - left.length - right.length
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return null
+  const parts = [...left, ...Array(missing).fill('0'), ...right]
+  if (parts.length !== 8 || parts.some(part => !/^[0-9a-f]{1,4}$/.test(part))) return null
+  return parts.map(part => Number.parseInt(part, 16))
+}
+
+/**
+ * 只允许抓公网 http(s)。域名必须先解析，所有解析结果都必须是公网地址；
+ * 返回 pinned 地址，真正发起请求时使用它，避免 DNS rebinding 在校验后换地址。
+ */
+async function allowedReferenceUrl(raw, lookup = dnsLookup) {
   let parsed
   try {
     parsed = new URL(String(raw ?? '').trim())
@@ -476,67 +529,115 @@ function allowedReferenceUrl(raw) {
     return { ok: false, error: '链接格式不对' }
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { ok: false, error: '不是 http 链接' }
-  if (isPrivateAddress(parsed.hostname)) return { ok: false, error: '不支持抓取本机或内网地址' }
-  return { ok: true, url: parsed.toString() }
-}
-
-/** 按字节预算读正文：先看 content-length，再边读边累计，超了立刻断开并只留已读部分。 */
-async function readReferenceText(response, limit) {
-  const declared = Number(response.headers.get('content-length') || 0)
-  if (declared > limit) return ''
-  if (!response.body) return String(await response.text()).slice(0, limit)
-  const reader = response.body.getReader()
-  const chunks = []
-  let size = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      const chunk = Buffer.from(value)
-      size += chunk.length
-      if (size > limit) {
-        chunks.push(chunk.subarray(0, chunk.length - (size - limit)))
-        await reader.cancel().catch(() => {})
-        break
-      }
-      chunks.push(chunk)
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '')
+  if (isPrivateAddress(hostname)) return { ok: false, error: '不支持抓取本机或内网地址' }
+  let pinned
+  if (isIP(hostname)) {
+    pinned = { address: hostname, family: isIP(hostname) }
+  } else {
+    let resolved
+    try {
+      resolved = await lookup(hostname, { all: true, verbatim: true })
+    } catch {
+      return { ok: false, error: '链接域名解析失败' }
     }
-  } finally {
-    reader.releaseLock?.()
+    const rows = (Array.isArray(resolved) ? resolved : [resolved]).filter(row => row?.address)
+    if (!rows.length) return { ok: false, error: '链接域名解析失败' }
+    // 一个域名同时解析到公网和私网时也拒绝，避免轮询或 Happy Eyeballs 选中内网。
+    if (rows.some(row => isPrivateAddress(row.address))) {
+      return { ok: false, error: '不支持抓取本机或内网地址' }
+    }
+    pinned = { address: rows[0].address, family: Number(rows[0].family) || isIP(rows[0].address) }
   }
-  return Buffer.concat(chunks).toString('utf8')
+  return { ok: true, url: parsed.toString(), pinned }
 }
 
-async function inspectReference(url) {
+/**
+ * 向已经校验并固定的 IP 发请求。Node 的 fetch 无法固定 lookup，
+ * 这里用 http/https request 的 lookup 回调把 TCP 目标锁死。
+ */
+export function requestPinnedReference(target, pinned, { signal, limit }) {
+  const parsed = target instanceof URL ? target : new URL(target)
+  return new Promise((resolve, reject) => {
+    const transport = parsed.protocol === 'https:' ? httpsRequest : httpRequest
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, '')
+    const req = transport({
+      protocol: parsed.protocol,
+      hostname,
+      port: parsed.port || undefined,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: 'GET',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (compatible; dsh-sound-picture-desk/0.1)',
+        accept: 'text/html',
+      },
+      servername: parsed.protocol === 'https:' ? hostname : undefined,
+      lookup: (_host, options, callback) => {
+        // Node 20 的 happy-eyeballs 会以 all:true 调 lookup；此时必须回数组。
+        if (options?.all) callback(null, [{ address: pinned.address, family: pinned.family }])
+        else callback(null, pinned.address, pinned.family)
+      },
+      signal,
+    }, response => {
+      const status = Number(response.statusCode) || 0
+      const headers = response.headers ?? {}
+      if (status >= 300 && status < 400) {
+        response.destroy()
+        resolve({ status, headers, text: '' })
+        return
+      }
+      const declared = Number(headers['content-length'] || 0)
+      if (declared > limit) {
+        response.destroy()
+        reject(new Error('网页响应太大'))
+        return
+      }
+      const chunks = []
+      let size = 0
+      response.on('data', chunk => {
+        const buffer = Buffer.from(chunk)
+        const room = limit - size
+        if (room > 0) chunks.push(buffer.subarray(0, room))
+        size += buffer.length
+        if (size >= limit) {
+          response.destroy()
+          resolve({ status, headers, text: Buffer.concat(chunks).toString('utf8') })
+        }
+      })
+      response.on('end', () => resolve({ status, headers, text: Buffer.concat(chunks).toString('utf8') }))
+      response.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+export async function inspectReference(url, deps = {}) {
   const clean = String(url ?? '').trim()
-  const start = allowedReferenceUrl(clean)
+  const lookup = deps.lookup ?? dnsLookup
+  const request = deps.request ?? requestPinnedReference
+  const start = await allowedReferenceUrl(clean, lookup)
   if (!start.ok) return { url: clean, title: '', error: start.error }
   try {
     const signal = AbortSignal.timeout(8000)
-    let current = start.url
+    let check = start
     let response = null
     // 跳转一律手动跟：'follow' 会绕过内网校验，第二跳就能跳进 127.0.0.1
     for (let hop = 0; hop <= REFERENCE_MAX_REDIRECTS; hop += 1) {
-      const check = allowedReferenceUrl(current)
-      if (!check.ok) throw new Error(check.error)
-      response = await fetch(check.url, {
-        headers: { 'user-agent': 'Mozilla/5.0 (compatible; dsh-sound-picture-desk/0.1)', accept: 'text/html' },
-        signal,
-        redirect: 'manual',
-      })
+      response = await request(check.url, check.pinned, { signal, limit: REFERENCE_MAX_BYTES })
       if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location')
-        await response.body?.cancel?.().catch(() => {})
+        const location = response.headers.location
         if (!location) throw new Error('跳转地址缺失')
         if (hop === REFERENCE_MAX_REDIRECTS) throw new Error('跳转次数太多')
-        current = new URL(location, check.url).toString()
+        check = await allowedReferenceUrl(new URL(location, check.url).toString(), lookup)
+        if (!check.ok) throw new Error(check.error)
         response = null
         continue
       }
       break
     }
     if (!response) throw new Error('跳转次数太多')
-    const html = (await readReferenceText(response, REFERENCE_MAX_BYTES)).slice(0, 400_000)
+    const html = String(response.text ?? '').slice(0, 400_000)
     const pick = pattern => {
       const match = pattern.exec(html)
       return match ? match[1].replace(/\s+/g, ' ').trim().slice(0, 120) : ''
@@ -554,19 +655,10 @@ async function createItem(store, body) {
   const topic = String(body.topic ?? '').trim()
   if (!topic) throw Object.assign(new Error('先写一个题材或书名'), { status: 400 })
   const rawText = String(body.rawText ?? '').trim().slice(0, 200_000)
-  // 同名项目拦一下：建重了以后连回收站里都分不清哪个是哪个
-  const before = await store.read()
-  const dup = before.items.find(row => !row.deletedAt && String(row.topic ?? '').trim() === topic)
-  if (dup) {
-    throw Object.assign(
-      new Error(`已经有一个「${dup.title}」了。想接着做就回主页点它；确实要建新的，把题目改一个字（比如加个副标题）`),
-      { status: 409 },
-    )
-  }
   const targetMinutes = Math.max(1, Math.min(30, Number(body.targetMinutes) || 5))
   const language = body.language === 'en' ? 'en' : 'zh'
   // 节奏跟着项目走：一段多少秒决定画面多久换一次，不该只有一个全局值
-  const segSeconds = Math.max(12, Math.min(90, Number(body.segmentSeconds) || 40))
+  const segSeconds = Math.max(12, Math.min(90, Number(body.segmentSeconds) || DEFAULT_SETTINGS.segmentSeconds))
   const item = {
     id: newId('bk'),
     title: topic.slice(0, 60),
@@ -582,8 +674,15 @@ async function createItem(store, body) {
     render: null,
     log: [{ at: new Date().toISOString(), text: `立项：${topic}` }],
   }
-  await store.ensureItemDirs(item.id)
   const { state } = await store.mutate(draft => {
+    // 重名检查必须和写入在同一把锁里；否则两个并发请求都能通过锁外检查。
+    const dup = draft.items.find(row => !row.deletedAt && String(row.topic ?? '').trim() === topic)
+    if (dup) {
+      throw Object.assign(
+        new Error(`已经有一个「${dup.title}」了。想接着做就回主页点它；确实要建新的，把题目改一个字（比如加个副标题）`),
+        { status: 409 },
+      )
+    }
     draft.items.unshift(item)
     // 顺手把这题记进选题池，免得以后想起某条片却找不到当初的题
     draft.ideas = Array.isArray(draft.ideas) ? draft.ideas : []
@@ -601,6 +700,18 @@ async function createItem(store, body) {
     }
     return item.id
   })
+  try {
+    await store.ensureItemDirs(item.id)
+  } catch (err) {
+    // 状态已经落盘但目录建失败时回滚这一项，避免留下打不开的项目。
+    await store.mutate(draft => {
+      draft.items = draft.items.filter(row => row.id !== item.id)
+      draft.ideas = (draft.ideas ?? []).filter(row => row.usedBy !== item.id)
+      return null
+    }).catch(() => {})
+    await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
+    throw err
+  }
   return { id: item.id, state }
 }
 
@@ -773,8 +884,7 @@ async function startImages(store, secrets, itemId, onlyIds, note) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)
-  // imageLocked：这段的图不重新生成。用来插外部素材（公有领域档案、手绘稿、地图截图），
-  // 也给「这张已经满意，别再动」留个闸门。只有 0 张要画时才报错，不算成没分段。
+  // imageLocked：这段的图已经满意，批量重出时跳过。单段重出前需先在界面上解锁。
   const targets = item.segments
     .filter(row => (!onlyIds?.length || onlyIds.includes(row.id)))
     .filter(row => row.imageLocked !== true)
@@ -1605,6 +1715,29 @@ function coverSourceList(item) {
   return list.slice(0, 24)
 }
 
+/**
+ * 回滚修订时封面大字要不要跟着重画。
+ *
+ * 标题提案采用后，客户端可能通过单独的 publish/cover 请求把自动封面同步成新标题；
+ * 那条操作不在 proposal 里，所以回滚标题时必须按 auto 模式重新对齐封面。
+ * 手工改过封面大字的封面不自动跟随标题，避免覆盖用户排版选择。
+ */
+export function revisionCoverRollback(publish, revision) {
+  const cover = publish?.cover
+  if (!cover?.path || !revision) return null
+  const scope = Array.isArray(revision.scope) ? revision.scope : []
+  const before = revision.before ?? {}
+  if (scope.includes('coverText')) {
+    const title = String(before.coverText ?? '').trim()
+    return title ? { title, textSource: 'manual' } : null
+  }
+  if (scope.includes('title') && cover.textSource !== 'manual') {
+    const title = String(before.title ?? '').trim()
+    return title ? { title, textSource: 'auto' } : null
+  }
+  return null
+}
+
 /** 生成提案时的旧值快照，只取本次 scope 的字段。 */
 function revisionBefore(publish, scope) {
   const variant = publish.variants?.xiaohongshu ?? {}
@@ -2373,9 +2506,8 @@ async function route(ctx, store, req, res) {
       const revision = (publish.revisions ?? []).find(row => row.id === revisionId)
       if (!revision) throw Object.assign(new Error('找不到这份历史提案'), { status: 404 })
       if (revision.status !== 'accepted') throw Object.assign(new Error('只有已采用的提案可以回滚'), { status: 409 })
-      if (revision.scope.includes('coverText') && revision.before.coverText) {
-        await makePublishCover(store, id, { title: revision.before.coverText, textSource: 'manual' })
-      }
+      const coverRollback = revisionCoverRollback(publish, revision)
+      if (coverRollback) await makePublishCover(store, id, coverRollback)
       await store.mutatePublish(id, draft => {
         const next = { ...draft.variants.xiaohongshu }
         if (revision.scope.includes('title')) next.title = revision.before.title ?? ''
@@ -2649,6 +2781,7 @@ async function route(ctx, store, req, res) {
           const target = findItem(draft, id)
           const seg = target.segments.find(row => row.id === segId)
           if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
+          let contentChanged = false
           if (typeof body.segment.text === 'string') {
             const text = body.segment.text.trim()
             if (!text) throw Object.assign(new Error('旁白不能为空'), { status: 400 })
@@ -2656,13 +2789,22 @@ async function route(ctx, store, req, res) {
               seg.text = text
               seg.audioPath = null
               seg.audioSecs = 0
+              contentChanged = true
             }
           }
           if (typeof body.segment.imagePrompt === 'string') {
-            seg.imagePrompt = body.segment.imagePrompt.trim()
+            const imagePrompt = body.segment.imagePrompt.trim()
+            if (imagePrompt !== seg.imagePrompt) contentChanged = true
+            seg.imagePrompt = imagePrompt
+          }
+          if (typeof body.segment.imageLocked === 'boolean') {
+            if (body.segment.imageLocked && !seg.imagePath) {
+              throw Object.assign(new Error('先有一张画面才能锁定'), { status: 400 })
+            }
+            seg.imageLocked = body.segment.imageLocked
           }
           seg.error = null
-          target.render = null
+          if (contentChanged) target.render = null
           target.updatedAt = new Date().toISOString()
           return null
         })
@@ -2710,7 +2852,14 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       const secrets = await store.readSecrets()
       const only = Array.isArray(body.only) ? body.only.map(String) : null
-      await startImages(store, secrets, id, only, typeof body.note === 'string' ? body.note.slice(0, 300) : '')
+      const started = await startImages(store, secrets, id, only, typeof body.note === 'string' ? body.note.slice(0, 300) : '')
+      if (started?.skipped) {
+        return json(res, 200, {
+          task: null,
+          skipped: true,
+          message: '目标画面都已锁定，本次没有重画；先解锁需要更新的分段。',
+        })
+      }
       return json(res, 200, { task: publicTask(id) })
     }
     case 'finish': {

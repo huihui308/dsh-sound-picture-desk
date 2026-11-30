@@ -59,6 +59,7 @@ before(async () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       log: [],
+      render: { path: 'renders/video.mp4', secs: 12, at: new Date().toISOString() },
       segments: [{
         id: 'seg_1', idx: 0, text: '第一段', imagePrompt: '画面', audioPath: null, audioSecs: 0, imagePath: 'images/s001.png',
       }],
@@ -184,4 +185,55 @@ test('POST settings：segmentSeconds 超出 12–90 会被夹住', async () => {
 
   const low = await (await postJson('/settings', { settings: { segmentSeconds: 5 } })).json()
   assert.equal(low.settings.segmentSeconds, 12)
+})
+
+test('POST create：同名并发只成功一个，缺省单段时长跟随 20 秒默认', async () => {
+  const topic = '并发创建测试题'
+  const [one, two] = await Promise.all([
+    postJson('/create', { topic, targetMinutes: 6 }),
+    postJson('/create', { topic, targetMinutes: 6 }),
+  ])
+  assert.deepEqual([one.status, two.status].sort(), [200, 409])
+
+  const state = await (await probe('/state')).json()
+  const items = state.items.filter(item => item.topic === topic && !item.deletedAt)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].settings.segmentSeconds, 20)
+})
+
+test('POST image：锁定画面可跳过重画，并在状态视图和跳过响应里明确体现', async () => {
+  const locked = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imageLocked: true },
+  })
+  assert.equal(locked.status, 200)
+  let state = await (await probe('/state')).json()
+  let item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.segments[0].imageLocked, true)
+  assert.equal(item.render?.path, 'renders/video.mp4', '只改锁定状态不能作废成片')
+
+  const image = await postJson('/image', { id: ITEM_ID, only: ['seg_1'] })
+  assert.equal(image.status, 200)
+  const skipped = await image.json()
+  assert.equal(skipped.skipped, true)
+  assert.equal(skipped.task, null)
+  assert.match(skipped.message, /锁定/)
+
+  const unlocked = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imageLocked: false },
+  })
+  assert.equal(unlocked.status, 200)
+  state = await (await probe('/state')).json()
+  item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.segments[0].imageLocked, false)
+
+  const changed = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imagePrompt: '换一个真正不同的画面描述' },
+  })
+  assert.equal(changed.status, 200)
+  state = await (await probe('/state')).json()
+  item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.render, null, '内容真的变了才应作废成片')
 })

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  suggestField, normalizePatches, applyPatches, checkConflicts, EDITABLE_FIELDS,
+  suggestField, normalizePatches, applyPatches, checkConflicts, reviseImagePrompt, EDITABLE_FIELDS,
 } from '../src/promptRevise.js'
 
 test('人话能定位到字段：太小→主体，太写实→风格，太暗→光', () => {
@@ -79,10 +79,17 @@ test('冲突复查：模糊数量词会提醒放大', () => {
 })
 
 test('冲突复查：扁平风格下带质感词会提醒变写实', () => {
-  const warn = checkConflicts({}, [
+  const warn = checkConflicts({ style: 'flatStory' }, [
     { field: 'subject', find: 'a', replace: 'a chipped metallic radio set' },
   ])
   assert.ok(warn.some(w => /写实/.test(w)))
+})
+
+test('冲突复查：电影写实风格不会被扁平插画规则误报', () => {
+  const warn = checkConflicts({ style: 'cinematic' }, [
+    { field: 'subject', find: 'a', replace: 'a chipped metallic radio set' },
+  ])
+  assert.deepEqual(warn, [])
 })
 
 test('干净的补丁不报假警', () => {
@@ -95,4 +102,32 @@ test('干净的补丁不报假警', () => {
 
 test('可编辑字段清单稳定', () => {
   assert.deepEqual(EDITABLE_FIELDS, ['style', 'lighting', 'frame', 'subject', 'background', 'body'])
+})
+
+test('reviseImagePrompt 使用 callModel 的真实请求与 {text, model} 返回契约', async () => {
+  let seen
+  const out = await reviseImagePrompt({}, {
+    current: { style: 'flatStory', subject: 'hundreds of sheets' },
+    feedback: '纸张太多了',
+    route: { provider: 'p', model: 'm' },
+    call: async (_ctx, request) => {
+      seen = request
+      return {
+        model: 'm',
+        text: JSON.stringify({
+          patches: [{ field: 'subject', find: 'hundreds of sheets', replace: 'about two dozen sheets' }],
+          reason: '收数量',
+          risk: '',
+        }),
+      }
+    },
+  })
+  assert.equal(typeof seen.system, 'string')
+  assert.equal(typeof seen.user, 'string')
+  assert.equal(seen.maxTokens, 2000)
+  assert.deepEqual(seen.route, { provider: 'p', model: 'm' })
+  assert.equal('messages' in seen, false)
+  assert.equal('temperature' in seen, false)
+  assert.equal(out.next.subject, 'about two dozen sheets')
+  assert.equal(out.reason, '收数量')
 })

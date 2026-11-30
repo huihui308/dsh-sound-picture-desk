@@ -81,3 +81,35 @@ test('两次并发读改写都保留', async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('两个 Store 并发保存不同通道密钥不会丢键', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sd-store-'))
+  try {
+    // 模拟桌面端和 Web 端两个 Host 同时写同一个 secrets.json
+    const desktop = new Store(root)
+    const web = new Store(root)
+    await Promise.all([
+      desktop.writeSecrets({ ttsKey: 'tts-only' }),
+      web.writeSecrets({ imageKey: 'image-only' }),
+    ])
+    const secrets = JSON.parse(await readFile(join(root, 'secrets.json'), 'utf8'))
+    assert.equal(secrets.ttsKey, 'tts-only')
+    assert.equal(secrets.imageKey, 'image-only')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('secrets.json 坏掉时拒绝覆盖原文件', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sd-store-'))
+  try {
+    const store = new Store(root)
+    const file = join(root, 'secrets.json')
+    await writeFile(file, '{broken', 'utf8')
+    await assert.rejects(store.readSecrets(), /secrets\.json 不是有效的 JSON/)
+    await assert.rejects(store.writeSecrets({ ttsKey: 'new-key' }), /secrets\.json 不是有效的 JSON/)
+    assert.equal(await readFile(file, 'utf8'), '{broken')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

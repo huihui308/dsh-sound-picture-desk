@@ -172,6 +172,8 @@ export class Store {
     this.queue = Promise.resolve()
     /** publish.json 的写入队列，和 state.json 分开排队。 */
     this.publishQueue = Promise.resolve()
+    /** secrets.json 的写入队列；密钥和状态分开，但同样需要跨进程锁。 */
+    this.secretsQueue = Promise.resolve()
   }
 
   async refresh(force = false) {
@@ -324,29 +326,51 @@ export class Store {
   // ---------------------------------------------------------------- secrets
   /** 密钥只落在 $DSH_HOME/sound-picture-desk/secrets.json（0600），不进 state.json。 */
   async readSecrets() {
+    let raw
+    try {
+      raw = await readFile(this.secretsFile, 'utf8')
+    } catch (err) {
+      if (err?.code === 'ENOENT') return {}
+      throw err
+    }
     let parsed
     try {
-      parsed = JSON.parse(await readFile(this.secretsFile, 'utf8'))
+      parsed = JSON.parse(raw)
     } catch {
-      return {}
+      throw Object.assign(new Error('secrets.json 不是有效的 JSON，已停止写入以免覆盖'), { status: 500 })
     }
-    if (!parsed || typeof parsed !== 'object') return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw Object.assign(new Error('secrets.json 结构无效，已停止写入以免覆盖'), { status: 500 })
+    }
     // 早期版本把生图密钥写成 platformImageKey，读的时候统一成 imageKey
     if (!parsed.imageKey && parsed.platformImageKey) parsed.imageKey = parsed.platformImageKey
     return parsed
   }
 
   async writeSecrets(patch) {
-    const current = await this.readSecrets()
-    const next = { ...current, ...patch }
-    for (const key of Object.keys(next)) {
-      if (next[key] === '' || next[key] === null) delete next[key]
+    const run = async () => {
+      await mkdir(this.root, { recursive: true })
+      const lockFile = this.secretsFile + '.lock'
+      await acquireFileLock(lockFile, 'secrets.json')
+      try {
+        // 持锁后重读，两个 Host 并发保存不同通道时也不会后写覆盖前写。
+        const current = await this.readSecrets()
+        const next = { ...current, ...patch }
+        for (const key of Object.keys(next)) {
+          if (next[key] === '' || next[key] === null) delete next[key]
+        }
+        const tmp = `${this.secretsFile}.${process.pid}.${randomUUID()}.tmp`
+        await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+        await rename(tmp, this.secretsFile)
+        await chmod(this.secretsFile, 0o600).catch(() => {})
+        return next
+      } finally {
+        await releaseFileLock(lockFile)
+      }
     }
-    await mkdir(this.root, { recursive: true })
-    const tmp = `${this.secretsFile}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
-    await rename(tmp, this.secretsFile)
-    await chmod(this.secretsFile, 0o600).catch(() => {})
+    const next = this.secretsQueue.then(run, run)
+    // 一次失败不能卡死后续保存
+    this.secretsQueue = next.then(() => undefined, () => undefined)
     return next
   }
 

@@ -72,11 +72,12 @@ function shapeJson(spec) {
   const shape = {
     patches: [
       { field: 'subject', find: '要替换掉的原文片段', replace: '替换成的新写法' },
+      { field: 'style', find: '', replace: '只有需要换风格时才加这条，replace 填风格 id' },
     ],
     reason: '一句话说明改了什么',
     risk: '这次改动可能带歪用户没提到的什么地方（没有就写空串）',
   }
-  if (spec?.allowStyle) shape.style = '若需要换风格，在这里填新的风格 id'
+  if (!spec?.allowStyle) shape.patches.splice(1, 1)
   return JSON.stringify(shape, null, 2)
 }
 
@@ -160,7 +161,8 @@ export function checkConflicts(current, patches) {
     warnings.push('用了模糊数量词（hundreds/many），模型会放大成失控的量。换成具体数字。')
   }
   // 质感词会把扁平风格带成写实
-  if (touched.has('subject') && /(chipped|scratched|engraved|metallic|textured|realistic)/i.test(patches.map(p => p.replace).join(' '))) {
+  const styleId = patches.find(p => p.field === 'style')?.replace || current?.style
+  if (styleId === 'flatStory' && touched.has('subject') && /(chipped|scratched|engraved|metallic|textured|realistic)/i.test(patches.map(p => p.replace).join(' '))) {
     warnings.push('主体改动里带了质感词，扁平风格会被带成写实。风格为 flatStory 时必须删掉。')
   }
   return warnings
@@ -169,12 +171,16 @@ export function checkConflicts(current, patches) {
 /** 一步到位：给意见 → 出提案（不落盘）。 */
 export async function reviseImagePrompt(ctx, { current, feedback, route, signal, call = callModel }) {
   const hint = suggestField(feedback)
-  const messages = [
-    { role: 'system', content: SYSTEM },
-    { role: 'user', content: buildRevisePrompt({ current, feedback, hint }) },
-  ]
-  const reply = await call(ctx, { messages, route, signal, temperature: 0.2 })
-  const parsed = typeof reply === 'string' ? extractJson(reply) : reply
+  const reply = await call(ctx, {
+    system: SYSTEM,
+    user: buildRevisePrompt({ current, feedback, hint }),
+    maxTokens: 2000,
+    route,
+    signal,
+  })
+  const text = typeof reply === 'string' ? reply : reply?.text
+  if (typeof text !== 'string' || !text.trim()) throw new Error('模型没有返回提示词修改提案')
+  const parsed = extractJson(text)
   const proposal = normalizePatches(parsed)
   const { next, misses } = applyPatches(current, proposal.patches)
   const warnings = checkConflicts(current, proposal.patches)

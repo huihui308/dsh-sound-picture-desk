@@ -27,7 +27,7 @@ test('六段拼装：风格在最前，画幅在最后', () => {
   assert.match(lines[3], /^Subject: /)
   assert.match(lines[4], /^Background: /)
   assert.equal(lines[5], 'night raid')
-  assert.equal(lines[lines.length - 1], 'wide 16:9 cinematic framing')
+  assert.equal(lines[lines.length - 1], 'Aspect: wide 16:9 cinematic framing')
 })
 
 test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
@@ -35,9 +35,10 @@ test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
   assert.doesNotMatch(VISUAL_STYLES.flatStory.suffix, /9:16|16:9/)
 })
 
-test('老风格后缀自带画幅，composePrompt 不重复追加', () => {
+test('所有画风都使用同一画幅字段，且不重复追加', () => {
   const out = composePrompt({ body: 'a scene' }, 'cinematic', { width: 1080, height: 1920 })
   assert.equal(out.match(/9:16/g)?.length, 1, '画幅只出现一次')
+  assert.equal(out.match(/Aspect:/g)?.length, 1)
 })
 
 test('只有 body 时退化成两段，不产生空段', () => {
@@ -56,14 +57,23 @@ test('未知风格回落到 cinematic，不抛错', () => {
   assert.match(out, /cinematic realism/)
 })
 
-test('老 buildPrompt 行为不变：内容 + 风格后缀', () => {
+test('buildPrompt 不传宽高时保留默认竖屏语义', () => {
   const out = buildPrompt('一个人站在城楼上', 'cinematic')
-  assert.ok(out.startsWith('一个人站在城楼上.'))
-  assert.ok(out.endsWith(VISUAL_STYLES.cinematic.suffix))
+  assert.ok(out.startsWith(VISUAL_STYLES.cinematic.suffix))
+  assert.match(out, /一个人站在城楼上/)
+  assert.match(out, /Aspect: vertical 9:16 composition/)
 })
 
-test('老 buildPrompt 遇到无画幅风格时补默认竖屏，不会出无画幅提示词', () => {
+test('buildPrompt 对无画幅风格也补默认竖屏，不会出无画幅提示词', () => {
   const out = buildPrompt('a scene', 'flatStory')
   assert.match(out, /vertical 9:16/)
   assert.match(out, /flat vector cartoon/)
+})
+
+test('所有画风在横屏请求里都不再要求竖屏', () => {
+  for (const styleId of Object.keys(VISUAL_STYLES)) {
+    const out = buildPrompt('a scene', styleId, { width: 2048, height: 1152 })
+    assert.doesNotMatch(out, /vertical|9:16/i, `${styleId} 仍包含竖屏约束`)
+    assert.match(out, /Aspect: wide 16:9 cinematic framing/, styleId)
+  }
 })

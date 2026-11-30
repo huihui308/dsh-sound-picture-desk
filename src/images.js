@@ -1,17 +1,12 @@
 // 生图：默认走本机 Qwen-Image（免费），可选 OpenAI 兼容平台接口。
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { VISUAL_STYLES } from './script.js'
 
 function trimSlash(value) {
   return String(value ?? '').replace(/\/+$/, '')
-}
-
-/** 拼最终画面提示词：内容描述 + 风格后缀 + 竖屏约束。 */
-export function buildPrompt(content, styleId) {
-  const style = VISUAL_STYLES[styleId] ?? VISUAL_STYLES.cinematic
-  const body = String(content ?? '').trim().replace(/\s+/g, ' ')
-  // 无画幅风格（扁平插画那类）的 suffix 里不含画幅，这里补默认竖屏，避免老路径出无画幅提示词
-  const tail = style.aspectless ? `${style.suffix}, ${ASPECT_FALLBACK}` : style.suffix
-  return `${body}. ${tail}`
 }
 
 const ASPECT_FALLBACK = 'vertical 9:16 composition'
@@ -36,6 +31,14 @@ export function aspectPhrase(width, height) {
 }
 
 /**
+ * 拼最终画面提示词。宽高可以省略，省略时按历史默认的竖屏处理。
+ * 画幅统一放在最后一个独立字段，避免风格后缀里写死的画幅与请求尺寸互相打架。
+ */
+export function buildPrompt(content, styleId, { width, height } = {}) {
+  return composePrompt({ body: content }, styleId, { width, height })
+}
+
+/**
  * 六段式拼装：风格 / 光 / 骨架 / 主体 / 背景 / 正文 + 画幅。
  *
  * 为什么分段而不是拼成一句：模型对长提示词的注意力会衰减，段首才是真正被读到的地方。
@@ -54,8 +57,8 @@ export function composePrompt(spec, styleId, { width, height } = {}) {
   if (src.subject) blocks.push(`Subject: ${String(src.subject).trim()}`)
   if (src.background) blocks.push(`Background: ${String(src.background).trim()}`)
   if (body) blocks.push(body)
-  // 无画幅风格才追加画幅：老风格后缀里已经带着自己的画幅，重复追加会互相打架
-  if (style.aspectless) blocks.push(aspectPhrase(width, height))
+  // 画风只负责媒介与质感，画幅始终按实际请求尺寸追加，横竖屏共用同一套风格。
+  blocks.push(`Aspect: ${aspectPhrase(width, height)}`)
   return blocks.join('\n\n')
 }
 
@@ -63,21 +66,71 @@ export function composePrompt(spec, styleId, { width, height } = {}) {
 const MINIMAX_PROMPT_MAX = 1500
 
 /**
- * MiniMax 原生通道的 prompt 截断。以前从尾部盲截 1500 字，正文一长就先丢风格后缀
- * （后缀里带着竖屏 9:16、no text、no watermark），画面就丢了风格约束。
- * 这里保头保尾：前面留内容描述，后面完整保留风格后缀，只截内容的中后段。
+ * MiniMax 原生通道的 prompt 截断。
+ *
+ * 统一提示词结构是：风格 → Lighting/Frame/Subject/Background/正文 → Aspect。
+ * 截断时把风格和画幅视为不可丢的边界，再把剩余预算分给中间各段。
+ * 多段提示词会先给每段保留一段可读内容，而不是只留下 Lighting 后把其余字段全砍掉。
  */
 export function truncatePrompt(prompt, suffix, max = MINIMAX_PROMPT_MAX) {
-  const text = String(prompt ?? '')
+  const text = String(prompt ?? '').trim()
   if (text.length <= max) return text
   const tail = String(suffix ?? '').trim()
-  if (!tail) return text.slice(0, max)
-  const suffixPart = `. ${tail}`
-  const budget = max - suffixPart.length
-  // 极端配置下（后缀本身接近上限）退化成只保后缀，至少风格不丢
-  if (budget <= 0) return suffixPart.slice(-max)
-  const head = text.slice(0, budget).replace(/[.。；;，,\s]+$/, '')
-  return `${head}${suffixPart}`
+  let middle = text
+
+  // 风格只允许出现一次，且固定在输出最前面。
+  if (tail) {
+    const at = middle.indexOf(tail)
+    if (at >= 0) middle = `${middle.slice(0, at)}${middle.slice(at + tail.length)}`
+  }
+
+  // Aspect 是新增的结构化尾字段；兼容旧的尾部画幅短语。
+  let aspect = ''
+  const aspectLine = middle.match(/(?:^|\n\n)Aspect:\s*([^\n]+)\s*$/i)
+  if (aspectLine) {
+    aspect = `Aspect: ${aspectLine[1].trim()}`
+    middle = middle.slice(0, aspectLine.index).trim()
+  } else {
+    const oldAspect = middle.match(/(?:^|[,.\s])((?:vertical 9:16 composition|wide 16:9 cinematic framing|square 1:1 composition|landscape 4:3 composition|portrait 3:4 composition|ultrawide 21:9 cinematic framing|(?:vertical|landscape) \d+x\d+ composition))\s*$/i)
+    if (oldAspect) {
+      aspect = `Aspect: ${oldAspect[1]}`
+      middle = middle.slice(0, oldAspect.index).replace(/[.。；;，,\s]+$/, '')
+    }
+  }
+  middle = middle.replace(/\n{3,}/g, '\n\n').trim()
+
+  const pinParts = [tail, aspect].filter(Boolean)
+  const pinLength = pinParts.reduce((sum, part) => sum + part.length, 0) + Math.max(0, pinParts.length - 1) * 2
+  const budget = Math.max(0, max - pinLength - (pinParts.length && middle ? 2 : 0))
+  if (!pinParts.length) return text.slice(0, max)
+  if (budget <= 0) return pinParts.join('\n\n').slice(0, max)
+
+  const blocks = middle.split(/\n{2,}/).filter(Boolean)
+  let kept = middle
+  if (middle.length > budget) {
+    if (blocks.length <= 1) {
+      kept = middle.slice(0, budget).trimEnd()
+    } else {
+      const separators = (blocks.length - 1) * 2
+      const available = Math.max(0, budget - separators)
+      const total = blocks.reduce((sum, block) => sum + block.length, 0)
+      let used = 0
+      kept = blocks.map((block, index) => {
+        const remainingBlocks = blocks.length - index
+        const proportional = Math.floor(available * block.length / total)
+        const reserve = Math.floor((available - used) / remainingBlocks)
+        const size = Math.max(1, Math.min(block.length, index === blocks.length - 1 ? available - used : Math.max(proportional, reserve)))
+        used += size
+        return block.slice(0, size).trimEnd()
+      }).join('\n\n')
+    }
+  }
+
+  const parts = []
+  if (tail) parts.push(tail)
+  if (kept) parts.push(kept)
+  if (aspect) parts.push(aspect)
+  return parts.join('\n\n')
 }
 
 /**
@@ -147,6 +200,179 @@ function isLocalEndpoint(endpoint) {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(String(endpoint ?? ''))
 }
 
+const PRIVATE_NETWORKS = new BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+]) PRIVATE_NETWORKS.addSubnet(network, prefix, 'ipv4')
+for (const [network, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['::', 96], // IPv4-compatible 与 IPv4-mapped
+  ['64:ff9b::', 96], // NAT64
+  ['64:ff9b:1::', 48], // 本地 NAT64
+  ['2001::', 32], // Teredo
+  ['2002::', 16], // 6to4
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+  ['2001:db8::', 32],
+]) PRIVATE_NETWORKS.addSubnet(network, prefix, 'ipv6')
+
+/** 本机、私网、链路本地、保留地址和云元数据段都不允许由公网生图服务回连。 */
+export function isPrivateAddress(address) {
+  let ip = String(address ?? '').trim().toLowerCase()
+  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1)
+  if (ip.startsWith('::ffff:')) {
+    const tail = ip.slice(7)
+    const mapped = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail)
+    if (mapped) {
+      const high = Number.parseInt(mapped[1], 16)
+      const low = Number.parseInt(mapped[2], 16)
+      ip = [high >> 8, high & 255, low >> 8, low & 255].join('.')
+    } else {
+      ip = tail
+    }
+  }
+  const family = isIP(ip)
+  if (family === 4) return PRIVATE_NETWORKS.check(ip, 'ipv4')
+  if (family === 6) return PRIVATE_NETWORKS.check(ip, 'ipv6')
+  return false
+}
+
+async function resolveImageTarget(rawUrl, { allowPrivate, lookup = dnsLookup }) {
+  const url = new URL(String(rawUrl))
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`生图返回了不支持的图片地址协议：${url.protocol}`)
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(host)) {
+    if (!allowPrivate && isPrivateAddress(host)) throw new Error('生图服务返回了本机或私网图片地址，已拒绝下载')
+    return { url, pinned: { address: host, family: isIP(host) } }
+  }
+  let rows
+  try {
+    rows = await lookup(host, { all: true, verbatim: true })
+  } catch {
+    throw new Error(`无法解析生图返回的图片域名：${host}`)
+  }
+  if (!Array.isArray(rows) || !rows.length) throw new Error(`生图返回的图片域名没有可用地址：${host}`)
+  if (!allowPrivate && rows.some(row => isPrivateAddress(row?.address))) {
+    throw new Error('生图服务返回的图片域名解析到本机或私网，已拒绝下载')
+  }
+  const picked = rows[0]
+  return {
+    url,
+    pinned: {
+      address: picked.address,
+      family: Number(picked.family) || isIP(picked.address),
+    },
+  }
+}
+
+/**
+ * 下载图片字节时把 TCP 目标固定到已经校验的 IP。
+ * 只校验 DNS 后再交给 fetch，会在第二次解析时留下 DNS rebinding 窗口。
+ */
+export function requestPinnedImage(target, pinned, { signal, maxBytes = 25 * 1024 * 1024 } = {}) {
+  const url = target instanceof URL ? target : new URL(target)
+  return new Promise((resolve, reject) => {
+    const transport = url.protocol === 'https:' ? httpsRequest : httpRequest
+    const hostname = url.hostname.replace(/^\[|\]$/g, '')
+    const request = transport({
+      protocol: url.protocol,
+      hostname,
+      port: url.port || undefined,
+      path: `${url.pathname}${url.search}`,
+      method: 'GET',
+      headers: { accept: 'image/*', 'accept-encoding': 'identity' },
+      servername: url.protocol === 'https:' ? hostname : undefined,
+      signal,
+      lookup: (_host, options, callback) => {
+        if (options?.all) callback(null, [{ address: pinned.address, family: pinned.family }])
+        else callback(null, pinned.address, pinned.family)
+      },
+    }, response => {
+      const status = Number(response.statusCode) || 0
+      const headers = response.headers ?? {}
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        response.resume()
+        resolve({ status, location: headers.location || '', buffer: Buffer.alloc(0) })
+        return
+      }
+      const declared = Number(headers['content-length'])
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        response.destroy()
+        reject(new Error(`生图结果超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限`))
+        return
+      }
+      const chunks = []
+      let total = 0
+      response.on('data', chunk => {
+        const buffer = Buffer.from(chunk)
+        total += buffer.length
+        if (total > maxBytes) {
+          response.destroy()
+          reject(new Error(`生图结果超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限`))
+          return
+        }
+        chunks.push(buffer)
+      })
+      response.on('end', () => resolve({ status, location: '', buffer: Buffer.concat(chunks) }))
+      response.on('error', reject)
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
+
+/**
+ * 下载平台生图返回的 URL。重定向逐跳重新校验，响应体有上限。
+ * 只有用户明确配置的本机服务允许回连私网，公网平台不能借这个入口探测 Host 网络。
+ */
+export async function downloadImageUrl(rawUrl, {
+  signal,
+  allowPrivate = false,
+  lookup = dnsLookup,
+  requestImpl = requestPinnedImage,
+  maxBytes = 25 * 1024 * 1024,
+  maxRedirects = 5,
+} = {}) {
+  let current = await resolveImageTarget(rawUrl, { allowPrivate, lookup })
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const res = await requestImpl(current.url, current.pinned, { signal, maxBytes })
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      if (hop === maxRedirects) throw new Error('生图图片地址重定向次数过多')
+      const location = res.location
+      if (!location) throw new Error(`生图图片地址重定向缺少 location（HTTP ${res.status}）`)
+      current = await resolveImageTarget(new URL(location, current.url), { allowPrivate, lookup })
+      continue
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`生图返回了图片地址，但下载失败（HTTP ${res.status}）`)
+    }
+    if (res.buffer?.length) {
+      if (res.buffer.length > maxBytes) throw new Error(`生图结果超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限`)
+      return res.buffer
+    }
+    throw new Error('生图返回的图片地址下载回来是空的')
+  }
+  throw new Error('生图图片地址重定向次数过多')
+}
+
 /**
  * 在可用模型列表里找最接近的那个。
  * 只做「忽略大小写」这一种纠正：模型名的大小写普遍没语义，但确实有些平台
@@ -163,15 +389,21 @@ export function matchModelName(available, wanted) {
 
 /** 拉一次 /v1/models，给「模型名写错」时兜底用。失败返回空数组，不抛。 */
 async function listModels(endpoint, key, signal) {
+  const timeout = AbortSignal.timeout(15_000)
   try {
     const res = await fetch(`${trimSlash(endpoint)}/models`, {
       headers: key ? { authorization: `Bearer ${key}` } : {},
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? combineSignals(signal, timeout) : timeout,
     })
     if (!res.ok) return []
     const parsed = await res.json()
     return Array.isArray(parsed?.data) ? parsed.data.map(row => row?.id).filter(Boolean) : []
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) {
+      const stopped = new Error('模型列表查询已停止')
+      stopped.name = 'AbortError'
+      throw stopped
+    }
     return []
   }
 }
@@ -229,13 +461,12 @@ async function generatePlatform({ endpoint, key, model, prompt, width, height, s
   // 这种情况不能当失败——把图下载下来就行。
   const url = parsed?.data?.[0]?.url
   if (typeof url === 'string' && /^https?:\/\//.test(url)) {
-    const hit = await withTimeout(async signal => {
-      const res = await fetch(url, { signal })
-      if (!res.ok) throw new Error(`生图返回了图片地址，但下载失败（HTTP ${res.status}）`)
-      return Buffer.from(await res.arrayBuffer())
-    }, 60_000, '下载生图结果', signal)
-    if (hit.length) return hit
-    throw new Error('生图返回的图片地址下载回来是空的')
+    return withTimeout(
+      current => downloadImageUrl(url, { signal: current, allowPrivate: isLocalEndpoint(endpoint) }),
+      60_000,
+      '下载生图结果',
+      signal,
+    )
   }
   throw new Error('平台生图没有返回图片数据（既没有 b64_json 也没有 url）')
 }
@@ -303,10 +534,10 @@ export async function generateImage(settings, secrets, { content, spec, width, h
   const model = settings.imageModel
   const key = secrets?.imageKey
   const style = VISUAL_STYLES[settings.visualStyle] ?? VISUAL_STYLES.cinematic
-  // spec 走六段拼装；只有 content 的老路径保持原样，线上竖屏流程不受影响
+  // spec 走完整六段拼装；老 content 路径也按请求宽高构建，避免横屏仍拿到竖屏约束。
   const prompt = spec
     ? composePrompt({ ...spec, body: spec.body ?? content }, settings.visualStyle, { width, height })
-    : buildPrompt(content, settings.visualStyle)
+    : buildPrompt(content, settings.visualStyle, { width, height })
   return isMinimaxNativeModel(model)
     ? generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
     : generatePlatform({ endpoint, key, model, prompt, width, height, signal })
