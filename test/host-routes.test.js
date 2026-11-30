@@ -237,3 +237,19 @@ test('POST image：锁定画面可跳过重画，并在状态视图和跳过响�
   item = state.items.find(row => row.id === ITEM_ID)
   assert.equal(item.render, null, '内容真的变了才应作废成片')
 })
+
+test('GET /checks：返回体检结果，缺 id 时 404', async () => {
+  const res = await probe(`/checks?id=${ITEM_ID}`)
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.itemId, ITEM_ID)
+  assert.equal(typeof body.ok, 'boolean')
+  assert.ok(body.version)
+  assert.ok(Array.isArray(body.issues))
+  // 1 段 3 字 vs 20 秒段长：段长与时长都该被点出来
+  assert.ok(body.counts.warn >= 1)
+  assert.ok(body.issues.some(row => row.code === 'segment-length'))
+
+  const missing = await probe('/checks?id=bk_not_exist')
+  assert.equal(missing.status, 404)
+})

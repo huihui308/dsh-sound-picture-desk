@@ -69,6 +69,19 @@ window.__ModuleLoader__.load({
 .sd-mask{position:fixed;inset:0;background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;z-index:60}
 .sd-dialog{width:min(560px,92vw);max-height:86vh;overflow:auto;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.28)}
 .sd-dialog h3{margin:0 0 4px;font-size:14px;font-weight:650}
+/* 体检：错误/提醒/建议三档只靠小圆点区分，正文不上色，避免整屏报警 */
+.sd-audit-list{display:flex;flex-direction:column;margin-top:10px;max-height:56vh;overflow:auto}
+.sd-audit-row{display:flex;gap:9px;align-items:flex-start;padding:9px 2px;border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-audit-row:first-child{border-top:none}
+.sd-audit-dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--dsw-alias-label-tertiary)}
+.sd-audit-dot[data-level="error"]{background:var(--dsw-alias-state-error-primary,#c0392b)}
+.sd-audit-dot[data-level="warn"]{background:var(--dsw-alias-state-warning-primary,#d29a2b)}
+.sd-audit-main{flex:1;min-width:0}
+.sd-audit-title{font-size:12.5px;font-weight:600}
+.sd-audit-detail{font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.sd-audit-hint{font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary);margin-top:3px}
+/* 从体检跳过去时闪一下，几十段里也能一眼找到 */
+.sd-card[data-flash="1"]{outline:2px solid var(--dsw-alias-state-warning-primary,#d29a2b);outline-offset:2px}
 .sd-field{display:flex;flex-direction:column;gap:5px;margin-top:12px}
 .sd-field label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .sd-input,.sd-select{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border-radius:6px;padding:7px 8px;font:inherit;font-size:12.5px}
@@ -1547,8 +1560,16 @@ window.__ModuleLoader__.load({
     function Project({ item, data, busy, notice, onAction, onReload, onSettings }) {
       const [stopping, setStopping] = useState(false)
       const [picked, setPicked] = useState(null)
+      // 体检结果：只在点「体检」时拉一次，不跟着轮询重算
+      const [audit, setAudit] = useState(null)
+      const [auditBusy, setAuditBusy] = useState(false)
+      const [auditError, setAuditError] = useState(null)
       // 换项目时回到自动落页
-      useEffect(() => { setPicked(null) }, [item.id])
+      useEffect(() => {
+        setPicked(null)
+        setAudit(null)
+        setAuditError(null)
+      }, [item.id])
 
       // 稿件生成完就带用户去看稿子，不用自己再点一下阶段
       const wasRunning = useRef(false)
@@ -1566,6 +1587,35 @@ window.__ModuleLoader__.load({
       const running = Boolean(task?.running)
       const pct = task && task.total ? Math.min(100, Math.round((task.done / task.total) * 100)) : 0
       const pages = { item, data, busy, notice, onAction, onReload, onSettings, onGoTab: setPicked }
+
+      /** 体检：只读一次，不花钱也不调模型。 */
+      const runAudit = async () => {
+        setAuditBusy(true)
+        setAuditError(null)
+        try {
+          setAudit(await api(`checks?id=${encodeURIComponent(item.id)}`))
+        } catch (err) {
+          setAuditError(err?.message || '体检失败')
+        } finally {
+          setAuditBusy(false)
+        }
+      }
+
+      /** 从体检结果跳回稿子页，滚到那一段并闪一下，省得自己在几十段里找。 */
+      const jumpToIssue = issue => {
+        setAudit(null)
+        setAuditError(null)
+        setPicked('scripted')
+        if (!issue?.segmentId) return
+        // 下一帧 DOM 才换成稿子页，所以延后一点再滚
+        setTimeout(() => {
+          const node = document.querySelector(`[data-seg="${issue.segmentId}"]`)
+          if (!node) return
+          node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          node.setAttribute('data-flash', '1')
+          setTimeout(() => node.removeAttribute('data-flash'), 1600)
+        }, 80)
+      }
 
       // 阶段轨道：圆点表示完成/当前，下面那行小字只写这一阶段真实的产物
       const stageNodes = []
@@ -1597,6 +1647,13 @@ window.__ModuleLoader__.load({
               h('div', { className: 'sd-sub' },
                 item.angle || `主题：${item.topic}`,
                 item.counts.segments ? ` · ${item.counts.segments} 段 · 约 ${formatSecs(item.totalSecs || 0)}` : '')),
+            // 体检是本地判据，不花钱：稿子写完先过一遍，再决定配不配音
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              disabled: auditBusy || !item.counts.segments,
+              title: item.counts.segments ? '检查稿子里的硬伤（不调模型，不花钱）' : '先写稿',
+              onClick: runAudit,
+            }, auditBusy ? '体检中…' : '体检'),
             // 发布是独立入口，不进六阶段派生；没成片时置灰
             h('button', {
               className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
@@ -1652,6 +1709,15 @@ window.__ModuleLoader__.load({
                 },
               }, stopping ? '正在停止…' : '停止')
               : null)
+          : null,
+
+        audit || auditError
+          ? h(AuditDialog, {
+            result: audit,
+            error: auditError,
+            onClose: () => { setAudit(null); setAuditError(null) },
+            onJump: jumpToIssue,
+          })
           : null)
     }
 
@@ -4270,6 +4336,46 @@ window.__ModuleLoader__.load({
           h('span', null, '数据只在本机 · 不上传云端')))
     }
 
+    /**
+     * 体检结果：错误在前，每条带「去改」跳到对应段落。
+     * 判据在 Host 的 src/checks.js，这里只负责展示，不在前端重算。
+     */
+    function AuditDialog({ result, error, onClose, onJump }) {
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const issues = result?.issues ?? []
+      const order = { error: 0, warn: 1, info: 2 }
+      const sorted = [...issues].sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3))
+      const counts = result?.counts ?? { error: 0, warn: 0, info: 0 }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', {
+          className: 'sd-dialog', role: 'dialog', 'aria-label': '稿子体检', 'aria-modal': 'true',
+          ref: boxRef, style: { width: 'min(620px,94vw)' },
+        },
+          h('h3', null, '稿子体检'),
+          h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+            error || `判据 ${result?.version ?? ''} · ${counts.error} 处错误 / ${counts.warn} 处提醒 / ${counts.info} 条建议`),
+          error
+            ? null
+            : sorted.length
+              ? h('div', { className: 'sd-audit-list' }, sorted.map((issue, index) => h('div', { key: index, className: 'sd-audit-row' },
+                h('span', { className: 'sd-audit-dot', 'data-level': issue.level }),
+                h('div', { className: 'sd-audit-main' },
+                  h('div', { className: 'sd-audit-title' },
+                    issue.segmentNo ? `第 ${issue.segmentNo} 段 · ` : '', issue.title),
+                  h('div', { className: 'sd-audit-detail' }, issue.detail),
+                  issue.hint ? h('div', { className: 'sd-audit-hint' }, '→ ' + issue.hint) : null),
+                issue.segmentId
+                  ? h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    onClick: () => onJump(issue),
+                  }, '去改')
+                  : null)))
+              : h('div', { className: 'sd-hint', style: { padding: '14px 0' } }, '没发现问题，可以往下走了。'),
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onClose }, '关闭'))))
+    }
+
     // ------------------------------------------------------------------ 分段卡片
 
     /** mode：script 改字、voice 听音、image 看图。只显示这一页用得上的控件。 */
@@ -4313,7 +4419,7 @@ window.__ModuleLoader__.load({
       }
 
       const voiced = Boolean(seg.audioPath && seg.audioSecs > 0)
-      return h('div', { className: 'sd-card', 'data-mode': mode },
+      return h('div', { className: 'sd-card', 'data-mode': mode, 'data-seg': seg.id },
         // 图只在分镜图页出现：稿子页、旁白页只管自己的事，不渲染缩略图也不占位。
         // 分镜图页保留「无图」空位——那页就是管图的，没画出来得看得见。
         mode !== 'image'

@@ -46,6 +46,15 @@ export function styleLabel(id) {
 export const RAW_TEXT_MAX = 24000
 
 /**
+ * 段长 → 目标字数。写稿（每段要求多少字）与体检（每段实际多少字）共用这一个口径，
+ * 避免两边各算一套、改一边忘一边。
+ */
+export function expectedSegmentChars(seconds) {
+  const secs = Math.min(90, Math.max(12, Number(seconds) || 40))
+  return Math.max(40, Math.min(260, Math.round(secs * 4.2)))
+}
+
+/**
  * 稿子口吻：同一个题材，四种念法。每种 = 人设 + 它专属的写法要求，
  * 其余（共用写法、画面提示词、JSON 输出）四种口吻一样，见下面 COMMON/IMAGE/JSON 三段。
  * 加新口吻：在这里加一项，前端下拉会自动跟着长（host 把 TONES 暴露成 data.tones）。
@@ -210,7 +219,7 @@ export async function writeScript(ctx, { topic, rawText, settings, signal, route
   // 分段按目标时长算：整体先按 5 分钟基线，用户改了段长就跟着变
   // 下限必须跟着段长走：原来写死 90 字，12/15/20 秒全被顶成 90 字（实际念 21 秒），
   // 界面上这三个档位等于失效——设 12 秒和设 20 秒写出来的稿子一模一样长。
-  const perSegmentChars = Math.max(40, Math.min(260, Math.round(segmentSeconds * 4.2)))
+  const perSegmentChars = expectedSegmentChars(segmentSeconds)
   const segmentCount = Math.max(3, Math.min(40, Math.round((Number(settings?.targetMinutes) || 5) * 60 / segmentSeconds) || requested))
   const tone = settings?.tone ?? 'storyteller'
   const { text } = await callModel(ctx, {

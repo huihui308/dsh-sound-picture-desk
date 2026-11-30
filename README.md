@@ -125,6 +125,13 @@ ln -s "$(pwd)" ~/.dsh/profiles/web/node_modules/dsh-sound-picture-desk
 
 改动文字后，该段的配音和画面会失效，需要重新生成。
 
+右上角「**体检**」跑一遍本地判据（不调模型、不花钱）：段字数与设定段长是否对得上、有没有空段、画面描述缺没缺、片长与目标差多少、标题是否过长或没钩子、旁白里有没有营销词。每条结果都能点「去改」跳回对应段落。同一套判据也能在命令行跑：
+
+```bash
+node scripts/check.js 玄武门        # 按标题片段找项目
+node scripts/check.js <项目id> --json
+```
+
 ### ③ 参考图（可选，但推荐）
 
 点「提取人物和场景」，模型会从稿子里挑出**真正反复出现**的角色与主场景，给出可以直接画图的形象描述。
@@ -230,6 +237,7 @@ $DSH_HOME/sound-picture-desk/
 index.js           入口，把 host 导出
 client.js          面板界面（手写单文件 bundle，用 DSH 注入的 react）
 src/host.js        服务端路由、任务编排
+src/checks.js      稿子体检判据（界面与命令行共用）
 src/script.js      写稿 prompt 与解析
 src/tts.js         音色表与语音合成
 src/images.js      生图通道与报错翻译
@@ -237,6 +245,7 @@ src/render.js      ffmpeg 合成（推近、拼接、字幕）
 src/store.js       数据落盘、默认设置
 src/jobs.js        后台任务、进度、超时
 src/llm.js         调模型、流式进度、空输出兜底
+scripts/check.js   体检命令行：node scripts/check.js <项目>
 docs/DETAIL.md     实现细节
 ```
 

@@ -1,0 +1,142 @@
+// 稿子体检的判据回归：只测纯函数，不碰文件也不调模型。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { DURATION_RATIO, LENGTH_RATIO_MAX, summarize, runChecks } from '../src/checks.js'
+import { expectedSegmentChars } from '../src/script.js'
+
+const EXPECTED = expectedSegmentChars(20) // 段长 20 秒 → 84 字
+
+function seg(index, text = '字'.repeat(EXPECTED), extra = {}) {
+  return {
+    id: `seg_${index}`,
+    idx: index,
+    text,
+    imagePrompt: '一个穿圆领袍的人站在城门口',
+    audioPath: `audio/s00${index}.mp3`,
+    audioSecs: 20,
+    imagePath: null,
+    ...extra,
+  }
+}
+
+function item(overrides = {}) {
+  return {
+    id: 'bk_test',
+    title: '玄武门那一夜：3 条人命',
+    topic: '玄武门',
+    rawText: '《旧唐书》记载……',
+    targetMinutes: 1,
+    settings: { segmentSeconds: 20 },
+    segments: [seg(1), seg(2), seg(3)],
+    render: null,
+    ...overrides,
+  }
+}
+
+const codes = result => result.issues.map(row => row.code)
+
+test('干净的稿子：零问题，ok 为真', () => {
+  const result = runChecks(item(), { segmentSeconds: 20 })
+  assert.deepEqual(result.issues.map(row => row.code), [])
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.counts, { error: 0, warn: 0, info: 0 })
+})
+
+test('段长对不上：比目标短很多时报 segment-length', () => {
+  const result = runChecks(item({ segments: [seg(1, '太短了')] }), { segmentSeconds: 20 })
+  const issue = result.issues.find(row => row.code === 'segment-length')
+  assert.ok(issue)
+  assert.equal(issue.level, 'warn')
+  assert.equal(issue.segmentNo, 1)
+  assert.match(issue.detail, /84 字/)
+})
+
+test('段长容差：刚好落在边界内不报', () => {
+  const short = Math.round(EXPECTED * (LENGTH_RATIO_MAX - 0.05))
+  const result = runChecks(item({ segments: [seg(1, '字'.repeat(short))] }), { segmentSeconds: 20 })
+  assert.equal(codes(result).includes('segment-length'), false)
+})
+
+test('空段：是错误，不是提醒', () => {
+  const result = runChecks(item({ segments: [seg(1, '   ')] }), { segmentSeconds: 20 })
+  const issue = result.issues.find(row => row.code === 'segment-empty')
+  assert.ok(issue)
+  assert.equal(issue.level, 'error')
+  assert.equal(result.ok, false)
+})
+
+test('没有画面描述：提醒；已经有图的段不再提醒', () => {
+  const missing = runChecks(item({ segments: [seg(1, '字'.repeat(EXPECTED), { imagePrompt: '' })] }), { segmentSeconds: 20 })
+  assert.ok(missing.issues.some(row => row.code === 'image-prompt'))
+
+  const drawn = runChecks(item({
+    segments: [seg(1, '字'.repeat(EXPECTED), { imagePrompt: '', imagePath: 'images/s001.png' })],
+  }), { segmentSeconds: 20 })
+  assert.equal(codes(drawn).includes('image-prompt'), false)
+})
+
+test('时长差太多：报 duration；成片已有则认成片时长', () => {
+  const far = runChecks(item({ segments: [seg(1)] }), { segmentSeconds: 20 })
+  assert.ok(far.issues.some(row => row.code === 'duration'))
+
+  // 目标 1 分钟，成片 60 秒：即使分段只有 20 秒也不该报
+  const rendered = runChecks(item({
+    segments: [seg(1)],
+    render: { path: 'renders/v.mp4', secs: 60 },
+  }), { segmentSeconds: 20 })
+  assert.equal(codes(rendered).includes('duration'), false)
+})
+
+test('时长容差按 DURATION_RATIO 走', () => {
+  const target = 60
+  const inside = runChecks(item({
+    segments: [seg(1, '字'.repeat(EXPECTED), { audioSecs: target * (1 + DURATION_RATIO - 0.01) })],
+  }), { segmentSeconds: 20 })
+  assert.equal(codes(inside).includes('duration'), false)
+})
+
+test('标题：过长、无钩子、营销词各报一条', () => {
+  const result = runChecks(item({
+    // 24 字、没有数字/引语/转折，且踩了「最伟大」
+    title: '最伟大的皇帝'.repeat(4),
+    segments: [seg(1), seg(2), seg(3)],
+  }), { segmentSeconds: 20 })
+  assert.ok(codes(result).includes('title-long'))
+  assert.ok(codes(result).includes('title-hook'))
+  assert.ok(codes(result).includes('hype-word'))
+})
+
+test('营销词与填充词落到具体段落', () => {
+  const result = runChecks(item({
+    title: '玄武门那一夜：3 条人命',
+    segments: [
+      seg(1, '字'.repeat(EXPECTED) + '震惊朝野'),
+      seg(2, '字'.repeat(EXPECTED) + '众所周知'),
+      seg(3),
+    ],
+  }), { segmentSeconds: 20 })
+  const hype = result.issues.find(row => row.code === 'hype-word')
+  const filler = result.issues.find(row => row.code === 'filler-word')
+  assert.equal(hype.segmentNo, 1)
+  assert.equal(hype.level, 'warn')
+  assert.equal(filler.segmentNo, 2)
+  assert.equal(filler.level, 'info')
+})
+
+test('材料：没投材料是 info；超过上限提示截断', () => {
+  const none = runChecks(item({ rawText: '', references: [] }), { segmentSeconds: 20 })
+  assert.equal(none.issues.find(row => row.code === 'material-none')?.level, 'info')
+
+  const big = runChecks(item({ rawText: '字'.repeat(24001) }), { segmentSeconds: 20 })
+  assert.ok(big.issues.some(row => row.code === 'material-truncated'))
+})
+
+test('没有稿子：只报 script-empty，不逐段报错', () => {
+  const result = runChecks(item({ segments: [] }), { segmentSeconds: 20 })
+  assert.deepEqual(codes(result), ['script-empty'])
+})
+
+test('summarize 只列非零项', () => {
+  assert.equal(summarize({ counts: { error: 0, warn: 0, info: 0 } }), '没发现问题')
+  assert.equal(summarize({ counts: { error: 1, warn: 2, info: 0 } }), '1 处错误 · 2 处提醒')
+})

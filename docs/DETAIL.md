@@ -33,6 +33,43 @@
 
 原始材料（选题页的「原文」）最多 24000 字进 prompt（`RAW_TEXT_MAX`）：超出的部分不参与写稿，提示词里会告诉模型只用前 24000 字把稿子写完整、不要向用户索要剩余材料。
 
+## 体检（稿子层）
+
+把关原本全在发布层（`publish/rules.js` 管字数、时长、加权长度），稿子错了要等成片才看得见，
+而那时候返工 = 重配音 + 重出图 + 重渲染。体检把判据前移到稿子层。
+
+判据只有一份：`src/checks.js`（纯函数，不读盘、不联网）。三个入口共用它：
+
+| 入口 | 形式 |
+|---|---|
+| 界面 | 稿子页右上角「体检」→ `GET /sound-picture-desk/checks?id=<项目>` |
+| 命令行 | `node scripts/check.js <项目id或标题片段> [--json] [--strict] [--all]` |
+| agent | 直接读上面任一入口的 JSON |
+
+规则（`CHECK_VERSION = 2026-11-30`）：
+
+| code | 级别 | 触发 |
+|---|---|---|
+| `script-empty` | warn | 还没有分段 |
+| `segment-empty` | error | 某段旁白为空 |
+| `segment-length` | warn | 段字数偏离目标 -40%~+45%（目标由 `expectedSegmentChars` 算，与写稿同一个函数） |
+| `image-prompt` | warn | 某段没有画面描述且还没出图 |
+| `duration` | warn | 估算/实测片长与 `targetMinutes` 差超过 25% |
+| `title-long` | warn | 标题超过 22 字 |
+| `title-hook` | info | 标题没有数字、引语、悬念标点或转折词 |
+| `hype-word` | warn | 标题或旁白命中营销词表（震惊 / 史上最 / 未解之谜…） |
+| `filler-word` | info | 旁白命中万能填充词（众所周知 / 毫无疑问…） |
+| `material-none` | info | 没有原始材料也没有参考视频 |
+| `material-truncated` | info | 材料超过 `RAW_TEXT_MAX`（24000 字），超出部分不进 prompt |
+
+阈值都导出成常量（`LENGTH_RATIO_MIN/MAX`、`DURATION_RATIO`、`TITLE_MAX`），改判据不用翻业务代码。
+
+退出码：`0` 通过（可能有提醒/建议）、`1` 有 error（`--strict` 时 warn 也算失败）、`2` 用法错误或找不到项目。
+
+**没做的**：史料出处检查。项目数据里没有 `source` 字段（只有选题池的 idea 有），所以先用
+`material-none` 代替——「有没有投材料」比「出处写没写」更接近真实风险。要做真正的出处核对，
+得先给项目加来源字段，再把稿子里的年份/人名抽出来逐条对。
+
 ## 通道
 
 - **文案**：DSH 当前默认模型。没有可用模型时写稿会直接报错，不静默降级。

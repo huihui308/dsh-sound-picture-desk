@@ -13,6 +13,7 @@ import { request as httpsRequest } from 'node:https'
 
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, stageOf } from './store.js'
 import { TONES, VISUAL_STYLES, styleLabel, writeScript } from './script.js'
+import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
@@ -1967,6 +1968,12 @@ async function route(ctx, store, req, res) {
         }),
       ])
       return json(res, 200, { image, tts, ffmpeg: await probeFfmpeg() })
+    }
+    if (path === 'checks') {
+      // 稿子体检：只读、不调模型。命令行（scripts/check.js）走同一套判据。
+      const state = await store.read()
+      const item = findItem(state, url.searchParams.get('id') ?? '')
+      return json(res, 200, runChecks(item, effectiveSettings(state, item)))
     }
     if (path === 'engines') {
       // 把 DSH 里已接的提供方列出来，给可能的模型选择用
