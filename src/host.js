@@ -3209,13 +3209,13 @@ async function route(ctx, store, req, res) {
           system: longMode ? LONG_IDEA_SYSTEM : IDEA_SYSTEM,
           user: longMode
             ? buildLongIdeaPrompt({ region, era, field, structure, references, taken, count: askCount, language })
-            : buildIdeaPrompt({ region, era, field, hooks, taken, count: askCount }),
+            : buildIdeaPrompt({ region, era, field, hooks, taken, count: askCount, language }),
         })
         const candidates = longMode
           ? normalizeLongIdeaCandidates(extractJson(text), askCount)
           : normalizeIdeaCandidates(extractJson(text), askCount)
         if (!candidates.length) return json(res, 502, { error: '模型没给出可用的选题，再试一次' })
-        return json(res, 200, { candidates, region, era, field, hook, structure, count, mode: longMode ? 'long' : 'short' })
+        return json(res, 200, { candidates, region, era, field, hook, structure, count, language, mode: longMode ? 'long' : 'short' })
       }
       if (op === 'add') {
         const parsed = normalizeNewIdea(body)

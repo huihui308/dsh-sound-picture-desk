@@ -1192,7 +1192,7 @@ window.__ModuleLoader__.load({
           chapters: cand.chapters, minutes: cand.minutes, thumbnail: cand.thumbnail,
           format: cand.format ?? (cand.chapters?.length ? 'long' : 'short'),
           structure: cand.structure,
-          language: cand.format === 'long' ? ideaLang : 'zh',
+          language: ideaLang,
           region, era, field, hook: hookStr,
         })
         if (out) setNotice(`收进池子：${cand.title}`)
@@ -1287,18 +1287,14 @@ window.__ModuleLoader__.load({
               eras.map(name => h('option', { key: name, value: name }, name))),
               h('span', { className: 'sd-find-lb' }, '领域'),
               h('div', { className: 'sd-pick-chips' }, chip(IDEA_FIELDS, field, setField)),
-              longForm
-                ? [
-                  h('span', { key: 'lang-label', className: 'sd-find-lb' }, '语言'),
-                  h('select', {
-                    key: 'lang-select', className: 'sd-select', value: ideaLang,
-                    title: '长解说标题与章节用哪种语言写',
-                    onChange: event => setIdeaLang(event.target.value),
-                  },
-                    h('option', { value: 'zh' }, '中文'),
-                    h('option', { value: 'en' }, 'English')),
-                ]
-                : null,
+              h('span', { key: 'lang-label', className: 'sd-find-lb' }, '语言'),
+              h('select', {
+                key: 'lang-select', className: 'sd-select', value: ideaLang,
+                title: '选题、稿子、配音用哪种语言写',
+                onChange: event => setIdeaLang(event.target.value),
+              },
+                h('option', { value: 'zh' }, '中文'),
+                h('option', { value: 'en' }, 'English')),
               h('button', {
                 className: 'sd-btn', 'data-kind': 'primary', type: 'button',
                 style: { marginLeft: 'auto' },
@@ -1371,6 +1367,7 @@ window.__ModuleLoader__.load({
                     : null,
                   h('div', { className: 'sd-cand-row' },
                     h('span', { className: 'sd-tag' }, cand.format === 'long' || cand.structure ? '长解说' : '短视频'),
+                    h('span', { className: 'sd-tag' }, ideaLang === 'en' ? 'EN' : '中文'),
                     region ? h('span', { className: 'sd-tag' }, region) : null,
                     era ? h('span', { className: 'sd-tag' }, era) : null,
                     field ? h('span', { className: 'sd-tag' }, field) : null,
@@ -1387,7 +1384,7 @@ window.__ModuleLoader__.load({
                     h('button', {
                       className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
                       style: { height: 24, padding: '0 9px' },
-                      onClick: () => onUse({ ...cand, language: cand.format === 'long' ? ideaLang : 'zh' }),
+                      onClick: () => onUse({ ...cand, language: ideaLang }),
                     }, '直接开工'))))),
             ]
             : null,
@@ -1406,7 +1403,8 @@ window.__ModuleLoader__.load({
                   row.field ? h('span', { className: 'sd-tag' }, row.field) : null,
                   row.structure ? h('span', { className: 'sd-tag' }, structureLabel(row.structure)) : null,
                   row.seriesName ? h('span', { className: 'sd-tag' }, row.seriesName) : null,
-                  row.language === 'en' ? h('span', { className: 'sd-tag' }, 'EN') : null,
+                  row.language === 'en' ? h('span', { className: 'sd-tag' }, 'EN')
+                    : row.language === 'zh' ? h('span', { className: 'sd-tag' }, '中文') : null,
                   ...tags(row.hook),
                   row.source ? h('span', { className: 'sd-tag', 'data-src': '1' }, row.source) : null),
                 h('div', { className: 'sd-icard-ops' },

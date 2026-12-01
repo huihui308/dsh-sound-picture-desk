@@ -44,6 +44,11 @@ test('buildIdeaPrompt：条数写进 prompt', () => {
   assert.match(buildIdeaPrompt({ region: '日本' }), /给 5 条/)
 })
 
+test('buildIdeaPrompt：英文模式要求英文输出', () => {
+  const text = buildIdeaPrompt({ region: '日本', count: 2, language: 'en' })
+  assert.match(text, /全部用英文写/)
+})
+
 test('buildIdeaPrompt：空池子给明确占位，不留空行', () => {
   const text = buildIdeaPrompt({ era: '', field: '', hook: '' })
   assert.match(text, /不限地域 \/ 时代 \/ 领域/)
