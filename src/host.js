@@ -12,7 +12,8 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, stageOf } from './store.js'
-import { TONES, VISUAL_STYLES, styleLabel, writeLongScript, writeScript } from './script.js'
+import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeLongScript, writeScript } from './script.js'
+import { normalizeStructuredOutline, structureList, structureOf } from './structures.js'
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
@@ -692,6 +693,8 @@ async function createItem(store, body) {
   const language = body.language === 'en' ? 'en' : 'zh'
   // 体裁：长解说走「先大纲再扩写」，段长按章走，不按短视频的 20 秒
   const format = body.format === 'long' ? 'long' : 'short'
+  // 结构只在创建时定：生成大纲后只读，避免「换了结构但旧大纲还在」
+  const structure = format === 'long' ? structureOf(body.structure).id : ''
   // 节奏跟着项目走：一段多少秒决定画面多久换一次，不该只有一个全局值
   const segSeconds = format === 'long'
     ? Math.max(60, Math.min(90, Number(body.segmentSeconds) || 90))
@@ -708,6 +711,7 @@ async function createItem(store, body) {
       return {
         segmentSeconds: segSeconds,
         format,
+        ...(format === 'long' ? { structure } : {}),
         // 长解说一句一镜是硬约束：两百多张图对两百多句，画面才跟得上旁白
         shotMode: format === 'long' ? 'sentence' : (body.shotMode === 'segment' ? 'segment' : 'sentence'),
         width,
@@ -769,6 +773,16 @@ async function createItem(store, body) {
   return { id: item.id, state }
 }
 
+/** 换稿后旧图不再被引用；先落盘再清图，失败只记日志，不把成功写稿判成失败。 */
+async function resetImages(store, itemId) {
+  const dirs = await store.ensureItemDirs(itemId)
+  await rm(dirs.images, { recursive: true, force: true })
+    .then(() => mkdir(dirs.images, { recursive: true }))
+    .catch(err => {
+      console.warn(`[sound-picture-desk] 清理旧分镜图失败：${String(err?.message ?? err).slice(0, 160)}`)
+    })
+}
+
 /** 写稿：整篇稿子重写，旧的图/音全部作废（它们对不上新文字了）。 */
 async function startScript(ctx, store, secrets, itemId) {
   const state = await store.read()
@@ -779,7 +793,12 @@ async function startScript(ctx, store, secrets, itemId) {
     // 后面的配音/一句一镜/装配不用分叉。
     const isLong = item.format === 'long' || item.settings?.format === 'long'
     report(0, isLong ? '正在搭长解说的大纲…' : '正在写稿…', 1)
-    const writer = isLong ? writeLongScript : writeScript
+    // 长解说已有大纲时只扩写，保留用户改过的骨架；没有才走「大纲 + 扩写」一次完成
+    const writer = isLong
+      ? (item.outline?.chapters?.length
+        ? (innerCtx, opts) => expandOutline(innerCtx, item.outline, opts)
+        : writeLongScript)
+      : writeScript
     const result = await writer(ctx, {
       topic: item.topic,
       rawText: item.rawText,
@@ -794,7 +813,6 @@ async function startScript(ctx, store, secrets, itemId) {
         else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字），还没开始落笔`, 1)
       },
     })
-    const dirs = await store.ensureItemDirs(itemId)
     // 先把新稿原子落盘，成功后再清旧图：反过来做的话落盘失败时旧图已经被删，
     // 数据就真的没了。旧图换稿后不再被引用，清掉腾位置给同名新图。
     await store.mutate(draft => {
@@ -814,14 +832,93 @@ async function startScript(ctx, store, secrets, itemId) {
       })
       return result.segments.length
     })
-    await rm(dirs.images, { recursive: true, force: true })
-      .then(() => mkdir(dirs.images, { recursive: true }))
-      .catch(err => {
-        // 清旧图失败只记日志：新稿已经落盘，别把一次成功的写稿判成失败
-        console.warn(`[sound-picture-desk] 清理旧分镜图失败：${String(err?.message ?? err).slice(0, 160)}`)
-      })
+    await resetImages(store, itemId)
     report(1, '稿件写好了')
     return { segments: result.segments.length, title: result.title }
+  })
+}
+
+/** 只生成大纲：不动现有 segments，方便用户先改骨架再扩写。 */
+async function startOutline(ctx, store, itemId, regenerate) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const isLong = item.format === 'long' || item.settings?.format === 'long'
+  if (!isLong) throw Object.assign(new Error('只有长解说需要先搭大纲'), { status: 400 })
+  if (item.outline?.chapters?.length && !regenerate) {
+    throw Object.assign(new Error('已经有大纲了；要重出请点「重新生成大纲」'), { status: 409 })
+  }
+  const settings = effectiveSettings(state, item)
+  return startTask(itemId, 'outline', 1, async ({ report, signal }) => {
+    report(0, '正在搭大纲…', 1)
+    const { outline } = await generateOutline(ctx, {
+      topic: item.topic,
+      rawText: item.rawText,
+      settings: { ...settings, targetMinutes: item.targetMinutes },
+      signal,
+      route: item.model ?? null,
+      references: item.references ?? [],
+      language: item.language === 'en' ? 'en' : 'zh',
+      onProgress: ({ reasoning, text }) => {
+        if (text > 0) report(0, `正在写大纲（已 ${text} 字，思考 ${reasoning} 字）`, 1)
+        else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字）`, 1)
+      },
+    })
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      target.outline = outline
+      target.updatedAt = new Date().toISOString()
+      target.log.push({
+        at: new Date().toISOString(),
+        text: `大纲：${outline.chapters.length} 章 · ${structureOf(outline.structure).label}`,
+      })
+      return null
+    })
+    report(1, '大纲写好了')
+    return { chapters: outline.chapters.length }
+  }, { timeoutMs: 20 * 60 * 1000 })
+}
+
+/** 按已有大纲扩写；replace=false 时拒绝覆盖现有稿子。 */
+async function startExpand(ctx, store, itemId, replace) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const isLong = item.format === 'long' || item.settings?.format === 'long'
+  if (!isLong) throw Object.assign(new Error('只有长解说走大纲扩写'), { status: 400 })
+  if (!item.outline?.chapters?.length) throw Object.assign(new Error('还没有大纲，先生成大纲'), { status: 400 })
+  if (item.segments?.length && !replace) {
+    throw Object.assign(new Error('扩写会替换现有稿子、配音和图片；确认后重试'), { status: 409 })
+  }
+  const settings = effectiveSettings(state, item)
+  return startTask(itemId, 'script', 1, async ({ report, signal }) => {
+    report(0, '正在按大纲扩写…', 1)
+    const result = await expandOutline(ctx, item.outline, {
+      topic: item.topic,
+      settings: { ...settings, targetMinutes: item.targetMinutes },
+      signal,
+      route: item.model ?? null,
+      language: item.language === 'en' ? 'en' : 'zh',
+      onProgress: ({ reasoning, text }) => {
+        if (text > 0) report(0, `正在写正文（已 ${text} 字，思考 ${reasoning} 字）`, 1)
+        else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字），还没开始落笔`, 1)
+      },
+    })
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      target.title = result.title || target.title
+      target.angle = result.angle || target.angle
+      target.segments = result.segments
+      target.outline = result.outline
+      target.render = null
+      target.updatedAt = new Date().toISOString()
+      target.log.push({
+        at: new Date().toISOString(),
+        text: `扩写：${result.outline.chapters.length} 章 / ${result.segments.length} 段`,
+      })
+      return result.segments.length
+    })
+    await resetImages(store, itemId)
+    report(1, '稿件写好了')
+    return { segments: result.segments.length }
   })
 }
 
@@ -2287,6 +2384,7 @@ async function route(ctx, store, req, res) {
         styles: Object.entries(VISUAL_STYLES).map(([id, row]) => ({ id, label: row.label })),
         tones: Object.entries(TONES).map(([id, row]) => ({ id, label: row.label })),
         stages: STAGES.map(id => ({ id, label: STAGE_LABEL[id] })),
+        structures: structureList(),
         imagePresets: IMAGE_PRESETS,
         ttsPresets: TTS_PRESETS,
         engines: await listEngines(ctx),
@@ -3330,6 +3428,48 @@ async function route(ctx, store, req, res) {
         await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
       }
       return json(res, 200, { purged: victims.map(item => item.id) })
+    }
+    case 'outline': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const task = await startOutline(ctx, store, id, body.regenerate === true)
+      return json(res, 200, {
+        task: publicTask(id) ?? { kind: 'outline', running: true },
+        started: Boolean(task),
+      })
+    }
+    case 'outline/save': {
+      const id = String(body.id ?? '')
+      assertNotBusy(id)
+      const state = await store.read()
+      const item = findItem(state, id)
+      const structure = structureOf(item.settings?.structure ?? 'entireHistory')
+      let outline
+      try {
+        outline = normalizeStructuredOutline(body.outline, {
+          structure: structure.id,
+          minutes: item.targetMinutes,
+          language: item.language === 'en' ? 'en' : 'zh',
+        })
+      } catch (err) {
+        throw Object.assign(new Error(err?.message ?? '大纲不完整'), { status: 400 })
+      }
+      const { state: next } = await store.mutate(draft => {
+        const target = findItem(draft, id)
+        target.outline = outline
+        target.updatedAt = new Date().toISOString()
+        return null
+      })
+      return json(res, 200, { item: itemView(findItem(next, id)) })
+    }
+    case 'expand': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const task = await startExpand(ctx, store, id, body.replace === true)
+      return json(res, 200, {
+        task: publicTask(id) ?? { kind: 'script', running: true },
+        started: Boolean(task),
+      })
     }
     case 'script': {
       const id = String(body.id ?? '')

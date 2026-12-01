@@ -898,6 +898,7 @@ window.__ModuleLoader__.load({
             error: notice?.tone === 'error' ? notice.text : null,
             initialTopic: newTopic,
             styles: data.styles ?? [],
+            structures: data.structures ?? [],
             onClose: () => { setCreating(false); setNewTopic('') },
             onCreate: async payload => {
               try {
@@ -1568,6 +1569,10 @@ window.__ModuleLoader__.load({
 
     const TAB_MARK = { idea: '①', scripted: '②', anchors: '③', voiced: '④', imaged: '⑤', rendered: '⑥' }
     const TAB_KEYS = ['idea', 'scripted', 'anchors', 'voiced', 'imaged', 'rendered']
+    const DEFAULT_STRUCTURES = [
+      { id: 'entireHistory', label: '通史压缩', note: '一条时间线讲完，开场抛反常问题' },
+      { id: 'ordeal', label: '第二人称流程', note: '跟着「你」走完一场流程，章节是阶段不是年代' },
+    ]
 
     /** 这一页做完了没有。判定只认产物，不认用户点过什么。 */
     function tabDone(item, key) {
@@ -1591,6 +1596,8 @@ window.__ModuleLoader__.load({
 
     /** 打开项目时落在第一个没做完的页，而不是永远从①开始。 */
     function defaultTab(item) {
+      // 长解说已经有骨架但还没扩写时，直接落在稿子页改大纲，不要停在选题页
+      if (item.format === 'long' && item.outline && !(item.segments ?? []).length) return 'scripted'
       return TAB_KEYS.find(key => !tabDone(item, key) && !tabOptional(item, key)) ?? 'rendered'
     }
 
@@ -1616,6 +1623,9 @@ window.__ModuleLoader__.load({
         wasRunning.current = running
         // 只有「生成稿件」跑完才该带用户去看稿子；出图、配音、合成都在当前页继续看结果
         if (had && !running && item.task?.kind === 'script' && !item.task?.error && item.segments.length) {
+          setPicked('scripted')
+        }
+        if (had && !running && item.task?.kind === 'outline' && !item.task?.error && item.outline) {
           setPicked('scripted')
         }
       }, [item.task?.running, item.task?.error, item.task?.kind, item.segments.length])
@@ -1762,7 +1772,10 @@ window.__ModuleLoader__.load({
     function stageHint(item, key) {
       const n = item.counts.segments
       if (key === 'idea') return item.topic ? String(item.topic).slice(0, 9) : '未定'
-      if (key === 'scripted') return n ? `${n} 段 · ${formatSecs(item.totalSecs || 0)}` : '待写稿'
+      if (key === 'scripted') {
+        if (!n && item.format === 'long' && item.outline) return `大纲 ${item.outline.chapters?.length ?? 0} 章 · 待扩写`
+        return n ? `${n} 段 · ${formatSecs(item.totalSecs || 0)}` : '待写稿'
+      }
       if (key === 'anchors') return item.anchors?.length ? `${item.anchors.length} 条` : '未抽'
       if (key === 'voiced') return n ? `${item.counts.voiced}/${n}` : '—'
       if (key === 'imaged') return n ? `${item.counts.imaged}/${n}` : '—'
@@ -2032,9 +2045,10 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ① 选题
 
-    function IdeaPage({ item, data, busy, onAction, onReload }) {
+    function IdeaPage({ item, data, busy, onAction, onReload, onGoTab }) {
       // 这个组件的父级是 Project，拿不到它的局部变量，设置要自己算一份
       const settings = { ...data.settings, ...(item.settings ?? {}) }
+      const long = item.format === 'long'
       const segSeconds = Math.max(12, Math.min(90, Number(settings.segmentSeconds) || 20))
       const [topic, setTopic] = useState(item.topic ?? '')
       const [minutes, setMinutes] = useState(item.targetMinutes ?? 5)
@@ -2291,9 +2305,12 @@ window.__ModuleLoader__.load({
               onClick: async () => {
                 // 保存失败就别往下跑，否则会拿服务端的旧材料写稿
                 if (dirty && !(await saveInfo())) return
-                onAction('script', { id: item.id }, null)
+                if (!long) { onAction('script', { id: item.id }, null); return }
+                // 长解说先出大纲，再回稿子页改；已经有大纲就直接去改/扩写
+                if (item.outline) { onGoTab('scripted'); return }
+                onAction('outline', { id: item.id }, '正在搭大纲…')
               },
-            }, '生成稿件'))),
+            }, long ? (item.outline ? '去稿子页扩写' : '生成大纲') : '生成稿件'))),
 
         running
           ? h('div', { className: 'sd-card-block' },
@@ -2334,12 +2351,166 @@ window.__ModuleLoader__.load({
 
     const SHOT_LABEL = { wide: '全景', medium: '中景', close: '特写', detail: '细节' }
 
+    function cloneOutline(outline) {
+      if (!outline) return null
+      return {
+        title: String(outline.title ?? ''),
+        angle: String(outline.angle ?? ''),
+        structure: outline.structure ?? 'entireHistory',
+        chapters: (outline.chapters ?? []).map(row => ({
+          title: String(row.title ?? ''),
+          seconds: Number(row.seconds) || 90,
+          beats: Array.isArray(row.beats) ? [...row.beats] : [],
+        })),
+      }
+    }
+
+    function OutlineCard({ item, data, disabled, onAction }) {
+      const task = item.task
+      const busy = disabled || Boolean(task?.running)
+      const outline = item.outline
+      const structures = data.structures?.length ? data.structures : DEFAULT_STRUCTURES
+      const structure = structures.find(row => row.id === (outline?.structure ?? item.settings?.structure)) ?? structures[0]
+      const [draft, setDraft] = useState(() => cloneOutline(outline))
+      const [confirmReplace, setConfirmReplace] = useState(false)
+      const [confirmRegenerate, setConfirmRegenerate] = useState(false)
+      // 只在「生成了新大纲」或「换项目」时重置草稿；轮询返回同一个对象不打断编辑
+      useEffect(() => { setDraft(cloneOutline(outline)) }, [item.id, outline?.generatedAt])
+
+      if (!outline) {
+        return h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-block-title' }, '大纲'),
+          h('div', { className: 'sd-hint' }, `结构：${structure.label} · ${structure.note ?? ''}`),
+          h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+            h('button', {
+              className: 'sd-btn', type: 'button', disabled: busy,
+              onClick: () => onAction('outline', { id: item.id }, '正在搭大纲…'),
+            }, task?.running && task.kind === 'outline' ? '正在搭大纲…' : '生成大纲')),
+          task?.running && task.kind === 'outline'
+            ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, task.message)
+            : null)
+      }
+      if (!draft) return null
+
+      const total = draft.chapters.reduce((sum, row) => sum + (Number(row.seconds) || 0), 0)
+      const patch = (index, next) => setDraft(prev => ({
+        ...prev,
+        chapters: prev.chapters.map((row, i) => (i === index ? { ...row, ...next } : row)),
+      }))
+      const save = () => onAction('outline/save', {
+        id: item.id,
+        outline: {
+          ...draft,
+          chapters: draft.chapters.map(row => ({
+            title: String(row.title ?? '').trim(),
+            seconds: Number(row.seconds) || 90,
+            beats: (row.beats ?? []).map(s => String(s).trim()).filter(Boolean),
+          })),
+        },
+      }, '大纲已保存')
+      const expand = () => {
+        if (item.counts.segments) { setConfirmReplace(true); return }
+        onAction('expand', { id: item.id }, '正在按大纲扩写…')
+      }
+
+      return h('div', { className: 'sd-card-block' },
+        h('div', { className: 'sd-block-title' }, `大纲 · ${structure.label}`),
+        h('div', { className: 'sd-hint' },
+          `${draft.chapters.length} 章 · 合计 ${formatSecs(total)} · 目标 ${formatSecs((item.targetMinutes || 0) * 60)}`),
+        draft.chapters.map((row, index) => h('div', {
+          key: index, className: 'sd-card', style: { marginTop: 8, padding: 10 },
+        },
+        h('div', { className: 'sd-row', style: { gap: 6, alignItems: 'center' } },
+          h('span', { className: 'sd-hint' }, `${index + 1}`),
+          h('input', {
+            className: 'sd-input', style: { flex: 1 }, value: row.title,
+            placeholder: '章节名（具体事件/阶段）', disabled: busy,
+            onChange: event => patch(index, { title: event.target.value }),
+          }),
+          h('input', {
+            className: 'sd-input', style: { width: 74 }, type: 'number',
+            min: structure.minSeconds ?? 45, max: structure.maxSeconds ?? 120, value: row.seconds,
+            disabled: busy,
+            onChange: event => patch(index, { seconds: Number(event.target.value) || 0 }),
+          }),
+          h('span', { className: 'sd-hint' }, '秒'),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setDraft(prev => ({ ...prev, chapters: prev.chapters.filter((_, i) => i !== index) })),
+          }, '删')),
+        h('textarea', {
+          className: 'sd-input sd-textarea', style: { marginTop: 6, minHeight: 54 },
+          value: row.beats.join('\n'), disabled: busy,
+          placeholder: '必须讲到的事实，一行一条',
+          onChange: event => patch(index, { beats: event.target.value.split('\n') }),
+        }))),
+        h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setDraft(prev => ({
+              ...prev,
+              chapters: [...prev.chapters, { title: '', seconds: 90, beats: [] }],
+            })),
+          }, '+ 添加一章'),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setConfirmRegenerate(true),
+          }, '重新生成大纲'),
+          h('button', { className: 'sd-btn', type: 'button', disabled: busy, onClick: save }, '保存大纲'),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: expand,
+          }, '按大纲扩写')),
+        (outline.warnings ?? []).length
+          ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, outline.warnings.join('；'))
+          : null,
+        task?.running
+          ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, task.message)
+          : null,
+        confirmRegenerate
+          ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmRegenerate(false)) },
+            h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+              h('h3', null, '重新生成大纲？'),
+              h('div', { className: 'sd-hint' }, '这会替换当前大纲。已有稿子不会自动删除，但需要重新扩写才能和新大纲对上。'),
+              h('div', { className: 'sd-dialog-foot' },
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => setConfirmRegenerate(false),
+                }, '取消'),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  onClick: () => {
+                    setConfirmRegenerate(false)
+                    onAction('outline', { id: item.id, regenerate: true }, '正在重新搭大纲…')
+                  },
+                }, '确认重出'))))
+          : null,
+        confirmReplace
+          ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmReplace(false)) },
+            h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+              h('h3', null, '按大纲扩写？'),
+              h('div', { className: 'sd-hint' }, '这会替换现有稿子、配音和分镜图。大纲和已有图片不受影响。'),
+              h('div', { className: 'sd-dialog-foot' },
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => setConfirmReplace(false),
+                }, '取消'),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  onClick: () => {
+                    setConfirmReplace(false)
+                    onAction('expand', { id: item.id, replace: true }, '正在按大纲扩写…')
+                  },
+                }, '确认替换'))))
+          : null)
+    }
+
     function ScriptPage({ item, data, busy, onAction, onReload, onGoTab }) {
-      const settings = { ...data.settings, ...(item.settings ?? {}) }
+      const long = item.format === 'long'
       const words = item.segments.reduce((sum, row) => sum + String(row.text ?? '').length, 0)
       const estimate = Math.round(words / 4.2)
 
-      if (!item.counts.segments) {
+      if (!item.counts.segments && !long) {
         return h(NeedPrev, {
           text: '还没有稿子。先去「① 选题」定主题并写稿。',
           label: '去选题',
@@ -2348,23 +2519,25 @@ window.__ModuleLoader__.load({
       }
 
       return h(React.Fragment, null,
-        h('div', { className: 'sd-card-block' },
-          h('div', { className: 'sd-block-title' }, '分段稿'),
-          h('div', { className: 'sd-row', style: { gap: 12, alignItems: 'center' } },
-            h('div', { className: 'sd-hint', style: { flex: 1 } },
-              `共 ${item.segments.length} 段 · ${words} 字 · 念出来约 ${formatSecs(estimate)}`),
-            h('button', {
-              className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
-              title: item.task?.running ? '这个项目正在跑任务，等它结束' : undefined,
-              onClick: () => onAction('script', { id: item.id }, '正在生成稿件…'),
-            }, '生成稿件'))),
-
-        // 不传 onZoom：稿子页不渲染图，点开放大没有对象
-        item.segments.map(seg => h(SegmentCard, {
-          key: seg.id, item, seg, mode: 'script', disabled: busy, onAction, onReload,
-        })),
-        h('div', { className: 'sd-hint', style: { marginTop: 4 } },
-          '直接改文字或画面描述，离开输入框就保存。改过文字的段落需要重新配音。'))
+        long ? h(OutlineCard, { item, data, disabled: busy, onAction }) : null,
+        item.counts.segments
+          ? h('div', { className: 'sd-card-block' },
+            h('div', { className: 'sd-block-title' }, '分段稿'),
+            h('div', { className: 'sd-row', style: { gap: 12, alignItems: 'center' } },
+              h('div', { className: 'sd-hint', style: { flex: 1 } },
+                `共 ${item.segments.length} 段 · ${words} 字 · 念出来约 ${formatSecs(estimate)}`),
+              !long ? h('button', {
+                className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
+                title: item.task?.running ? '这个项目正在跑任务，等它结束' : undefined,
+                onClick: () => onAction('script', { id: item.id }, '正在生成稿件…'),
+              }, '生成稿件') : null),
+            item.segments.map(seg => h(SegmentCard, {
+              key: seg.id, item, seg, mode: 'script', disabled: busy, onAction, onReload,
+            })),
+            h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+              '直接改文字或画面描述，离开输入框就保存。改过文字的段落需要重新配音。'))
+          : h('div', { className: 'sd-hint', style: { marginTop: 8 } },
+            '大纲确认后点「按大纲扩写」，会按章生成分段稿。'))
     }
 
     // ------------------------------------------------------------------ ③ 旁白
@@ -4722,7 +4895,7 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ 新建
 
-    function NewDialog({ error, onClose, onCreate, initialTopic = '', styles = [] }) {
+    function NewDialog({ error, onClose, onCreate, initialTopic = '', styles = [], structures = [] }) {
       const [topic, setTopic] = useState(initialTopic)
       const [minutes, setMinutes] = useState(5)
       // 语言从立项就定：它决定写稿、配音指令和字幕口径，后面再改等于重做
@@ -4734,6 +4907,8 @@ window.__ModuleLoader__.load({
       const [aspect, setAspect] = useState('1080x1920')
       // 体裁：短视频一次写完；长解说先搭大纲再逐章扩写，节奏、画幅、时长都另有一套默认
       const [format, setFormat] = useState('short')
+      // 长解说的结构只在创建时定；生成大纲后只读
+      const [structure, setStructure] = useState('entireHistory')
       // 时长不再默认 5 分钟：题目输完后按它估一个，用户可改
       const [durAdvice, setDurAdvice] = useState(null)
       const [durBusy, setDurBusy] = useState(false)
@@ -4779,6 +4954,7 @@ window.__ModuleLoader__.load({
           const [aspectW, aspectH] = aspect.split('x').map(Number)
           await onCreate({
             topic: topic.trim(), targetMinutes: Number(minutes) || 5, rawText, language, format,
+            structure: format === 'long' ? structure : undefined,
             segmentSeconds: segSeconds, visualStyle, width: aspectW, height: aspectH,
             // 新项目默认一句一镜；老项目没有 shotMode 仍按段出图
             shotMode: 'sentence',
@@ -4838,6 +5014,16 @@ window.__ModuleLoader__.load({
                 format === 'long'
                   ? '12–30 分钟，先搭 10 章大纲再逐章写，一句一镜；默认 16:9'
                   : '1–10 分钟，一次写完；默认 9:16 竖屏')),
+            format === 'long' ? h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '结构'),
+              (structures.length ? structures : DEFAULT_STRUCTURES).map(row => h('button', {
+                key: row.id, className: 'sd-dur-chip', type: 'button',
+                'data-on': structure === row.id ? '1' : '0',
+                title: row.note ?? '',
+                onClick: () => setStructure(row.id),
+              }, row.label)),
+              h('span', { className: 'sd-dur-tip', style: { marginTop: 0, marginLeft: 6 } },
+                (structures.length ? structures : DEFAULT_STRUCTURES).find(row => row.id === structure)?.note ?? '')) : null,
             h('div', { className: 'sd-dur', style: { marginTop: 12 } },
               h('span', { className: 'sd-find-lb' }, '画面风格'),
               h('select', {

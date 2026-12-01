@@ -107,6 +107,10 @@ const data = {
   stages: STAGES.map(id => ({ id, label: id })),
   engines: [],
   styles: [{ id: 'cinematic', label: '电影写实' }],
+  structures: [
+    { id: 'entireHistory', label: '通史压缩', note: '一条时间线讲完' },
+    { id: 'ordeal', label: '第二人称流程', note: '跟着你走完一场流程' },
+  ],
   chat: [], cpuCores: 8, trashCount: 0, trashDays: 7, items: [],
 }
 
@@ -123,6 +127,30 @@ function makeItem() {
     id: 'bk_test', title: '测试项目', topic: '测试主题', angle: '', segments,
     counts: { segments: segments.length, voiced: 0, imaged: 1, shots: 1, imageTotal: 3, imageDone: 2 }, totalSecs: 60,
     settings: {}, samples: {}, anchors: [], shotPreview: null, task: null, render: null, log: [],
+  }
+}
+
+function makeLongItem() {
+  const item = makeItem()
+  return {
+    ...item,
+    format: 'long',
+    targetMinutes: 18,
+    outline: {
+      title: '测试长片',
+      angle: '',
+      structure: 'entireHistory',
+      warnings: [],
+      generatedAt: new Date().toISOString(),
+      chapters: Array.from({ length: 6 }, (_, i) => ({
+        title: `第 ${i + 1} 章`,
+        seconds: 90,
+        beats: ['事实一'],
+      })),
+    },
+    settings: { format: 'long', structure: 'entireHistory' },
+    counts: { ...item.counts, segments: 0, voiced: 0, imaged: 0 },
+    segments: [],
   }
 }
 
@@ -148,6 +176,26 @@ for (const stage of STAGES) {
     assert.deepEqual(failures, [], `${stage} 阶段有按钮点了抛错`)
   })
 }
+
+test('长解说稿子页：大纲卡渲染且按钮不抛错', async () => {
+  const { plugin, reset } = loadPlugin({ firstState: 'scripted' })
+  reset()
+  const handlers = renderCollect({
+    type: plugin.__test.Project,
+    props: { item: makeLongItem(), data, ...baseProps },
+    children: [],
+  })
+  assert.ok(handlers.some(row => row.label.includes('保存大纲')), '没渲染出大纲保存按钮')
+  const failures = []
+  for (const { label, handler } of handlers) {
+    try {
+      await handler({ preventDefault() {}, stopPropagation() {}, target: { value: '' } })
+    } catch (err) {
+      failures.push(`${label}: ${err?.message ?? err}`)
+    }
+  }
+  assert.deepEqual(failures, [])
+})
 
 test('阶段跳转真的会触发（goTab 不能静默失效）', async () => {
   const { plugin, reset, clicked, pickedWrites } = loadPlugin({ firstState: 'voiced' })

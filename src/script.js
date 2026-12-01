@@ -2,6 +2,9 @@
 import { callModel, extractJson } from './llm.js'
 import { newId } from './store.js'
 import { splitSentences } from './sentences.js'
+import { LONG_FORM, normalizeStructuredOutline, structureOf } from './structures.js'
+
+export { LONG_FORM }
 
 /** 视觉风格预设。风格后缀由代码追加，模型只负责画面内容，换风格不用重写稿。 */
 export const VISUAL_STYLES = {
@@ -259,13 +262,7 @@ export async function writeScript(ctx, { topic, rawText, settings, signal, route
  * 短视频一段一个转折；长解说先有章，章里再落句。
  * 基准是 David 点赞的那批历史长解说——一句一镜（4–6 秒）、10 章上下、每章 1–2 分钟。
  */
-export const LONG_FORM = {
-  minMinutes: 10,
-  maxMinutes: 30,
-  minChapters: 6,
-  maxChapters: 13,
-  chaptersPerBatch: 3,
-}
+// 结构区间与分批大小见 structures.js 的 LONG_FORM。
 
 /** 一章的秒数 → 旁白预算：中文按 4.2 字/秒，英文按词。 */
 export function chapterChars(seconds, language = 'zh') {
@@ -273,25 +270,8 @@ export function chapterChars(seconds, language = 'zh') {
   return language === 'en' ? Math.round(secs * 2.6) : Math.round(secs * 4.2)
 }
 
-export function buildOutlineSystem(language = 'zh') {
-  const langHint = language === 'en'
-    ? '\n语言：全英文，给英语观众听；历史名词用通行英文写法。'
-    : ''
-  return `你是长解说的总编剧。先搭骨架，不写正文。
-
-给出一部片子的标题、一句话立意，和 10–13 章。每章要有：
-- title：章节名，8–14 字，必须是具体的事件、制度、器物或问题；禁止「背景介绍」「历史影响」这类空章。
-- seconds：这一章讲多久，60–110 秒。
-- beats：3–5 个必须讲到的具体事实（人名、年份、数字、器物、动作），写成短句。
-
-结构硬要求：
-1. 第 1 章在 30 秒内抛出反常识的问题或结论，禁止从「很久以前」开始铺。
-2. 中段按时间或因果推进，每章回答一个「为什么」或「怎么做到」，章与章不许重复同一个论点。
-3. 最后两章收束：先给一个反直觉的结论，再给一个今天还能看到的痕迹。
-4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint}
-
-只输出 JSON，不要解释：
-{"title":"...","angle":"一句话立意","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}`
+export function buildOutlineSystem(language = 'zh', structure = 'entireHistory') {
+  return structureOf(structure).outlineSystem(language)
 }
 
 export function buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language = 'zh' }) {
@@ -310,51 +290,13 @@ export function buildOutlinePrompt({ topic, rawText, minutes, chapterCount, refe
   return lines.join('\n')
 }
 
-/** 大纲清洗：章数、秒数、beats 都夹到可用区间；总时长按目标重分配。 */
-export function normalizeOutline(parsed, { minutes = 18, language = 'zh' } = {}) {
-  const raw = Array.isArray(parsed?.chapters) ? parsed.chapters : []
-  const chapters = raw
-    .map(row => ({
-      title: String(row?.title ?? '').trim().slice(0, 40),
-      seconds: Math.max(45, Math.min(120, Math.round(Number(row?.seconds) || 90))),
-      beats: (Array.isArray(row?.beats) ? row.beats : [])
-        .map(beat => String(beat ?? '').trim().slice(0, 80))
-        .filter(Boolean)
-        .slice(0, 5),
-    }))
-    .filter(row => row.title && row.beats.length)
-    .slice(0, LONG_FORM.maxChapters)
-  if (chapters.length < LONG_FORM.minChapters) {
-    throw new Error(`大纲只给了 ${chapters.length} 章，至少要 ${LONG_FORM.minChapters} 章才撑得起长解说，重试一次`)
-  }
-  // 总秒数按目标时长重分配：模型常把每章都写成 90 秒，13 章就 19.5 分钟，和 12 分钟的目标对不上
-  const want = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(minutes) || 18)) * 60
-  const sum = chapters.reduce((total, row) => total + row.seconds, 0)
-  const scale = sum > 0 ? want / sum : 1
-  for (const row of chapters) row.seconds = Math.max(45, Math.min(120, Math.round(row.seconds * scale)))
-  return {
-    title: String(parsed?.title ?? '').trim().slice(0, 60),
-    angle: String(parsed?.angle ?? '').trim().slice(0, 200),
-    chapters,
-  }
+/** 大纲清洗：交给结构注册表，按结构决定章数与秒数区间。 */
+export function normalizeOutline(parsed, { minutes = 18, language = 'zh', structure = 'entireHistory' } = {}) {
+  return normalizeStructuredOutline(parsed, { structure, minutes, language })
 }
 
-export function buildChapterSystem(language = 'zh') {
-  const langHint = language === 'en'
-    ? '\n语言：全英文，短句，一句一个意思；不要中文式排比。'
-    : ''
-  return `你是长解说撰稿人。给你几章大纲，把每章写成可以直接念的旁白。
-
-规则：
-1. 每章 6–10 句，每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。
-2. 只写这一章 beats 里的具体事实；数字拿不准就写「大约」，不编精确值。
-3. 句子之间靠事实推进，禁止「接下来」「让我们看看」「话虽如此」这类过场话。
-4. 每章最后一句留扣子，指向下一章要回答的问题。
-5. 不写章节标题、不写小标题、不写「画面：」这类提示。
-6. 每章另给 image：这一章最有代表性的一个画面，25–60 字，只写看得见的主体、动作、环境、光。${langHint}
-
-只输出 JSON：
-{"chapters":[{"idx":0,"text":"这一章的旁白","image":"这一章的画面"}]}`
+export function buildChapterSystem(language = 'zh', structure = 'entireHistory') {
+  return structureOf(structure).chapterSystem(language)
 }
 
 export function buildChapterBatchPrompt({ chapters, topic, previousTail, language = 'zh' }) {
@@ -407,29 +349,38 @@ export function packChapterSegments(text, seconds, language = 'zh') {
 }
 
 /**
- * 长解说写稿：大纲 → 分批扩写 → 每章按句打包成段。
- * 返回结构和 writeScript 一样（segments 可直接进现有流水线），多一个 outline 供界面显示。
+ * 只出大纲：不产生 segments，方便用户先改骨架再扩写。
+ * 返回 { outline }。
  */
-export async function writeLongScript(ctx, { topic, rawText, settings, signal, route, references, onProgress, language = 'zh' }) {
+export async function generateOutline(ctx, { topic, rawText, settings, signal, route, references, onProgress, language = 'zh' }) {
+  const shape = structureOf(settings?.structure ?? 'entireHistory')
   const minutes = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(settings?.targetMinutes) || 18))
-  const chapterCount = Math.max(8, Math.min(LONG_FORM.maxChapters, Math.round(minutes * 0.65)))
+  const chapterCount = Math.max(shape.minChapters, Math.min(shape.maxChapters, Math.round(minutes * 0.65)))
   if (onProgress) onProgress({ reasoning: 0, text: 0, phase: 'outline' })
   const outlineCall = await callModel(ctx, {
-    system: buildOutlineSystem(language),
+    system: shape.outlineSystem(language),
     user: buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language }),
     maxTokens: 8000,
     signal,
     route,
     onProgress,
   })
-  const outline = normalizeOutline(extractJson(outlineCall.text), { minutes, language })
+  const outline = normalizeStructuredOutline(extractJson(outlineCall.text), { structure: shape.id, minutes, language })
   if (!outline.title) outline.title = String(topic).slice(0, 60)
+  return { outline }
+}
+
+/** 按已有大纲分批扩写，每章按句打包成段。返回结构和 writeScript 一样。 */
+export async function expandOutline(ctx, outline, { topic, settings, signal, route, onProgress, language = 'zh' }) {
+  const shape = structureOf(outline?.structure ?? settings?.structure ?? 'entireHistory')
+  const chapters = Array.isArray(outline?.chapters) ? outline.chapters : []
+  if (!chapters.length) throw new Error('还没有大纲，先生成大纲')
   const segments = []
   let tail = ''
-  for (let i = 0; i < outline.chapters.length; i += LONG_FORM.chaptersPerBatch) {
-    const batch = outline.chapters.slice(i, i + LONG_FORM.chaptersPerBatch)
+  for (let i = 0; i < chapters.length; i += LONG_FORM.chaptersPerBatch) {
+    const batch = chapters.slice(i, i + LONG_FORM.chaptersPerBatch)
     const call = await callModel(ctx, {
-      system: buildChapterSystem(language),
+      system: shape.chapterSystem(language),
       user: buildChapterBatchPrompt({ chapters: batch, topic: outline.title || topic, previousTail: tail, language }),
       maxTokens: Math.min(24000, 2000 + batch.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
       signal,
@@ -465,5 +416,11 @@ export async function writeLongScript(ctx, { topic, rawText, settings, signal, r
     segments,
     outline,
   }
+}
+
+/** 兼容旧调用：没有现成大纲就先生成，再扩写。 */
+export async function writeLongScript(ctx, opts) {
+  const outline = opts.outline ?? (await generateOutline(ctx, opts)).outline
+  return expandOutline(ctx, outline, opts)
 }
 

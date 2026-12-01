@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildOutlinePrompt, chapterChars, normalizeOutline, packChapterSegments, writeLongScript } from '../src/script.js'
+import { buildOutlinePrompt, buildOutlineSystem, chapterChars, expandOutline, generateOutline, normalizeOutline, packChapterSegments, writeLongScript } from '../src/script.js'
 
 const outlineJson = JSON.stringify({
   title: '整个日本史',
@@ -87,4 +87,30 @@ test('buildOutlinePrompt：时长、章数、材料都进 prompt', () => {
   assert.match(text, /18 分钟/)
   assert.match(text, /11 章/)
   assert.match(text, /材料正文/)
+})
+
+test('generateOutline：只出大纲，不产生 segments', async () => {
+  const ctx = fakeCtx([outlineJson])
+  const result = await generateOutline(ctx, {
+    topic: '日本史',
+    settings: { targetMinutes: 18, structure: 'ordeal' },
+    language: 'zh',
+  })
+  assert.equal(result.outline.structure, 'ordeal')
+  assert.equal(result.outline.chapters.length, 10)
+  assert.equal(result.segments, undefined)
+})
+
+test('expandOutline：用现成大纲扩写，保留 structure', async () => {
+  const ctx = fakeCtx([chapterJson])
+  const outline = normalizeOutline(JSON.parse(outlineJson), { minutes: 18, structure: 'entireHistory' })
+  const result = await expandOutline(ctx, outline, { topic: '日本史', language: 'zh' })
+  assert.equal(result.outline.structure, 'entireHistory')
+  assert.ok(result.segments.length >= 4)
+  assert.ok(result.segments.every(row => row.text && row.chapter))
+})
+
+test('buildOutlineSystem：可以按结构切换', () => {
+  assert.match(buildOutlineSystem('zh', 'entireHistory'), /通史|时间线|10–13 章/)
+  assert.match(buildOutlineSystem('zh', 'ordeal'), /第二人称/)
 })
