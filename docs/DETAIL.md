@@ -34,6 +34,10 @@
 
 入口：新建项目选「长解说」（默认 16:9 / 18 分钟 / 90 秒一章），或选题池勾「长解说」（可选中/英文）出一份带章节骨架的题。
 
+## 双语派生（P0-B）
+
+源项目必须有 `outline` 且所有 `segments[].shots[].imagePath` 都已出图。`derive` 创建兄弟项目（`derivedFrom` / `derivedMode: 'sharedShots'` / `shotPlan[]`），复制图片，启动 `derive` 任务按索引 1:1 翻译大纲。`derive/write` 按 `shotPlan` 逐镜写目标语言旁白，每 4 镜打成一个 TTS 段；`shot-text` 允许按镜改词，重算段文字并清该段音频。派生项目拒绝 `segments` 的整段文字写入，避免把共用分镜清掉。
+
 ## 写作约束
 
 稿子的提示词约束了这几件事，它们直接决定成片能不能听：

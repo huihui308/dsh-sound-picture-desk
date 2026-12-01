@@ -858,6 +858,7 @@ window.__ModuleLoader__.load({
                           // key 用项目 id：切项目时整棵子树重挂，各页本地状态（草稿/封面大字/大图）不残留
                           key: current.id, item: current, data, busy, notice,
                           onAction: run, onReload: load, onSettings: () => setSettingsOpen(true),
+                          onOpenItem: openItem,
                         })
                         : h(EmptyState, { onCreate: () => setCreating(true), model: data.model })),
           // 助手栏已按需求移除：chat 相关逻辑保留，界面不再渲染
@@ -1347,7 +1348,9 @@ window.__ModuleLoader__.load({
           cover ? h('img', { src: mediaUrl(item.id, cover, item.counts.imaged || 1), alt: '', loading: 'lazy' }) : null,
           h('span', { className: 'sd-tag', 'data-k': item.task?.running ? 'run' : done ? 'done' : '' }, tag),
           h('span', { className: 'sd-pt' },
-            h('b', null, item.title || '未命名'),
+            h('b', null, item.title || '未命名',
+              item.language === 'en' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, 'EN')
+                : item.language === 'zh' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, '中') : null),
             h('s', null, item.counts.segments ? `${item.counts.segments} 段 · ${formatSecs(item.totalSecs || 0)}` : '草稿'),
             h('span', { className: 'sd-bar' }, h('i', { style: { width: `${pct}%` } })))),
         h('span', { className: 'sd-pn' }, note)),
@@ -1601,13 +1604,31 @@ window.__ModuleLoader__.load({
       return TAB_KEYS.find(key => !tabDone(item, key) && !tabOptional(item, key)) ?? 'rendered'
     }
 
-    function Project({ item, data, busy, notice, onAction, onReload, onSettings }) {
+    function Project({ item, data, busy, notice, onAction, onReload, onSettings, onOpenItem }) {
       const [stopping, setStopping] = useState(false)
       const [picked, setPicked] = useState(null)
       // 体检结果：只在点「体检」时拉一次，不跟着轮询重算
       const [audit, setAudit] = useState(null)
       const [auditBusy, setAuditBusy] = useState(false)
       const [auditError, setAuditError] = useState(null)
+      const [deriving, setDeriving] = useState(false)
+      const [deriveError, setDeriveError] = useState(null)
+      const targetLanguage = item.language === 'en' ? 'zh' : 'en'
+      const canDerive = item.format === 'long' && item.outline && !item.derivedMode
+        && item.counts.imageTotal > 0 && item.counts.imageDone >= item.counts.imageTotal
+      const derive = async () => {
+        setDeriving(true)
+        setDeriveError(null)
+        try {
+          const result = await post('derive', { id: item.id, language: targetLanguage })
+          await onReload()
+          if (result?.id) onOpenItem?.(result.id)
+        } catch (err) {
+          setDeriveError(err.message)
+        } finally {
+          setDeriving(false)
+        }
+      }
       // 换项目时回到自动落页
       useEffect(() => {
         setPicked(null)
@@ -1701,6 +1722,14 @@ window.__ModuleLoader__.load({
               title: item.counts.segments ? '检查稿子里的硬伤（不调模型，不花钱）' : '先写稿',
               onClick: runAudit,
             }, auditBusy ? '体检中…' : '体检'),
+            item.format === 'long' && !item.derivedMode
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: !canDerive || busy || running || deriving,
+                title: canDerive ? '复制共用分镜和图片，派生另一语言版本' : '长解说出完图后才能派生',
+                onClick: derive,
+              }, deriving ? '派生中…' : targetLanguage === 'en' ? '派生英文版' : '派生中文版')
+              : null,
             // 发布是独立入口，不进六阶段派生；没成片时置灰
             h('button', {
               className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
@@ -1715,7 +1744,8 @@ window.__ModuleLoader__.load({
           notice ? h('div', {
             className: 'sd-error',
             style: notice.tone === 'error' ? undefined : { color: 'var(--dsw-alias-state-success-primary)' },
-          }, typeof notice === 'string' ? notice : notice.text) : null),
+          }, typeof notice === 'string' ? notice : notice.text) : null,
+          deriveError ? h('div', { className: 'sd-error' }, deriveError) : null),
 
         h('div', { className: 'sd-body' },
           // key 用当前阶段：切页时重建边界，一页崩了不影响别的页
@@ -2365,7 +2395,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function OutlineCard({ item, data, disabled, onAction }) {
+    function OutlineCard({ item, data, disabled, onAction, derived = false }) {
       const task = item.task
       const busy = disabled || Boolean(task?.running)
       const outline = item.outline
@@ -2380,12 +2410,14 @@ window.__ModuleLoader__.load({
       if (!outline) {
         return h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '大纲'),
-          h('div', { className: 'sd-hint' }, `结构：${structure.label} · ${structure.note ?? ''}`),
-          h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+          h('div', { className: 'sd-hint' },
+            derived ? '派生任务还没写出目标语言大纲。等任务完成，或回源项目重新派生。'
+              : `结构：${structure.label} · ${structure.note ?? ''}`),
+          !derived ? h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
             h('button', {
               className: 'sd-btn', type: 'button', disabled: busy,
               onClick: () => onAction('outline', { id: item.id }, '正在搭大纲…'),
-            }, task?.running && task.kind === 'outline' ? '正在搭大纲…' : '生成大纲')),
+            }, task?.running && task.kind === 'outline' ? '正在搭大纲…' : '生成大纲')) : null,
           task?.running && task.kind === 'outline'
             ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, task.message)
             : null)
@@ -2453,14 +2485,14 @@ window.__ModuleLoader__.load({
             })),
           }, '+ 添加一章'),
           h('span', { style: { flex: 1 } }),
-          h('button', {
+          !derived ? h('button', {
             className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
             onClick: () => setConfirmRegenerate(true),
-          }, '重新生成大纲'),
+          }, '重新生成大纲') : null,
           h('button', { className: 'sd-btn', type: 'button', disabled: busy, onClick: save }, '保存大纲'),
-          h('button', {
+          !derived ? h('button', {
             className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: expand,
-          }, '按大纲扩写')),
+          }, '按大纲扩写') : null),
         (outline.warnings ?? []).length
           ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, outline.warnings.join('；'))
           : null,
@@ -2505,7 +2537,94 @@ window.__ModuleLoader__.load({
           : null)
     }
 
+    function DerivedShotRow({ item, seg, shot, disabled, onReload }) {
+      const [text, setText] = useState(shot.text ?? '')
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState(null)
+      useEffect(() => { setText(shot.text ?? '') }, [shot.id, shot.text])
+      const save = async () => {
+        const next = text.trim()
+        if (!next || next === String(shot.text ?? '').trim()) return
+        setSaving(true)
+        setError(null)
+        try {
+          await post('shot-text', { id: item.id, segId: seg.id, shotId: shot.id, text: next })
+          await onReload()
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setSaving(false)
+        }
+      }
+      return h('div', { className: 'sd-row', style: { gap: 8, alignItems: 'flex-start', marginTop: 8 } },
+        h('img', {
+          src: mediaUrl(item.id, shot.imagePath, shot.imageAt ? Date.parse(shot.imageAt) : undefined),
+          alt: '', style: { width: 104, borderRadius: 6, flex: '0 0 auto' },
+        }),
+        h('div', { style: { flex: 1 } },
+          h('textarea', {
+            className: 'sd-text', rows: 2, value: text, disabled: disabled || saving,
+            onChange: event => setText(event.target.value),
+            onBlur: save,
+          }),
+          h('div', { className: 'sd-hint' },
+            error ? `保存失败：${error}` : saving ? '保存中…' : '离开输入框自动保存')))
+    }
+
+    function DerivedScriptPage({ item, data, busy, onAction, onReload }) {
+      const task = item.task
+      const running = Boolean(task?.running)
+      const source = (data.items ?? []).find(row => row.id === item.derivedFrom)
+      const hasSegments = item.counts.segments > 0
+      const [confirmWrite, setConfirmWrite] = useState(false)
+      const write = () => {
+        if (hasSegments) { setConfirmWrite(true); return }
+        onAction('derive/write', { id: item.id }, '正在按镜写稿…')
+      }
+      return h(React.Fragment, null,
+        h(OutlineCard, { item, data, disabled: busy, onAction, derived: true }),
+        h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-block-title' }, '派生稿 · 共用分镜'),
+          h('div', { className: 'sd-hint' },
+            `从《${source?.title ?? item.derivedFrom}》派生 · ${item.shotPlanCount || 0} 镜 · 目标语言 ${item.language === 'en' ? 'English' : '中文'}`),
+          h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy || running, onClick: write,
+            }, hasSegments ? '重新按镜写稿' : '按镜写稿'),
+            h('span', { className: 'sd-hint' },
+              hasSegments ? '每镜一句，改词不会动图片' : '按共用分镜逐镜写目标语言旁白')),
+          hasSegments
+            ? item.segments.map(seg => h('div', { key: seg.id, className: 'sd-card-block', style: { marginTop: 10 } },
+              h('div', { className: 'sd-block-title' }, seg.chapter || `第 ${seg.idx + 1} 段`),
+              (seg.shots ?? []).map(shot => h(DerivedShotRow, {
+                key: shot.id, item, seg, shot, disabled: busy || running, onReload,
+              }))))
+            : h('div', { className: 'sd-hint', style: { marginTop: 8 } },
+              '还没有目标语言稿。点「按镜写稿」生成，每镜一句。'),
+          confirmWrite
+            ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmWrite(false)) },
+              h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+                h('h3', null, '重新按镜写稿？'),
+                h('div', { className: 'sd-hint' }, '这会替换现有目标语言稿和配音；共用图片不受影响。'),
+                h('div', { className: 'sd-dialog-foot' },
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    onClick: () => setConfirmWrite(false),
+                  }, '取消'),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                    onClick: () => {
+                      setConfirmWrite(false)
+                      onAction('derive/write', { id: item.id, replace: true }, '正在重新按镜写稿…')
+                    },
+                  }, '确认替换'))))
+            : null))
+    }
+
     function ScriptPage({ item, data, busy, onAction, onReload, onGoTab }) {
+      if (item.derivedMode === 'sharedShots') {
+        return h(DerivedScriptPage, { item, data, busy, onAction, onReload })
+      }
       const long = item.format === 'long'
       const words = item.segments.reduce((sum, row) => sum + String(row.text ?? '').length, 0)
       const estimate = Math.round(words / 4.2)

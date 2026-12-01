@@ -154,6 +154,26 @@ function makeLongItem() {
   }
 }
 
+function makeDerivedItem() {
+  const item = makeLongItem()
+  return {
+    ...item,
+    language: 'en',
+    derivedFrom: 'bk_source',
+    derivedMode: 'sharedShots',
+    shotPlanCount: 2,
+    counts: { ...item.counts, segments: 1, voiced: 0, imaged: 1, imageTotal: 2, imageDone: 2 },
+    segments: [{
+      id: 'seg_d1', idx: 0, text: 'Line one. Line two.', imagePrompt: '',
+      imagePath: 'images/s001-1.png', imageAt: null, imageLocked: false, candidates: [], audioPath: null, audioSecs: 0, lastPrompt: null, imageSize: null, error: null,
+      shots: [
+        { id: 'sh_d1', idx: 0, text: 'Line one.', prompt: 'a cell', imagePath: 'images/s001-1.png', imageAt: null, imageSize: null, error: null },
+        { id: 'sh_d2', idx: 1, text: 'Line two.', prompt: 'a guard', imagePath: 'images/s001-2.png', imageAt: null, imageSize: null, error: null },
+      ],
+    }],
+  }
+}
+
 const baseProps = { busy: false, notice: null, onAction() {}, onReload() {}, onSettings() {} }
 
 for (const stage of STAGES) {
@@ -186,6 +206,26 @@ test('长解说稿子页：大纲卡渲染且按钮不抛错', async () => {
     children: [],
   })
   assert.ok(handlers.some(row => row.label.includes('保存大纲')), '没渲染出大纲保存按钮')
+  const failures = []
+  for (const { label, handler } of handlers) {
+    try {
+      await handler({ preventDefault() {}, stopPropagation() {}, target: { value: '' } })
+    } catch (err) {
+      failures.push(`${label}: ${err?.message ?? err}`)
+    }
+  }
+  assert.deepEqual(failures, [])
+})
+
+test('派生项目稿子页：共用分镜编辑器渲染且按钮不抛错', async () => {
+  const { plugin, reset } = loadPlugin({ firstState: 'scripted' })
+  reset()
+  const handlers = renderCollect({
+    type: plugin.__test.Project,
+    props: { item: makeDerivedItem(), data, ...baseProps },
+    children: [],
+  })
+  assert.ok(handlers.some(row => row.label.includes('按镜写稿') || row.label.includes('重新按镜写稿')))
   const failures = []
   for (const { label, handler } of handlers) {
     try {

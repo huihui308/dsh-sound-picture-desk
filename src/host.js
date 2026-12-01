@@ -14,6 +14,7 @@ import { request as httpsRequest } from 'node:https'
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, stageOf } from './store.js'
 import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeLongScript, writeScript } from './script.js'
 import { normalizeStructuredOutline, structureList, structureOf } from './structures.js'
+import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, buildTranslateSystem, groupShotsIntoSegments, normalizeShotLines, normalizeTranslatedOutline } from './derive.js'
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
@@ -273,6 +274,10 @@ function itemView(item) {
     angle: item.angle ?? '',
     targetMinutes: item.targetMinutes ?? 5,
     format: item.format === 'long' || item.settings?.format === 'long' ? 'long' : 'short',
+    language: item.language === 'en' ? 'en' : 'zh',
+    derivedFrom: item.derivedFrom ?? null,
+    derivedMode: item.derivedMode ?? null,
+    shotPlanCount: Array.isArray(item.shotPlan) ? item.shotPlan.length : 0,
     outline: item.outline ?? null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -919,6 +924,190 @@ async function startExpand(ctx, store, itemId, replace) {
     await resetImages(store, itemId)
     report(1, '稿件写好了')
     return { segments: result.segments.length }
+  })
+}
+
+/** 把源项目的 segments[].shots[] 摊平成有序分镜计划。 */
+function flattenShotPlan(source) {
+  const chapterIndex = new Map((source.outline?.chapters ?? []).map((row, index) => [row.title, index]))
+  const rows = []
+  for (const seg of source.segments ?? []) {
+    const chapter = String(seg.chapter ?? '')
+    const chapterIdx = chapterIndex.has(chapter) ? chapterIndex.get(chapter) : 0
+    const shots = Array.isArray(seg.shots) && seg.shots.length
+      ? seg.shots
+      : (seg.imagePath ? [{ imagePath: seg.imagePath, prompt: seg.imagePrompt ?? seg.text ?? '', imageAt: seg.imageAt, imageSize: seg.imageSize }] : [])
+    for (const shot of shots) {
+      if (!shot.imagePath) continue
+      rows.push({
+        idx: rows.length,
+        imagePath: shot.imagePath,
+        desc: String(shot.prompt ?? shot.desc ?? '').slice(0, 300),
+        imageAt: shot.imageAt ?? null,
+        imageSize: shot.imageSize ?? null,
+        chapter,
+        chapterIdx,
+      })
+    }
+  }
+  const counts = new Map()
+  for (const row of rows) counts.set(row.chapterIdx, (counts.get(row.chapterIdx) ?? 0) + 1)
+  for (const row of rows) {
+    const seconds = Number(source.outline?.chapters?.[row.chapterIdx]?.seconds) || 90
+    const count = counts.get(row.chapterIdx) || 1
+    row.targetSeconds = Math.max(3, Math.min(8, Math.round(seconds / count)))
+  }
+  return rows
+}
+
+/** 创建兄弟项目、复制图片、摊平分镜，再启动大纲翻译任务。 */
+async function startDerive(ctx, store, sourceId, targetLanguage) {
+  const state = await store.read()
+  const source = findItem(state, sourceId)
+  const sourceLanguage = source.language === 'en' ? 'en' : 'zh'
+  const target = targetLanguage === 'en' ? 'en' : 'zh'
+  const isLong = source.format === 'long' || source.settings?.format === 'long'
+  if (!isLong) throw Object.assign(new Error('只有长解说可以派生'), { status: 400 })
+  if (source.derivedMode) throw Object.assign(new Error('派生项目不能再派生'), { status: 400 })
+  if (!source.outline?.chapters?.length) throw Object.assign(new Error('先生成大纲再派生'), { status: 400 })
+  if (target === sourceLanguage) throw Object.assign(new Error('目标语言和源项目相同'), { status: 400 })
+  assertNotBusy(sourceId)
+  const plan = flattenShotPlan(source)
+  if (!plan.length) throw Object.assign(new Error('源项目还没有分镜'), { status: 400 })
+  if (plan.some(row => !row.imagePath)) throw Object.assign(new Error('先把所有分镜图出完再派生'), { status: 400 })
+
+  const now = new Date().toISOString()
+  const item = {
+    id: newId('bk'),
+    title: `${source.title} · ${target === 'en' ? 'EN' : '中文'}`,
+    topic: source.topic,
+    language: target,
+    settings: { ...(source.settings ?? {}), format: 'long', shotMode: 'sentence' },
+    rawText: source.rawText,
+    angle: source.angle ?? '',
+    format: 'long',
+    targetMinutes: source.targetMinutes ?? 18,
+    createdAt: now,
+    updatedAt: now,
+    segments: [],
+    outline: source.outline,
+    shotPlan: plan,
+    derivedFrom: source.id,
+    derivedMode: 'sharedShots',
+    render: null,
+    references: source.references ?? [],
+    model: source.model ?? null,
+    log: [{ at: now, text: `从《${source.title}》派生：${target === 'en' ? '英文版' : '中文版'}` }],
+  }
+  await store.mutate(draft => {
+    draft.items.unshift(item)
+    return null
+  })
+  try {
+    const sourceDirs = await store.ensureItemDirs(sourceId)
+    const targetDirs = await store.ensureItemDirs(item.id)
+    for (const row of plan) {
+      const rel = String(row.imagePath).replace(/^images\//, '')
+      await copyFile(join(sourceDirs.images, rel), join(targetDirs.images, rel))
+    }
+  } catch (err) {
+    await store.mutate(draft => {
+      draft.items = draft.items.filter(row => row.id !== item.id)
+      return null
+    }).catch(() => {})
+    await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
+    throw new Error(`复制分镜图失败：${err?.message ?? err}`)
+  }
+
+  const task = startTask(item.id, 'derive', 1, async ({ report, signal }) => {
+    report(0, '正在翻译大纲…', 1)
+    const call = await callModel(ctx, {
+      system: buildTranslateSystem(target),
+      user: buildTranslatePrompt({ outline: source.outline }),
+      maxTokens: 6000,
+      signal,
+      route: item.model ?? null,
+      onProgress: ({ reasoning, text }) => {
+        if (text > 0) report(0, `正在翻译大纲（已 ${text} 字）`, 1)
+        else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字）`, 1)
+      },
+    })
+    const outline = normalizeTranslatedOutline(extractJson(call.text), source.outline, target)
+    await store.mutate(draft => {
+      const targetItem = findItem(draft, item.id)
+      targetItem.outline = outline
+      targetItem.title = outline.title || targetItem.title
+      targetItem.updatedAt = new Date().toISOString()
+      targetItem.log.push({ at: new Date().toISOString(), text: `大纲翻译：${outline.chapters.length} 章` })
+      return null
+    })
+    report(1, '大纲翻译好了')
+    return { chapters: outline.chapters.length }
+  })
+  return { id: item.id, task }
+}
+
+/** 按共用分镜逐镜写目标语言旁白；每 4 镜打一个 TTS 段。 */
+async function startDeriveWrite(ctx, store, itemId, replace) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  if (item.derivedMode !== 'sharedShots') throw Object.assign(new Error('这个项目不是派生项目'), { status: 400 })
+  if (!Array.isArray(item.shotPlan) || !item.shotPlan.length) throw Object.assign(new Error('共用分镜是空的'), { status: 400 })
+  if (!item.outline?.chapters?.length) throw Object.assign(new Error('目标语言大纲还没准备好'), { status: 400 })
+  if (item.segments?.length && !replace) {
+    throw Object.assign(new Error('重新写稿会替换现有目标语言稿；确认后重试'), { status: 409 })
+  }
+  const language = item.language === 'en' ? 'en' : 'zh'
+  return startTask(itemId, 'script', 1, async ({ report, signal }) => {
+    const plan = item.shotPlan.map(row => ({ ...row }))
+    const byChapter = new Map()
+    for (const row of plan) {
+      const idx = Number.isInteger(row.chapterIdx) ? row.chapterIdx : 0
+      if (!byChapter.has(idx)) byChapter.set(idx, [])
+      byChapter.get(idx).push(row)
+    }
+    const segments = []
+    let tail = ''
+    let done = 0
+    const total = plan.length
+    for (const [chapterIdx, shots] of [...byChapter.entries()].sort((a, b) => a[0] - b[0])) {
+      const chapter = item.outline.chapters[chapterIdx] ?? { title: '', beats: [] }
+      for (let i = 0; i < shots.length; i += 12) {
+        if (signal.aborted) throw new Error('已停止')
+        const batch = shots.slice(i, i + 12)
+        report(done, `正在写第 ${chapterIdx + 1} 章（${done}/${total} 镜）`, total)
+        const call = await callModel(ctx, {
+          system: buildShotWriteSystem(language),
+          user: buildShotWritePrompt({ chapter, shots: batch, previousTail: tail, language }),
+          maxTokens: Math.min(6000, 800 + batch.length * 160),
+          signal,
+          route: item.model ?? null,
+          onProgress: ({ text }) => {
+            if (text > 0) report(done, `正在写正文（已 ${text} 字）`, total)
+          },
+        })
+        const lines = normalizeShotLines(extractJson(call.text), batch)
+        batch.forEach((shot, index) => { shot.text = lines[index] })
+        done += batch.length
+        report(done, `已写 ${done}/${total} 镜`, total)
+      }
+      segments.push(...groupShotsIntoSegments({ shots, chapter: chapter.title, language }))
+      tail = segments[segments.length - 1]?.text?.slice(-80) ?? ''
+    }
+    if (!segments.length) throw new Error('没有写出任何分段')
+    segments.forEach((seg, index) => { seg.idx = index })
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      target.segments = segments
+      target.shotPlan = plan
+      target.title = target.outline?.title || target.title
+      target.render = null
+      target.updatedAt = new Date().toISOString()
+      target.log.push({ at: new Date().toISOString(), text: `按镜写稿：${plan.length} 镜 / ${segments.length} 段` })
+      return segments.length
+    })
+    report(1, '按镜稿写好了')
+    return { segments: segments.length }
   })
 }
 
@@ -3471,6 +3660,43 @@ async function route(ctx, store, req, res) {
         started: Boolean(task),
       })
     }
+    case 'derive': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const result = await startDerive(ctx, store, id, body.language === 'en' ? 'en' : 'zh')
+      return json(res, 200, { id: result.id, task: publicTask(result.id), started: Boolean(result.task) })
+    }
+    case 'derive/write': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const task = await startDeriveWrite(ctx, store, id, body.replace === true)
+      return json(res, 200, { task: publicTask(id) ?? { kind: 'script', running: true }, started: Boolean(task) })
+    }
+    case 'shot-text': {
+      const id = String(body.id ?? '')
+      assertNotBusy(id)
+      const segId = String(body.segId ?? '')
+      const shotId = String(body.shotId ?? '')
+      const text = String(body.text ?? '').trim()
+      if (!text) throw Object.assign(new Error('旁白不能为空'), { status: 400 })
+      const { state } = await store.mutate(draft => {
+        const target = findItem(draft, id)
+        if (target.derivedMode !== 'sharedShots') throw Object.assign(new Error('这个项目不是派生项目'), { status: 400 })
+        const seg = target.segments.find(row => row.id === segId)
+        if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
+        const shot = (seg.shots ?? []).find(row => row.id === shotId)
+        if (!shot) throw Object.assign(new Error('找不到这一镜'), { status: 404 })
+        shot.text = text.slice(0, 240)
+        const joiner = target.language === 'en' ? ' ' : ''
+        seg.text = seg.shots.map(row => String(row.text ?? '').trim()).filter(Boolean).join(joiner)
+        seg.audioPath = null
+        seg.audioSecs = 0
+        target.render = null
+        target.updatedAt = new Date().toISOString()
+        return null
+      })
+      return json(res, 200, { item: itemView(findItem(state, id)) })
+    }
     case 'script': {
       const id = String(body.id ?? '')
       await store.read()
@@ -3482,6 +3708,12 @@ async function route(ctx, store, req, res) {
       // 手改稿：只动文字和画面提示词，已有音画保留（改了文字会提示重新配音）
       const id = String(body.id ?? '')
       assertNotBusy(id)
+      // 派生项目的图与分镜来自源项目；整段改文字会把 shots/images 清掉，必须走 shot-text
+      const current = findItem(await store.read(), id)
+      if (current.derivedMode === 'sharedShots') {
+        const writesText = (body.segment && Object.prototype.hasOwnProperty.call(body.segment, 'text')) || Array.isArray(body.segments)
+        if (writesText) throw Object.assign(new Error('派生项目按镜改词，请用分镜稿编辑器'), { status: 400 })
+      }
 
       // 单段更新：客户端只提交自己这一段。两段连着改时不会用旧快照覆盖前一段。
       if (body.segment && typeof body.segment === 'object') {
