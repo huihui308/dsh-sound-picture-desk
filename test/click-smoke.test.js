@@ -93,7 +93,7 @@ function renderCollect(node, handlers = [], depth = 0) {
 function labelOf(children, props) {
   const flat = Array.isArray(children) ? children : [children]
   const text = flat.find(k => typeof k === 'string')
-  return String(text ?? props.className ?? '未命名').slice(0, 24)
+  return String(text ?? props['aria-label'] ?? props.className ?? '未命名').slice(0, 24)
 }
 
 const settings = {
@@ -229,6 +229,27 @@ test('派生项目稿子页：共用分镜编辑器渲染且按钮不抛错', as
     children: [],
   })
   assert.ok(handlers.some(row => row.label.includes('按镜写稿') || row.label.includes('重新按镜写稿')))
+  const failures = []
+  for (const { label, handler } of handlers) {
+    try {
+      await handler({ preventDefault() {}, stopPropagation() {}, target: { value: '' } })
+    } catch (err) {
+      failures.push(`${label}: ${err?.message ?? err}`)
+    }
+  }
+  assert.deepEqual(failures, [])
+})
+
+test('选题池：顶部体裁卡渲染且按钮不抛错', async () => {
+  const { plugin, reset } = loadPlugin({ firstState: 'scripted' })
+  reset()
+  const handlers = renderCollect({
+    type: plugin.__test.IdeasView,
+    props: { data, onUse() {} },
+    children: [],
+  })
+  assert.ok(handlers.some(row => row.label.includes('长解说')), '没渲染出长解说体裁卡')
+  assert.ok(handlers.some(row => row.label.includes('系列')), '没渲染出系列体裁卡')
   const failures = []
   for (const { label, handler } of handlers) {
     try {

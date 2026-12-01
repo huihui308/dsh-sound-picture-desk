@@ -429,6 +429,14 @@ window.__ModuleLoader__.load({
 .sd-hooks{display:flex;flex-wrap:wrap;gap:6px}
 .sd-hook{height:27px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer}
 .sd-hook[data-on="1"]{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary)}
+.sd-modecards{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+.sd-modecard{flex:1 1 180px;min-width:170px;display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.sd-modecard:hover{border-color:var(--dsw-alias-border-l2)}
+.sd-modecard[data-on="1"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent)}
+.sd-modecard b{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.sd-modecard[data-on="1"] b{color:var(--dsw-alias-brand-primary)}
+.sd-modecard s{font-size:11px;text-decoration:none;color:var(--dsw-alias-label-secondary)}
+.sd-modecard em{font-size:10.5px;font-style:normal;color:var(--dsw-alias-label-tertiary)}
 .sd-cands{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .sd-cand{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .sd-cand b{font-size:12.5px;font-weight:600;line-height:1.5}
@@ -1084,10 +1092,11 @@ window.__ModuleLoader__.load({
       const [region, setRegion] = useState('中国')
       const [era, setEra] = useState('')
       const [field, setField] = useState('')
-      // 长解说：一条题自带章节骨架，12–22 分钟，和短视频选题不是同一套 prompt
-      const [longMode, setLongMode] = useState(false)
-      // 系列：同一个可重复格式 + 8–10 集，不是单条题
-      const [seriesMode, setSeriesMode] = useState(false)
+      // 体裁：短视频 / 长解说 / 系列，顶部三张卡
+      const [mode, setMode] = useState('short')
+      const longMode = mode === 'long'
+      const seriesMode = mode === 'series'
+      const longForm = mode !== 'short'
       const [series, setSeries] = useState(null)
       // 结构：通史 / 第二人称 / 日常史 / 论点 / POV 阶梯
       const [structure, setStructure] = useState('')
@@ -1102,7 +1111,6 @@ window.__ModuleLoader__.load({
       const [cands, setCands] = useState(null)
       const structures = data?.structures?.length ? data.structures : DEFAULT_STRUCTURES
       const structureLabel = id => structures.find(row => row.id === id)?.label ?? id
-      const longForm = longMode || seriesMode
       const [quick, setQuick] = useState('')
       const [quickOpen, setQuickOpen] = useState(false)
       // 一次要几条：记住上次选的，省得每次重设
@@ -1246,6 +1254,23 @@ window.__ModuleLoader__.load({
           error ? h('div', { className: 'sd-error', style: { marginBottom: 10 } }, error) : null,
           notice ? h('div', { className: 'sd-sub', style: { marginBottom: 8 } }, notice) : null,
 
+          // 体裁先选清楚：三张卡，不再混在筛选 chip 里
+          h('div', { className: 'sd-modecards', role: 'radiogroup', 'aria-label': '体裁' },
+            [
+              { id: 'short', title: '短视频', line1: '1–10 分钟 · 竖屏单条', line2: '一次写完，适合小红书 / X' },
+              { id: 'long', title: '长解说', line1: '12–22 分钟 · 带章节骨架', line2: '先搭大纲再逐章扩写' },
+              { id: 'series', title: '系列', line1: '8–10 集 · 同一格式', line2: '一个可重复的系列选题' },
+            ].map(card => h('button', {
+              key: card.id, type: 'button', role: 'radio', className: 'sd-modecard',
+              'aria-checked': mode === card.id ? 'true' : 'false',
+              'aria-label': card.title,
+              'data-on': mode === card.id ? '1' : '0',
+              onClick: () => setMode(card.id),
+            },
+              h('b', null, card.title),
+              h('s', null, card.line1),
+              h('em', null, card.line2)))),
+
           h('div', { className: 'sd-find' },
             h('div', { className: 'sd-find-row' },
               h('span', { className: 'sd-find-lb' }, '地域'),
@@ -1262,18 +1287,6 @@ window.__ModuleLoader__.load({
               eras.map(name => h('option', { key: name, value: name }, name))),
               h('span', { className: 'sd-find-lb' }, '领域'),
               h('div', { className: 'sd-pick-chips' }, chip(IDEA_FIELDS, field, setField)),
-              h('button', {
-                className: 'sd-pick-chip', type: 'button',
-                'data-on': longMode ? '1' : '0',
-                title: '长解说：一条 12–22 分钟，带章节骨架',
-                onClick: () => { setLongMode(value => !value); setSeriesMode(false) },
-              }, '长解说'),
-              h('button', {
-                className: 'sd-pick-chip', type: 'button',
-                'data-on': seriesMode ? '1' : '0',
-                title: '系列：一个可重复格式 + 8–10 集',
-                onClick: () => { setSeriesMode(value => !value); setLongMode(false) },
-              }, '系列'),
               longForm
                 ? [['zh', '中文'], ['en', 'English']].map(([value, label]) => h('button', {
                   key: value, className: 'sd-pick-chip', type: 'button',
@@ -1342,7 +1355,8 @@ window.__ModuleLoader__.load({
 
           cands && cands.length
             ? [
-              h('div', { className: 'sd-sec-title', key: 't' }, '推荐 · 已避开池子里已有的题'),
+              h('div', { className: 'sd-sec-title', key: 't' },
+                `${seriesMode ? '系列' : longMode ? '长解说' : '短视频'}推荐 · 已避开池子里已有的题`),
               h('div', { className: 'sd-cands', key: 'c' },
                 cands.map((cand, index) => h('div', { className: 'sd-cand', key: `${cand.title}-${index}` },
                   h('b', null, cand.title),
@@ -1352,6 +1366,7 @@ window.__ModuleLoader__.load({
                       `${cand.minutes} 分钟 · ${cand.chapters.length} 章：${cand.chapters.slice(0, 3).join(' / ')}${cand.chapters.length > 3 ? ' …' : ''}`)
                     : null,
                   h('div', { className: 'sd-cand-row' },
+                    h('span', { className: 'sd-tag' }, cand.format === 'long' || cand.structure ? '长解说' : '短视频'),
                     region ? h('span', { className: 'sd-tag' }, region) : null,
                     era ? h('span', { className: 'sd-tag' }, era) : null,
                     field ? h('span', { className: 'sd-tag' }, field) : null,
@@ -1380,6 +1395,8 @@ window.__ModuleLoader__.load({
                 h('b', null, row.title),
                 row.angle ? h('s', null, row.angle) : null,
                 h('div', { className: 'sd-cand-row' },
+                  h('span', { className: 'sd-tag', 'data-tone': 'ok' },
+                    row.seriesName ? '系列' : (row.format === 'long' || row.chapters?.length ? '长解说' : '短视频')),
                   row.region ? h('span', { className: 'sd-tag' }, row.region) : null,
                   row.era ? h('span', { className: 'sd-tag' }, row.era) : null,
                   row.field ? h('span', { className: 'sd-tag' }, row.field) : null,
@@ -5968,7 +5985,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project },
+      __test: { createSerialSaveRunner, Project, IdeasView },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))
