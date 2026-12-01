@@ -706,6 +706,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState('home')
       // 从选题池点「用它开项目」时，把标题带进新建弹窗
       const [newTopic, setNewTopic] = useState('')
+      const [newIdea, setNewIdea] = useState(null)
       const [chatOpen, setChatOpen] = useState(true)
       const [chatInput, setChatInput] = useState('')
       const [sending, setSending] = useState(false)
@@ -842,7 +843,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-root', 'data-theme': theme },
           h(Rail, {
             items: data.items, view, onView: setView,
-            onCreate: () => { setNotice(null); setCreating(true) },
+            onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
             trashCount: data.trashCount ?? 0,
             onOpenTrash: () => setTrashOpen(true),
             onSettings: () => setSettingsOpen(true),
@@ -851,11 +852,12 @@ window.__ModuleLoader__.load({
             view === 'home'
               ? h(HomeView, {
                 items: data.items, onOpen: openItem,
-                onCreate: () => { setNotice(null); setCreating(true) },
+                onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
                 onDelete: item => { setNotice(null); setPendingDelete(item) },
               })
               : view === 'ideas' ? h(IdeasView, {
-                onUse: title => { setNotice(null); setNewTopic(title); setCreating(true) },
+                data,
+                onUse: idea => { setNotice(null); setNewIdea(idea); setNewTopic(idea?.title ?? ''); setCreating(true) },
               })
               : view === 'anchors' ? h(AnchorLibrary, { items: data.items, onOpen: openItem })
                 : view === 'assets' ? h(AssetLibrary, null)
@@ -868,7 +870,7 @@ window.__ModuleLoader__.load({
                           onAction: run, onReload: load, onSettings: () => setSettingsOpen(true),
                           onOpenItem: openItem,
                         })
-                        : h(EmptyState, { onCreate: () => setCreating(true), model: data.model })),
+                        : h(EmptyState, { onCreate: () => { setNewIdea(null); setCreating(true) }, model: data.model })),
           // 助手栏已按需求移除：chat 相关逻辑保留，界面不再渲染
           pendingDelete ? h(ConfirmDelete, {
             item: pendingDelete,
@@ -906,14 +908,16 @@ window.__ModuleLoader__.load({
             // 创建失败时就地提示，不用去头部找被遮罩盖住的 notice
             error: notice?.tone === 'error' ? notice.text : null,
             initialTopic: newTopic,
+            initialIdea: newIdea,
             styles: data.styles ?? [],
             structures: data.structures ?? [],
-            onClose: () => { setCreating(false); setNewTopic('') },
+            onClose: () => { setCreating(false); setNewTopic(''); setNewIdea(null) },
             onCreate: async payload => {
               try {
                 const result = await post('create', payload)
                 setCreating(false)
                 setNewTopic('')
+                setNewIdea(null)
                 await load()
                 if (result?.id) {
                   // 建完直接进去，别让人在主页上再找一遍
@@ -1072,7 +1076,7 @@ window.__ModuleLoader__.load({
     const IDEA_HOOKS = ['反常', '因果', '数字', '消失', '对照', '逆袭']
 
     /** 选题池：选地域/时代/领域，让模型按范围补题；候选带出处才收。 */
-    function IdeasView({ onUse }) {
+    function IdeasView({ onUse, data }) {
       const [ideas, setIdeas] = useState(null)
       const [error, setError] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -1080,8 +1084,15 @@ window.__ModuleLoader__.load({
       const [region, setRegion] = useState('中国')
       const [era, setEra] = useState('')
       const [field, setField] = useState('')
-      // 长解说：一条题自带 10 章大纲，12–22 分钟，和短视频选题不是同一套 prompt
+      // 长解说：一条题自带章节骨架，12–22 分钟，和短视频选题不是同一套 prompt
       const [longMode, setLongMode] = useState(false)
+      // 系列：同一个可重复格式 + 8–10 集，不是单条题
+      const [seriesMode, setSeriesMode] = useState(false)
+      const [series, setSeries] = useState(null)
+      // 结构：通史 / 第二人称 / 日常史 / 论点 / POV 阶梯
+      const [structure, setStructure] = useState('')
+      // 对标视频：学格式，不照搬内容
+      const [references, setReferences] = useState('')
       // 长解说的输出语言：英文频道就整条题都用英文，别中英混排
       const [ideaLang, setIdeaLang] = useState('zh')
       // 钩子可多选：选了几个就让模型按这几个角度分着出
@@ -1089,6 +1100,9 @@ window.__ModuleLoader__.load({
       const hookStr = hooks.join('/')
       const toggleHook = name => setHooks(prev => (prev.includes(name) ? prev.filter(x => x !== name) : [...prev, name]))
       const [cands, setCands] = useState(null)
+      const structures = data?.structures?.length ? data.structures : DEFAULT_STRUCTURES
+      const structureLabel = id => structures.find(row => row.id === id)?.label ?? id
+      const longForm = longMode || seriesMode
       const [quick, setQuick] = useState('')
       const [quickOpen, setQuickOpen] = useState(false)
       // 一次要几条：记住上次选的，省得每次重设
@@ -1143,14 +1157,19 @@ window.__ModuleLoader__.load({
         if (busy) return
         setBusy(true)
         setCands(null)
+        setSeries(null)
         try {
+          const refs = references.split('\n').map(text => text.trim()).filter(Boolean).slice(0, 3)
           const out = await post('ideas', {
             op: 'generate', region, era, field, hook: hookStr,
-            count: longMode ? Math.min(count, 4) : count,
-            mode: longMode ? 'long' : 'short',
+            count: seriesMode ? 1 : longMode ? Math.min(count, 4) : count,
+            mode: seriesMode ? 'series' : longMode ? 'long' : 'short',
+            structure: longMode || seriesMode ? structure : '',
+            references: refs,
             language: ideaLang,
           })
-          setCands(out.candidates ?? [])
+          if (out.series) setSeries(out.series)
+          else setCands(out.candidates ?? [])
           setError(null)
         } catch (err) {
           setError(err.message)
@@ -1163,9 +1182,18 @@ window.__ModuleLoader__.load({
         const out = await act('add', {
           title: cand.title, angle: cand.angle, source: cand.source,
           chapters: cand.chapters, minutes: cand.minutes, thumbnail: cand.thumbnail,
+          format: cand.format ?? (cand.chapters?.length ? 'long' : 'short'),
+          structure: cand.structure,
+          language: cand.format === 'long' ? ideaLang : 'zh',
           region, era, field, hook: hookStr,
         })
         if (out) setNotice(`收进池子：${cand.title}`)
+      }
+
+      const takeSeries = async () => {
+        if (!series || busy) return
+        const out = await act('add-series', { series, region, era, field, language: ideaLang })
+        if (out) setNotice(`收进池子：${series.name}（${out.added ?? series.episodes.length} 集）`)
       }
 
       const quickAdd = async () => {
@@ -1237,10 +1265,16 @@ window.__ModuleLoader__.load({
               h('button', {
                 className: 'sd-pick-chip', type: 'button',
                 'data-on': longMode ? '1' : '0',
-                title: '长解说：一条 12–22 分钟，带 10 章大纲',
-                onClick: () => setLongMode(value => !value),
+                title: '长解说：一条 12–22 分钟，带章节骨架',
+                onClick: () => { setLongMode(value => !value); setSeriesMode(false) },
               }, '长解说'),
-              longMode
+              h('button', {
+                className: 'sd-pick-chip', type: 'button',
+                'data-on': seriesMode ? '1' : '0',
+                title: '系列：一个可重复格式 + 8–10 集',
+                onClick: () => { setSeriesMode(value => !value); setLongMode(false) },
+              }, '系列'),
+              longForm
                 ? [['zh', '中文'], ['en', 'English']].map(([value, label]) => h('button', {
                   key: value, className: 'sd-pick-chip', type: 'button',
                   'data-on': ideaLang === value ? '1' : '0',
@@ -1252,8 +1286,25 @@ window.__ModuleLoader__.load({
                 className: 'sd-btn', 'data-kind': 'primary', type: 'button',
                 style: { marginLeft: 'auto' },
                 disabled: busy, onClick: generate,
-              }, busy ? '生成中…' : longMode ? `给我 ${Math.min(count, 4)} 条长解说` : `给我 ${count} 个`)),
-            h('div', { className: 'sd-find-row', style: { marginTop: 10 } },
+              }, busy ? '生成中…' : seriesMode ? '生成系列' : longMode ? `给我 ${Math.min(count, 4)} 条长解说` : `给我 ${count} 个`)),
+            longForm ? h('div', { className: 'sd-find-row', style: { marginTop: 10 } },
+              h('span', { className: 'sd-find-lb' }, '结构'),
+              h('div', { className: 'sd-pick-chips' },
+                [{ id: '', label: '不限' }, ...structures].map(row => h('button', {
+                  key: row.id || 'auto', className: 'sd-pick-chip', type: 'button',
+                  'data-on': structure === row.id ? '1' : '0',
+                  title: row.note ?? '',
+                  onClick: () => setStructure(row.id),
+                }, row.label))),
+              h('span', { className: 'sd-find-hint' }, seriesMode ? '系列用同一个结构' : '长解说按这个结构出章节')) : null,
+            longForm ? h('div', { className: 'sd-field', style: { marginTop: 10 } },
+              h('label', null, '对标视频（可选，一行一条）'),
+              h('textarea', {
+                className: 'sd-input sd-textarea', rows: 2, value: references,
+                placeholder: '粘贴你点赞过的同类视频标题或链接；学格式，不照搬内容',
+                onChange: event => setReferences(event.target.value),
+              })) : null,
+            seriesMode ? null : h('div', { className: 'sd-find-row', style: { marginTop: 10 } },
               h('span', { className: 'sd-find-lb' }, '钩子'),
               h('div', { className: 'sd-pick-chips' }, chip(IDEA_HOOKS, hooks, toggleHook)),
               h('span', { className: 'sd-find-hint' },
@@ -1265,6 +1316,29 @@ window.__ModuleLoader__.load({
                   'data-on': count === n ? '1' : '0',
                   onClick: () => pickCount(n),
                 }, String(n)))))),
+
+          series
+            ? h('div', { className: 'sd-cand', style: { marginTop: 12 } },
+              h('b', null, series.name),
+              series.format ? h('s', null, series.format) : null,
+              series.motif ? h('s', { style: { opacity: .8 } }, `贯穿意象：${series.motif}`) : null,
+              h('div', { style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 } },
+                series.episodes.map((ep, index) => h('div', { key: `${ep.title}-${index}`, className: 'sd-cand-row' },
+                  h('span', { className: 'sd-idx' }, String(index + 1).padStart(2, '0')),
+                  h('b', { style: { fontSize: 12, flex: 1 } }, ep.title),
+                  h('span', { className: 'sd-tag' }, structureLabel(ep.structure)),
+                  h('span', { className: 'sd-hint' }, `${ep.minutes} 分钟`),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    style: { height: 22, padding: '0 8px' },
+                    onClick: () => onUse({ ...ep, format: 'long', language: ideaLang }),
+                  }, '开工')))),
+              h('div', { className: 'sd-cand-row', style: { marginTop: 8 } },
+                h('span', { className: 'sd-hint', style: { flex: 1 } }, `${series.episodes.length} 集 · 同一系列`),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: takeSeries,
+                }, `收进池子（${series.episodes.length} 集）`)))
+            : null,
 
           cands && cands.length
             ? [
@@ -1281,6 +1355,7 @@ window.__ModuleLoader__.load({
                     region ? h('span', { className: 'sd-tag' }, region) : null,
                     era ? h('span', { className: 'sd-tag' }, era) : null,
                     field ? h('span', { className: 'sd-tag' }, field) : null,
+                    cand.structure ? h('span', { className: 'sd-tag' }, structureLabel(cand.structure)) : null,
                     ...tags(hookStr),
                     cand.source
                       ? h('span', { className: 'sd-tag', 'data-src': '1' }, cand.source)
@@ -1293,7 +1368,7 @@ window.__ModuleLoader__.load({
                     h('button', {
                       className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
                       style: { height: 24, padding: '0 9px' },
-                      onClick: () => onUse(cand.title),
+                      onClick: () => onUse({ ...cand, language: cand.format === 'long' ? ideaLang : 'zh' }),
                     }, '直接开工'))))),
             ]
             : null,
@@ -1308,6 +1383,9 @@ window.__ModuleLoader__.load({
                   row.region ? h('span', { className: 'sd-tag' }, row.region) : null,
                   row.era ? h('span', { className: 'sd-tag' }, row.era) : null,
                   row.field ? h('span', { className: 'sd-tag' }, row.field) : null,
+                  row.structure ? h('span', { className: 'sd-tag' }, structureLabel(row.structure)) : null,
+                  row.seriesName ? h('span', { className: 'sd-tag' }, row.seriesName) : null,
+                  row.language === 'en' ? h('span', { className: 'sd-tag' }, 'EN') : null,
                   ...tags(row.hook),
                   row.source ? h('span', { className: 'sd-tag', 'data-src': '1' }, row.source) : null),
                 h('div', { className: 'sd-icard-ops' },
@@ -1315,7 +1393,7 @@ window.__ModuleLoader__.load({
                     ? h('button', {
                       className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
                       style: { height: 24, padding: '0 9px' },
-                      onClick: () => onUse(row.title),
+                      onClick: () => onUse(row),
                     }, '用它开项目')
                     : null,
                   h('button', {
@@ -1583,6 +1661,9 @@ window.__ModuleLoader__.load({
     const DEFAULT_STRUCTURES = [
       { id: 'entireHistory', label: '通史压缩', note: '一条时间线讲完，开场抛反常问题' },
       { id: 'ordeal', label: '第二人称流程', note: '跟着「你」走完一场流程，章节是阶段不是年代' },
+      { id: 'dailyLife', label: '日常史', note: '某群人一天怎么过，章节是切面不是年代' },
+      { id: 'thesis', label: '论点驱动', note: '先立论，再给证据、反驳与转折' },
+      { id: 'povLadder', label: 'POV 阶梯', note: '同一个「你」的等级阶梯，一条贯穿意象' },
     ]
 
     /** 这一页做完了没有。判定只认产物，不认用户点过什么。 */
@@ -2394,6 +2475,7 @@ window.__ModuleLoader__.load({
       return {
         title: String(outline.title ?? ''),
         angle: String(outline.angle ?? ''),
+        motif: String(outline.motif ?? ''),
         structure: outline.structure ?? 'entireHistory',
         chapters: (outline.chapters ?? []).map(row => ({
           title: String(row.title ?? ''),
@@ -2457,6 +2539,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-block-title' }, `大纲 · ${structure.label}`),
         h('div', { className: 'sd-hint' },
           `${draft.chapters.length} 章 · 合计 ${formatSecs(total)} · 目标 ${formatSecs((item.targetMinutes || 0) * 60)}`),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '贯穿意象（可选）'),
+          h('input', {
+            className: 'sd-input', value: draft.motif ?? '', disabled: busy,
+            placeholder: '例：半空的自动售货机；每章出现一次',
+            onChange: event => setDraft(prev => ({ ...prev, motif: event.target.value })),
+          })),
         draft.chapters.map((row, index) => h('div', {
           key: index, className: 'sd-card', style: { marginTop: 8, padding: 10 },
         },
@@ -5219,20 +5308,22 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ 新建
 
-    function NewDialog({ error, onClose, onCreate, initialTopic = '', styles = [], structures = [] }) {
-      const [topic, setTopic] = useState(initialTopic)
-      const [minutes, setMinutes] = useState(5)
+    function NewDialog({ error, onClose, onCreate, initialTopic = '', initialIdea = null, styles = [], structures = [] }) {
+      // 从选题池带过来的题：预填体裁/时长/结构/语言，别让用户再选一遍
+      const initialLong = initialIdea?.format === 'long' || Boolean(initialIdea?.structure) || Boolean(initialIdea?.chapters?.length)
+      const [topic, setTopic] = useState(initialIdea?.title || initialTopic)
+      const [minutes, setMinutes] = useState(initialIdea?.minutes ? String(initialIdea.minutes) : (initialLong ? '18' : '5'))
       // 语言从立项就定：它决定写稿、配音指令和字幕口径，后面再改等于重做
-      const [language, setLanguage] = useState('zh')
+      const [language, setLanguage] = useState(initialIdea?.language === 'en' ? 'en' : 'zh')
       // 画面节奏：一段多少秒 = 画面多久换一次。15 秒偏快，40 秒偏慢
-      const [segSeconds, setSegSeconds] = useState(20)
+      const [segSeconds, setSegSeconds] = useState(initialLong ? 90 : 20)
       // 画面风格与比例也是「这部片子长什么样」，跟着项目定
       const [visualStyle, setVisualStyle] = useState('cinematic')
-      const [aspect, setAspect] = useState('1080x1920')
+      const [aspect, setAspect] = useState(initialLong ? '1920x1080' : '1080x1920')
       // 体裁：短视频一次写完；长解说先搭大纲再逐章扩写，节奏、画幅、时长都另有一套默认
-      const [format, setFormat] = useState('short')
+      const [format, setFormat] = useState(initialLong ? 'long' : 'short')
       // 长解说的结构只在创建时定；生成大纲后只读
-      const [structure, setStructure] = useState('entireHistory')
+      const [structure, setStructure] = useState(initialIdea?.structure || 'entireHistory')
       // 时长不再默认 5 分钟：题目输完后按它估一个，用户可改
       const [durAdvice, setDurAdvice] = useState(null)
       const [durBusy, setDurBusy] = useState(false)
@@ -5242,7 +5333,7 @@ window.__ModuleLoader__.load({
       const [formError, setFormError] = useState(null)
       const boxRef = useRef(null)
       const askedRef = useRef('')
-      const touchedRef = useRef(false)
+      const touchedRef = useRef(Boolean(initialIdea?.minutes))
       useDialog(onClose, boxRef)
 
       // 停止输入 1.2 秒后估一次；同一题目不重复问；用户手动改过就不再覆盖

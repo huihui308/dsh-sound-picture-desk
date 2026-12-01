@@ -110,6 +110,9 @@ const data = {
   structures: [
     { id: 'entireHistory', label: '通史压缩', note: '一条时间线讲完' },
     { id: 'ordeal', label: '第二人称流程', note: '跟着你走完一场流程' },
+    { id: 'dailyLife', label: '日常史', note: '一天怎么过' },
+    { id: 'thesis', label: '论点驱动', note: '先立论再给证据' },
+    { id: 'povLadder', label: 'POV 阶梯', note: '等级阶梯' },
   ],
   chat: [], cpuCores: 8, trashCount: 0, trashDays: 7, items: [],
 }

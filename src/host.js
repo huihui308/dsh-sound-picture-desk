@@ -21,7 +21,7 @@ import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } fro
 import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
-import { LONG_IDEA_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea } from './ideas.js'
+import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
@@ -3179,25 +3179,43 @@ async function route(ctx, store, req, res) {
         const hook = hooks.join('/') || '不限'
         // 一次要几条：3 到 12 之间，默认 5。token 预算跟着条数走，免得 10 条被截断
         const count = Math.max(1, Math.min(12, Number(body.count) || 5))
-        // 长解说一次只要 1–4 条：每条自带 10 章大纲，token 比短选题重得多
+        // 长解说一次只要 1–4 条：每条自带章节骨架，token 比短选题重得多
         const longMode = body.mode === 'long'
+        const seriesMode = body.mode === 'series'
         const askCount = longMode ? Math.max(1, Math.min(4, count)) : count
+        const structure = String(body.structure ?? '').trim().slice(0, 30)
+        const references = (Array.isArray(body.references) ? body.references : [])
+          .map(ref => String(ref ?? '').trim().slice(0, 300))
+          .filter(Boolean)
+          .slice(0, 3)
+        const language = body.language === 'en' ? 'en' : 'zh'
         if (!region && !era && !field) return json(res, 400, { error: '先选一个范围' })
         const state = await store.read()
         const taken = (state.ideas ?? []).map(row => row.title).filter(Boolean).slice(0, 80)
+        if (seriesMode) {
+          const { text } = await callModel(ctx, {
+            maxTokens: 16_000,
+            signal: AbortSignal.timeout(300_000),
+            system: SERIES_SYSTEM,
+            user: buildSeriesPrompt({ region, era, field, structure, references, taken, language }),
+          })
+          const series = normalizeSeriesCandidate(extractJson(text))
+          if (!series) return json(res, 502, { error: '模型没给出可用的系列，再试一次' })
+          return json(res, 200, { series, region, era, field, structure, mode: 'series', language })
+        }
         const { text } = await callModel(ctx, {
           maxTokens: longMode ? 16_000 : Math.min(12_000, 800 + askCount * 360),
           signal: AbortSignal.timeout(longMode ? 300_000 : 180_000),
           system: longMode ? LONG_IDEA_SYSTEM : IDEA_SYSTEM,
           user: longMode
-            ? buildLongIdeaPrompt({ region, era, field, taken, count: askCount, language: body.language === 'en' ? 'en' : 'zh' })
+            ? buildLongIdeaPrompt({ region, era, field, structure, references, taken, count: askCount, language })
             : buildIdeaPrompt({ region, era, field, hooks, taken, count: askCount }),
         })
         const candidates = longMode
           ? normalizeLongIdeaCandidates(extractJson(text), askCount)
           : normalizeIdeaCandidates(extractJson(text), askCount)
         if (!candidates.length) return json(res, 502, { error: '模型没给出可用的选题，再试一次' })
-        return json(res, 200, { candidates, region, era, field, hook, count, mode: longMode ? 'long' : 'short' })
+        return json(res, 200, { candidates, region, era, field, hook, structure, count, mode: longMode ? 'long' : 'short' })
       }
       if (op === 'add') {
         const parsed = normalizeNewIdea(body)
@@ -3215,6 +3233,35 @@ async function route(ctx, store, req, res) {
           return null
         })
         return json(res, 200, { idea, ideas: state.ideas })
+      }
+      if (op === 'add-series') {
+        const raw = body.series && typeof body.series === 'object' ? body.series : null
+        const series = raw ? normalizeSeriesCandidate({ series: raw }) : null
+        if (!series) return json(res, 400, { error: '系列没有可用的分集' })
+        const language = body.language === 'en' ? 'en' : 'zh'
+        const now = new Date().toISOString()
+        const ideas = series.episodes.map(ep => {
+          const parsed = normalizeNewIdea({
+            ...ep,
+            format: 'long',
+            language,
+            region: body.region,
+            era: body.era,
+            field: body.field,
+            seriesName: series.name,
+            seriesFormat: series.format,
+            seriesMotif: series.motif,
+          })
+          if (parsed.error) return null
+          return { ...parsed.idea, id: newId('idea'), status: 'new', at: now, usedBy: null }
+        }).filter(Boolean)
+        if (!ideas.length) return json(res, 400, { error: '系列没有可用的分集' })
+        const { state } = await store.mutate(draft => {
+          draft.ideas = Array.isArray(draft.ideas) ? draft.ideas : []
+          draft.ideas.unshift(...ideas)
+          return null
+        })
+        return json(res, 200, { ideas: state.ideas, added: ideas.length })
       }
       if (op === 'update') {
         const id = String(body.id ?? '')

@@ -9,7 +9,7 @@ export const LONG_FORM = {
   chaptersPerBatch: 3,
 }
 
-const OUTPUT_JSON = '{"title":"...","angle":"一句话立意","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
+const OUTPUT_JSON = '{"title":"...","angle":"一句话立意","motif":"...","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
 
 function langHint(language) {
   return language === 'en' ? '\n语言：全英文，给英语观众听；历史名词用通行英文写法。' : ''
@@ -46,6 +46,61 @@ function ordealOutline(language) {
 2. 每一章推进流程的下一个阶段：你做了什么 → 对方怎么处置 → 你付出什么代价；章与章按流程或因果推进，不按年代。
 3. 全篇第二人称，大纲里要能看出「你」；不要写成第三人称历史综述。
 4. 最后两章收束：先给一个反直觉的结论（这套流程真正维护的是什么），再给一个今天还能看到的痕迹。
+5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+
+只输出 JSON，不要解释：
+${OUTPUT_JSON}`
+}
+
+function dailyLifeOutline(language) {
+  return `你是长解说的总编剧。这一次写「日常史」：不讲王朝更替，讲某群人一天怎么过。
+
+给出一部片子的标题、一句话立意，和 6–8 章。每章要有：
+- title：章节名，8–14 字，写一个具体切面（例：「第一口饭」「牢房里的马桶」「没有灯的夜」）；不要用年代。
+- seconds：这一章讲多久，90–150 秒。
+- beats：3–5 个必须讲到的具体事实（食物、器物、工时、价格、规矩、气味）。
+
+结构硬要求：
+1. 第 1 章直接把人放进一个具体早晨；不要从「很久以前」开始。
+2. 中段按一天的时间或主题推进：起床 → 吃 → 干活 → 娱乐 → 信仰 → 睡觉；每章一个切面，不重复。
+3. 最后 1–2 章收束：这些日常说明了什么（阶层、权力、技术、代价）。
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+
+只输出 JSON，不要解释：
+${OUTPUT_JSON}`
+}
+
+function thesisOutline(language) {
+  return `你是长解说的总编剧。这一次写「论点驱动」：先给一个反常识论点，再用证据、反驳、转折把它撑住。
+
+给出一部片子的标题、一句话立意，和 7–10 章。每章要有：
+- title：章节名，8–14 字，写成这一章要回答的问题或要打的靶子（例：「数字看起来更便宜」「但你没算通勤」）。
+- seconds：这一章讲多久，90–150 秒。
+- beats：3–5 个必须讲到的具体事实（数字、制度、对照案例）。
+
+结构硬要求：
+1. 第 1 章抛出论点 + 一个具体的反常识结论；不要先铺背景。
+2. 中段每章推进一层：证据 → 反方最强反驳 → 转折；章与章不许重复同一个论点。
+3. 最后 1–2 章收束：这个论点成立的条件，以及它不成立的地方。
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+
+只输出 JSON，不要解释：
+${OUTPUT_JSON}`
+}
+
+function povLadderOutline(language) {
+  return `你是长解说的总编剧。这一次写「POV 阶梯」：同一个「你」，从最低等级走到最高等级。
+
+给出一部片子的标题、一句话立意，和 8–12 章 + 一条贯穿意象。每章要有：
+- title：等级/阶段名（例：The Student Pilot / The Captain），8–14 字；不要用年份。
+- seconds：这一章讲多久，90–150 秒。
+- beats：3–5 个必须讲到的具体事实（收入、训练时长、装备、规矩、代价）。
+
+结构硬要求：
+1. 第 1 章从最低等级的具体一天开始；不要从「很久以前」开始。
+2. 每章升一个等级/阶段：你多会了什么 → 代价是什么 → 你失去/得到什么；章与章不许重复。
+3. 最后 1–2 章回望：爬到顶之后，最初那个东西还在不在。
+4. motif：给一个贯穿全片的具体物件/地点（例：半空的自动售货机），每个阶段都能出现一次。
 5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
 
 只输出 JSON，不要解释：
@@ -134,6 +189,76 @@ export const STRUCTURES = {
       return list
     },
   },
+  dailyLife: {
+    id: 'dailyLife',
+    label: '日常史',
+    note: '某群人一天怎么过，章节是切面不是年代',
+    minChapters: 6,
+    maxChapters: 8,
+    minSeconds: 90,
+    maxSeconds: 150,
+    outlineSystem: dailyLifeOutline,
+    chapterSystem: language => chapterSystem(language, [
+      '全篇围绕具体器物、动作和时间；少写王朝更替和制度综述。',
+      '每章至少 3 个看得见的日常细节（吃什么、用什么、几点起）。',
+    ]),
+    warnings(outline, { minutes = 18 } = {}) {
+      const list = [...durationWarnings(outline.chapters, minutes), ...duplicateTitleWarnings(outline.chapters)]
+      for (const row of outline.chapters) {
+        if (/^(第?\s*\d+\s*年|公元)/.test(row.title)) {
+          list.push(`「${row.title}」像年代标题，日常史更适合写「哪个切面」`)
+        }
+      }
+      return list
+    },
+  },
+  thesis: {
+    id: 'thesis',
+    label: '论点驱动',
+    note: '先立论，再给证据、反驳与转折',
+    minChapters: 7,
+    maxChapters: 10,
+    minSeconds: 90,
+    maxSeconds: 150,
+    outlineSystem: thesisOutline,
+    chapterSystem: language => chapterSystem(language, [
+      '每章先给一句结论，再用事实撑住；允许下一章反驳上一章。',
+      '不要写成时间线；章与章推进的是论证，不是年代。',
+    ]),
+    warnings(outline, { minutes = 18 } = {}) {
+      const list = [...durationWarnings(outline.chapters, minutes), ...duplicateTitleWarnings(outline.chapters)]
+      const first = outline.chapters[0]
+      if (first && !/[？?]|为什么|却|反而|不是/.test(`${first.title}${(first.beats ?? []).join('')}`)) {
+        list.push('第 1 章没有看出反常识论点，论点驱动需要一个明确的靶子')
+      }
+      return list
+    },
+  },
+  povLadder: {
+    id: 'povLadder',
+    label: 'POV 阶梯',
+    note: '同一个「你」的等级/阶段阶梯，一条贯穿意象',
+    minChapters: 8,
+    maxChapters: 12,
+    minSeconds: 90,
+    maxSeconds: 150,
+    outlineSystem: povLadderOutline,
+    chapterSystem: (language, { motif = '' } = {}) => chapterSystem(language, [
+      '全篇第二人称：每章同一个主角升一个等级/阶段；不要换人。',
+      motif
+        ? `贯穿意象：「${motif}」——每一章至少出现一次，但不要解释它。`
+        : '如果大纲给了贯穿意象，每一章至少出现一次。',
+    ]),
+    warnings(outline, { minutes = 18 } = {}) {
+      const list = [...durationWarnings(outline.chapters, minutes), ...duplicateTitleWarnings(outline.chapters)]
+      if (!String(outline.motif ?? '').trim()) list.push('POV 阶梯建议给一条贯穿意象（一个反复出现的物件/地点）')
+      const first = outline.chapters[0]
+      if (first && !/你/.test(`${first.title}${(first.beats ?? []).join('')}`)) {
+        list.push('第 1 章没有出现「你」，POV 阶梯应该从「你」的最低等级开始')
+      }
+      return list
+    },
+  },
 }
 
 export function structureOf(id) {
@@ -175,12 +300,14 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   for (const row of chapters) {
     row.seconds = Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(row.seconds * scale)))
   }
+  const motif = String(parsed?.motif ?? '').trim().slice(0, 80)
   return {
     title: String(parsed?.title ?? '').trim().slice(0, 60),
     angle: String(parsed?.angle ?? '').trim().slice(0, 200),
+    motif,
     structure: shape.id,
     chapters,
-    warnings: shape.warnings({ chapters }, { minutes, language }),
+    warnings: shape.warnings({ chapters, motif }, { minutes, language }),
     generatedAt: new Date().toISOString(),
   }
 }

@@ -380,7 +380,7 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
   for (let i = 0; i < chapters.length; i += LONG_FORM.chaptersPerBatch) {
     const batch = chapters.slice(i, i + LONG_FORM.chaptersPerBatch)
     const call = await callModel(ctx, {
-      system: shape.chapterSystem(language),
+      system: shape.chapterSystem(language, { motif: outline.motif }),
       user: buildChapterBatchPrompt({ chapters: batch, topic: outline.title || topic, previousTail: tail, language }),
       maxTokens: Math.min(24000, 2000 + batch.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
       signal,

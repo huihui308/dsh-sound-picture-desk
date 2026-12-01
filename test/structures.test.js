@@ -13,8 +13,8 @@ test('structureOf：未知 id 落回 entireHistory', () => {
   assert.equal(structureOf(undefined).id, 'entireHistory')
 })
 
-test('structureList：P0 暴露两个结构', () => {
-  assert.deepEqual(structureList().map(row => row.id), ['entireHistory', 'ordeal'])
+test('structureList：五种历史长解说结构都暴露', () => {
+  assert.deepEqual(structureList().map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'povLadder'])
 })
 
 test('normalizeStructuredOutline：entireHistory 保留章数并按目标重分配秒数', () => {
@@ -56,4 +56,24 @@ test('结构 prompt：entireHistory 英文提示、ordeal 第二人称提示', (
   assert.match(STRUCTURES.entireHistory.outlineSystem('en'), /全英文/)
   assert.match(STRUCTURES.ordeal.outlineSystem('zh'), /第二人称/)
   assert.match(STRUCTURES.ordeal.chapterSystem('zh'), /你/)
+})
+
+test('日期结构：dailyLife / thesis / povLadder 的章数与 prompt', () => {
+  assert.ok(STRUCTURES.dailyLife.outlineSystem('zh').includes('日常史'))
+  assert.ok(STRUCTURES.thesis.outlineSystem('zh').includes('论点'))
+  assert.ok(STRUCTURES.povLadder.outlineSystem('zh').includes('POV 阶梯'))
+  const daily = normalizeStructuredOutline({ chapters: chapters(6) }, { structure: 'dailyLife', minutes: 12 })
+  assert.equal(daily.structure, 'dailyLife')
+  const thesis = normalizeStructuredOutline({ chapters: chapters(7) }, { structure: 'thesis', minutes: 14 })
+  assert.equal(thesis.structure, 'thesis')
+  const ladder = normalizeStructuredOutline({ motif: '半空的自动售货机', chapters: chapters(8) }, { structure: 'povLadder', minutes: 16 })
+  assert.equal(ladder.structure, 'povLadder')
+  assert.equal(ladder.motif, '半空的自动售货机')
+  assert.ok(!ladder.warnings.some(text => text.includes('贯穿意象')))
+})
+
+test('povLadder：缺 motif 给提醒；章节 prompt 会带上 motif', () => {
+  const outline = normalizeStructuredOutline({ chapters: chapters(8) }, { structure: 'povLadder', minutes: 16 })
+  assert.ok(outline.warnings.some(text => text.includes('贯穿意象')))
+  assert.match(STRUCTURES.povLadder.chapterSystem('zh', { motif: '半空的自动售货机' }), /半空的自动售货机/)
 })
