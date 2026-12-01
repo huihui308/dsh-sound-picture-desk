@@ -24,10 +24,10 @@ import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
 import { splitSentences } from './sentences.js'
-import { planCuts } from './timing.js'
+import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
 import { cancelTask, isBusy, isTaskLocked, publicTask, startTask } from './jobs.js'
-import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, countVariant, formatDuration, normalizeTargets, sanitizeVariant, validateCopy, validateVideo, variantIsEmpty } from './publish/rules.js'
+import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, countVariant, formatDuration, normalizeTargets, platformsForFormat, sanitizeVariant, validateCopy, validateVideo, variantIsEmpty } from './publish/rules.js'
 import { generateCopyVariants } from './publish/copy.js'
 import { reviseCopy } from './publish/revise.js'
 import { buildExport } from './publish/export.js'
@@ -333,6 +333,11 @@ function settingsFor(state) {
   return { ...DEFAULT_SETTINGS, ...state.settings }
 }
 
+/** 发布平台按体裁分流：短视频仍然小红书/X，长解说只出 YouTube。 */
+function platformsFor(item) {
+  return platformsForFormat(item.format === 'long' || item.settings?.format === 'long' ? 'long' : 'short')
+}
+
 /**
  * 项目自己的创作配置优先。同一个库里的书适合的画面风格不一样，
  * 所以风格/音色/画幅/节奏都按项目存，全局设置只当新建时的默认值。
@@ -368,12 +373,12 @@ async function videoInfo(store, state, item) {
 }
 
 /** 把平台规则跑成界面上的检查列表；error 会挡住导出，warn 只提示。 */
-export function publishChecks(publish, targets, video, coverExists) {
+export function publishChecks(publish, targets, video, coverExists, { youtubeCoverExists = false, chapters = [] } = {}) {
   const checks = []
   for (const id of targets) {
     const platform = PLATFORMS[id]
     if (!platform) continue
-    for (const check of validateCopy(id, publish.variants?.[id] ?? {})) {
+    for (const check of validateCopy(id, publish.variants?.[id] ?? {}, { chapters, videoSecs: video?.secs })) {
       checks.push({ ...check, platform: id, platformLabel: platform.label })
     }
     if (video) {
@@ -396,6 +401,20 @@ export function publishChecks(publish, targets, video, coverExists) {
       fix: coverExists ? '' : '点「生成封面」',
     })
   }
+  if (targets.includes('youtube')) {
+    const cover = publish.coverYoutube
+    checks.push({
+      id: 'youtube-cover',
+      platform: 'youtube',
+      platformLabel: PLATFORMS.youtube.label,
+      label: 'YouTube · 缩略图',
+      state: youtubeCoverExists ? 'ok' : 'warn',
+      detail: youtubeCoverExists
+        ? cover.width + '×' + cover.height
+        : cover?.path ? '缩略图文件不见了，重新生成' : '还没有 1280×720 缩略图',
+      fix: youtubeCoverExists ? '' : '点「生成缩略图」',
+    })
+  }
   return checks
 }
 
@@ -416,19 +435,37 @@ function clipOptionsFor(item) {
 async function publishView(store, state, itemId) {
   const item = findItem(state, itemId)
   const publish = await store.readPublish(itemId)
-  const targets = normalizeTargets(publish.targets)
+  const allowed = platformsFor(item)
+  const targets = normalizeTargets(publish.targets, allowed)
+  const settings = effectiveSettings(state, item)
   const video = await videoInfo(store, state, item)
   const coverPath = publish.cover?.path ? join(store.itemDir(itemId), publish.cover.path) : ''
   const coverExists = coverPath ? Boolean(await stat(coverPath).catch(() => null)) : false
-  const checks = publishChecks(publish, targets, video, coverExists)
+  const youtubeCoverPath = publish.coverYoutube?.path ? join(store.itemDir(itemId), publish.coverYoutube.path) : ''
+  const youtubeCoverExists = youtubeCoverPath ? Boolean(await stat(youtubeCoverPath).catch(() => null)) : false
+  const overlap = settings.transition && settings.transition !== 'none' ? 0.4 : 0
+  const offset = (settings.intro === 'title' ? INTRO_SECONDS : 0)
+    + (item.cover?.path && settings.coverInVideo !== false ? COVER_SECONDS : 0)
+  const youtubeChapters = targets.includes('youtube')
+    ? chapterTimeline(item.segments, item.outline, { overlap, offset })
+    : []
+  const checks = publishChecks(publish, targets, video, coverExists, { youtubeCoverExists, chapters: youtubeChapters })
   const blocking = checks.filter(check => check.state === 'error').length
+  const language = item.language === 'en' ? 'en' : 'zh'
+  const counts = {}
+  const copyTexts = {}
+  for (const id of allowed) {
+    const options = id === 'youtube' ? { chapters: youtubeChapters, language } : {}
+    counts[id] = countVariant(id, publish.variants?.[id] ?? {}, options)
+    copyTexts[id] = composeCopy(id, publish.variants?.[id] ?? {}, options)
+  }
   return {
     id: item.id,
     schemaVersion: publish.schemaVersion,
     ruleVersion: RULE_VERSION,
     updatedAt: publish.updatedAt,
     targets,
-    platforms: PLATFORM_ORDER.map(id => {
+    platforms: allowed.map(id => {
       const platform = PLATFORMS[id]
       return {
         id,
@@ -439,23 +476,24 @@ async function publishView(store, state, itemId) {
         video: platform.video,
         title: platform.title ?? null,
         body: platform.body ?? null,
+        description: platform.description ?? null,
         tags: platform.tags ?? null,
         comment: platform.comment ?? null,
         text: platform.text ?? null,
         thread: platform.thread ?? null,
+        chapters: platform.chapters ?? null,
       }
     }),
     variants: publish.variants,
-    counts: { xiaohongshu: countVariant('xiaohongshu', publish.variants.xiaohongshu), x: countVariant('x', publish.variants.x) },
-    copyTexts: {
-      xiaohongshu: composeCopy('xiaohongshu', publish.variants.xiaohongshu),
-      x: composeCopy('x', publish.variants.x),
-    },
+    counts,
+    copyTexts,
     cover: publish.cover,
+    coverYoutube: publish.coverYoutube,
     clip: publish.clip,
     cards: publish.cards ?? [],
     clipOptions: clipOptionsFor(item),
     coverSources: coverSourceList(item),
+    youtubeChapters,
     exports: publish.exports,
     records: publish.records,
     revisions: publish.revisions ?? [],
@@ -696,6 +734,11 @@ async function createItem(store, body) {
   const rawText = String(body.rawText ?? '').trim().slice(0, 200_000)
   const targetMinutes = Math.max(1, Math.min(30, Number(body.targetMinutes) || 5))
   const language = body.language === 'en' ? 'en' : 'zh'
+  const initial = await store.read()
+  const provider = initial.settings?.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
+  const defaultVoice = provider === 'minimax'
+    ? (language === 'en' ? 'English_expressive_narrator' : 'presenter_male')
+    : DEFAULT_SETTINGS.voice
   // 体裁：长解说走「先大纲再扩写」，段长按章走，不按短视频的 20 秒
   const format = body.format === 'long' ? 'long' : 'short'
   // 结构只在创建时定：生成大纲后只读，避免「换了结构但旧大纲还在」
@@ -716,6 +759,7 @@ async function createItem(store, body) {
       return {
         segmentSeconds: segSeconds,
         format,
+        voice: defaultVoice,
         ...(format === 'long' ? { structure } : {}),
         // 长解说一句一镜是硬约束：两百多张图对两百多句，画面才跟得上旁白
         shotMode: format === 'long' ? 'sentence' : (body.shotMode === 'segment' ? 'segment' : 'sentence'),
@@ -977,12 +1021,21 @@ async function startDerive(ctx, store, sourceId, targetLanguage) {
   if (plan.some(row => !row.imagePath)) throw Object.assign(new Error('先把所有分镜图出完再派生'), { status: 400 })
 
   const now = new Date().toISOString()
+  const provider = state.settings?.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
+  const derivedSettings = { ...(source.settings ?? {}), format: 'long', shotMode: 'sentence' }
+  if (target === 'en') {
+    derivedSettings.voice = provider === 'minimax'
+      ? 'English_expressive_narrator'
+      : (source.settings?.voice || 'mimo_default')
+  } else {
+    derivedSettings.voice = provider === 'minimax' ? 'presenter_male' : '白桦'
+  }
   const item = {
     id: newId('bk'),
     title: `${source.title} · ${target === 'en' ? 'EN' : '中文'}`,
     topic: source.topic,
     language: target,
-    settings: { ...(source.settings ?? {}), format: 'long', shotMode: 'sentence' },
+    settings: derivedSettings,
     rawText: source.rawText,
     angle: source.angle ?? '',
     format: 'long',
@@ -1205,6 +1258,8 @@ const COVER_FONT = process.env.PICTURE_DESK_FONT || process.env.STORY_DESK_FONT 
 
 /** 片头标题卡时长，渲染和字幕时间轴共用同一个值。 */
 const INTRO_SECONDS = 3
+/** 封面作为成片第一帧的时长，发布章节时间轴也要算进去。 */
+const COVER_SECONDS = 0.8
 
 /** 回收站保留天数，取设置里的值，默认 7。 */
 function trashDays(state) {
@@ -1562,8 +1617,12 @@ async function startVoiceSamples(store, secrets, itemId) {
   const dirs = await store.ensureItemDirs(itemId)
   await mkdir(join(dirs.base, 'samples'), { recursive: true })
   if (!secrets.ttsKey) throw Object.assign(new Error('还没有配置音频密钥，去设置里填一次'), { status: 400 })
-  const sample = String(item.segments[0]?.text || VOICE_SAMPLE_FALLBACK).slice(0, FIFTEEN_SECONDS_CHARS)
-  const voices = voicesFor(settings.ttsProvider).map(row => row.id)
+  const language = item.language === 'en' ? 'en' : 'zh'
+  const fallback = language === 'en'
+    ? 'This is a short sample of the narrator reading English narration for a history documentary.'
+    : VOICE_SAMPLE_FALLBACK
+  const sample = String(item.segments[0]?.text || fallback).slice(0, FIFTEEN_SECONDS_CHARS)
+  const voices = voicesFor(settings.ttsProvider, language).map(row => row.id)
   return startTask(itemId, 'voice-samples', voices.length, async ({ report, signal }) => {
     let done = 0
     for (const voice of voices) {
@@ -1576,6 +1635,7 @@ async function startVoiceSamples(store, secrets, itemId) {
         voice,
         text: sample,
         signal,
+        language,
         provider: settings.ttsProvider,
         groupId: settings.ttsGroupId,
       })
@@ -2139,7 +2199,6 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   }
 
   // 封面：作为成片第一帧，平台抓封面时就有图可抓
-  const COVER_SECONDS = 0.8
   const usesCover = Boolean(item.cover?.path) && settings.coverInVideo !== false
   if (usesCover) {
     report(offset + done, '正在把封面放进片头…')
@@ -2389,6 +2448,45 @@ async function makePublishCover(store, itemId, { title, ref, layout, fontScale, 
   return cover
 }
 
+/** YouTube 缩略图：1280×720，单独存 publish.coverYoutube。 */
+async function makeYouTubeCover(store, itemId, { title, ref, layout, fontScale, textSource } = {}) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const publish = await store.readPublish(itemId)
+  const existing = publish.coverYoutube ?? null
+  const fallbackTitle = String(publish.variants?.youtube?.title ?? item.title ?? '').trim()
+  const typedTitle = typeof title === 'string' ? title.trim() : ''
+  const useTitle = typedTitle || String(existing?.title ?? '').trim() || fallbackTitle || item.title
+  let sourceRef = typeof ref === 'string' && ref.trim() ? ref.trim() : String(existing?.sourceRef ?? '').trim()
+  if (sourceRef && !(await coverRefUsable(store, item, sourceRef))) sourceRef = ''
+  if (!sourceRef) sourceRef = defaultPublishCoverRef(item)
+  const cover = await renderCoverImage(store, itemId, {
+    ref: sourceRef,
+    title: useTitle,
+    width: PLATFORMS.youtube.cover.width,
+    height: PLATFORMS.youtube.cover.height,
+    maxText: 24,
+    layout: layout || existing?.layout || 'bottom',
+    fontScale: fontScale || existing?.fontScale || 1,
+  })
+  const source = textSource || (typedTitle ? 'manual' : (existing?.textSource || 'auto'))
+  await store.mutatePublish(itemId, draft => {
+    draft.coverYoutube = {
+      path: cover.path,
+      title: cover.title,
+      width: cover.width,
+      height: cover.height,
+      at: new Date().toISOString(),
+      sourceRef: cover.sourceRef,
+      layout: cover.layout,
+      fontScale: cover.fontScale,
+      textSource: source,
+    }
+    return null
+  })
+  return cover
+}
+
 /** 封面底图候选：分镜图、已定稿参考图、已有成片封面。 */
 function coverSourceList(item) {
   const list = []
@@ -2567,9 +2665,11 @@ async function route(ctx, store, req, res) {
         settings: publicSettings(settings),
         secrets: { ttsKey: Boolean(secrets.ttsKey), imageKey: Boolean(secrets.imageKey) },
         voices: TTS_VOICES,
-        // 两套声线都带上，前端按当前服务商切换
+        // 两套声线都带上，前端按当前服务商和项目语言切换
         minimaxVoices: voicesFor('minimax'),
         mimoVoices: voicesFor('mimo'),
+        minimaxVoicesEn: voicesFor('minimax', 'en'),
+        mimoVoicesEn: voicesFor('mimo', 'en'),
         styles: Object.entries(VISUAL_STYLES).map(([id, row]) => ({ id, label: row.label })),
         tones: Object.entries(TONES).map(([id, row]) => ({ id, label: row.label })),
         stages: STAGES.map(id => ({ id, label: STAGE_LABEL[id] })),
@@ -2666,20 +2766,23 @@ async function route(ctx, store, req, res) {
       const state = await store.read()
       const item = findItem(state, id)
       const settings = effectiveSettings(state, item)
-      if (!voicesFor(settings.ttsProvider).some(row => row.id === voice)) {
-        throw Object.assign(new Error('没有这个音色'), { status: 400 })
-      }
+      if (!String(voice).trim()) throw Object.assign(new Error('没有这个音色'), { status: 400 })
+      const language = item.language === 'en' ? 'en' : 'zh'
       const secrets = await store.readSecrets()
       if (!secrets.ttsKey) throw Object.assign(new Error('还没有配置音频密钥'), { status: 400 })
       const dirs = await store.ensureItemDirs(id)
       await mkdir(join(dirs.base, 'samples'), { recursive: true })
-      const sample = String(item.segments[0]?.text || '话说这一桩旧事，得从头讲起，藏着一桩没人愿意提的往事。').slice(0, FIFTEEN_SECONDS_CHARS)
+      const fallback = language === 'en'
+        ? 'This is a short sample of the narrator reading English narration for a history documentary.'
+        : '话说这一桩旧事，得从头讲起，藏着一桩没人愿意提的往事。'
+      const sample = String(item.segments[0]?.text || fallback).slice(0, FIFTEEN_SECONDS_CHARS)
       const buffer = await synthesize({
         endpoint: settings.ttsEndpoint,
         model: settings.ttsModel,
         key: secrets.ttsKey,
         voice,
         text: sample,
+        language,
         provider: settings.ttsProvider,
         groupId: settings.ttsGroupId,
       })
@@ -3183,9 +3286,13 @@ async function route(ctx, store, req, res) {
       const item = findItem(state, id)
       if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
       const existing = await store.readPublish(id)
-      const targets = normalizeTargets(body.targets ?? existing.targets)
+      const allowed = platformsFor(item)
+      const targets = normalizeTargets(body.targets ?? existing.targets, allowed)
       const needCover = targets.includes('xiaohongshu') && !existing.cover?.path
-      const task = startTask(id, 'publish-copy', needCover ? 2 : 1, async ({ report, signal }) => {
+      const needYoutubeCover = targets.includes('youtube') && !existing.coverYoutube?.path
+      const coverSteps = Number(needCover) + Number(needYoutubeCover)
+      const total = 1 + coverSteps
+      const task = startTask(id, 'publish-copy', total, async ({ report, signal }) => {
         report(0, '正在写' + targets.map(platformId => PLATFORMS[platformId].label).join(' / ') + '文案…')
         const result = await generateCopyVariants(ctx, {
           item,
@@ -3205,7 +3312,7 @@ async function route(ctx, store, req, res) {
         }
         await store.mutatePublish(id, draft => {
           // 单平台重新生成只覆盖这个平台，不改发布范围；模型漏掉的平台保留旧文案
-          draft.targets = [...PLATFORM_ORDER]
+          draft.targets = allowed
           for (const platformId of targets) {
             const next = generated[platformId] ?? {}
             if (!variantIsEmpty(platformId, next)) {
@@ -3214,15 +3321,22 @@ async function route(ctx, store, req, res) {
           }
           return null
         })
+        let step = 1
         if (needCover) {
-          report(1, '正在生成小红书封面…')
+          report(step, '正在生成小红书封面…')
           await makePublishCover(store, id, {}).catch(() => null)
+          step += 1
+        }
+        if (needYoutubeCover) {
+          report(step, '正在生成 YouTube 缩略图…')
+          await makeYouTubeCover(store, id, {}).catch(() => null)
+          step += 1
         }
         const keptLabel = generatedEmpty.map(platformId => PLATFORMS[platformId].label).join(' / ')
         const baseText = result.issues?.length
           ? '文案有 ' + result.issues.length + ' 处超限，请在页面上改'
           : '完成'
-        report(needCover ? 2 : 1, baseText + (keptLabel ? '；' + keptLabel + ' 没生成，保留原文案' : ''))
+        report(total, baseText + (keptLabel ? '；' + keptLabel + ' 没生成，保留原文案' : ''))
         return { model: result.model, issues: result.issues ?? [], keptPlatforms: generatedEmpty }
       })
       return json(res, 200, { task: publicTask(id) })
@@ -3230,13 +3344,14 @@ async function route(ctx, store, req, res) {
     case 'publish/save': {
       const id = String(body.id ?? '')
       const state = await store.read()
-      findItem(state, id)
-      // V1 界面固定两平台都进发布包，忽略客户端传来的 targets，避免旧数据/旧 bundle 把它改窄
+      const item = findItem(state, id)
+      // 发布范围按项目体裁固定；忽略客户端传 targets，避免旧 bundle 把范围改窄
+      const allowed = platformsFor(item)
       const variants = body.variants && typeof body.variants === 'object' ? body.variants : null
       await store.mutatePublish(id, draft => {
-        draft.targets = [...PLATFORM_ORDER]
+        draft.targets = allowed
         if (variants) {
-          for (const platformId of PLATFORM_ORDER) {
+          for (const platformId of allowed) {
             if (!(platformId in variants)) continue
             draft.variants[platformId] = sanitizeVariant(platformId, { ...draft.variants[platformId], ...variants[platformId] })
           }
@@ -3382,13 +3497,16 @@ async function route(ctx, store, req, res) {
       findItem(state, id)
       const conflict = busyConflictError(id, '正在跑任务，等结束再生成封面')
       if (conflict) throw conflict
-      await makePublishCover(store, id, {
+      const platform = body.platform === 'youtube' ? 'youtube' : 'xiaohongshu'
+      const options = {
         title: body.title,
         ref: body.ref,
         layout: body.layout,
         fontScale: body.fontScale,
         textSource: body.textSource,
-      })
+      }
+      if (platform === 'youtube') await makeYouTubeCover(store, id, options)
+      else await makePublishCover(store, id, options)
       return json(res, 200, { publish: await publishView(store, state, id) })
     }
     case 'publish/cards': {
@@ -3486,7 +3604,7 @@ async function route(ctx, store, req, res) {
       if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
       const conflict = busyConflictError(id, '正在跑任务，等结束再导出')
       if (conflict) throw conflict
-      const targets = [...PLATFORM_ORDER]
+      const targets = platformsFor(item)
       await store.mutatePublish(id, draft => { draft.targets = targets; return null })
       let fresh = await store.readPublish(id)
       // 小红书封面在发布包里是独立文件；没有就顺手补一张，补不出来再交给检查项提示
@@ -3496,8 +3614,24 @@ async function route(ctx, store, req, res) {
         fresh = await store.readPublish(id)
         coverAbs = fresh.cover?.path ? join(store.itemDir(id), fresh.cover.path) : ''
       }
+      let youtubeCoverAbs = fresh.coverYoutube?.path ? join(store.itemDir(id), fresh.coverYoutube.path) : ''
+      if (targets.includes('youtube') && !(youtubeCoverAbs && await stat(youtubeCoverAbs).catch(() => null))) {
+        await makeYouTubeCover(store, id, {}).catch(() => null)
+        fresh = await store.readPublish(id)
+        youtubeCoverAbs = fresh.coverYoutube?.path ? join(store.itemDir(id), fresh.coverYoutube.path) : ''
+      }
       const video = await videoInfo(store, state, item)
-      const checks = publishChecks(fresh, targets, video, Boolean(coverAbs && await stat(coverAbs).catch(() => null)))
+      const settings = effectiveSettings(state, item)
+      const overlap = settings.transition && settings.transition !== 'none' ? 0.4 : 0
+      const offset = (settings.intro === 'title' ? INTRO_SECONDS : 0)
+        + (item.cover?.path && settings.coverInVideo !== false ? COVER_SECONDS : 0)
+      const chapters = targets.includes('youtube')
+        ? chapterTimeline(item.segments, item.outline, { overlap, offset })
+        : []
+      const checks = publishChecks(fresh, targets, video, Boolean(coverAbs && await stat(coverAbs).catch(() => null)), {
+        youtubeCoverExists: Boolean(youtubeCoverAbs && await stat(youtubeCoverAbs).catch(() => null)),
+        chapters,
+      })
       const blocking = checks.filter(check => check.state === 'error')
       if (!video) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
       if (blocking.length) {
@@ -3513,6 +3647,8 @@ async function route(ctx, store, req, res) {
         publish: fresh,
         targets,
         ruleVersion: RULE_VERSION,
+        chapters,
+        language: item.language === 'en' ? 'en' : 'zh',
       })
       await store.mutatePublish(id, draft => {
         draft.exports = [...(draft.exports ?? []), {

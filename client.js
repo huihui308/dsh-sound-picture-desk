@@ -644,6 +644,14 @@ window.__ModuleLoader__.load({
       return item.render?.at ? Date.parse(item.render.at) : undefined
     }
 
+    function formatTimestamp(value) {
+      const total = Math.max(0, Math.round(Number(value) || 0))
+      const h = Math.floor(total / 3600)
+      const m = Math.floor((total % 3600) / 60)
+      const s = total % 60
+      return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
+    }
+
     function formatSecs(value) {
       const total = Math.max(0, Math.round(Number(value) || 0))
       const minutes = Math.floor(total / 60)
@@ -2668,14 +2676,16 @@ window.__ModuleLoader__.load({
       const recording = task?.running && task.kind === 'tts'
       const missing = item.counts.segments - item.counts.voiced
       const ready = item.counts.segments > 0 && missing === 0
-      // 声线列表跟着服务商走：MiMo 和 MiniMax 的 id 不通用
+      // 声线列表跟着服务商和项目语言走：MiMo 和 MiniMax 的 id 不通用
       const shotTrials = item.shotTrials ?? []
-      const voiceList = data.settings?.ttsProvider === 'minimax'
-        ? (data.minimaxVoices ?? [])
-        : (data.mimoVoices ?? data.voices ?? [])
+      const provider = settings.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
+      const voiceList = provider === 'minimax'
+        ? (item.language === 'en' ? (data.minimaxVoicesEn ?? []) : (data.minimaxVoices ?? []))
+        : (item.language === 'en' ? (data.mimoVoicesEn ?? data.mimoVoices ?? []) : (data.mimoVoices ?? data.voices ?? []))
       const pickedLabel = voiceList.find(row => row.id === settings.voice)?.label ?? settings.voice
       const [loadingVoice, setLoadingVoice] = useState(null)
       const [error, setError] = useState(null)
+      const [customVoice, setCustomVoice] = useState(settings.voice ?? '')
 
       if (!item.counts.segments) {
         return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
@@ -2716,7 +2726,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '第一步：挑声音'),
           h('div', { className: 'sd-hint' },
-            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。推荐从「白桦」开始。`),
+            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。${item.language === 'en' ? '英文项目建议用 MiniMax 英文声线。' : '推荐从「白桦」开始。'}`),
 
           h('div', { className: 'sd-voices' },
             voiceList.map((row, index) => {
@@ -2748,6 +2758,21 @@ window.__ModuleLoader__.load({
                   })
                   : h('span', { className: 'sd-hint', style: { flex: '0 0 auto' } }, '未试听'))
             })),
+
+          h('div', { className: 'sd-field', style: { marginTop: 10 } },
+            h('label', null, '自定义 voice id'),
+            h('input', {
+              className: 'sd-input', value: customVoice, disabled: Boolean(task?.running),
+              placeholder: '粘贴服务商的 voice_id；留空用上面的预置',
+              onChange: event => setCustomVoice(event.target.value),
+              onBlur: () => {
+                const value = customVoice.trim()
+                if (value && value !== settings.voice) patch({ voice: value })
+              },
+            }),
+            item.language === 'en' && provider !== 'minimax'
+              ? h('div', { className: 'sd-hint' }, 'MiMo 目前没有预置英文声线；可换 MiniMax，或在自定义里填一个英文 voice id。')
+              : null),
 
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error) : null),
 
@@ -3508,7 +3533,24 @@ window.__ModuleLoader__.load({
       return (size / 1024 / 1024 / 1024).toFixed(2) + ' GB'
     }
 
-    function composeVariantText(platformId, variant) {
+    function composeVariantText(platformId, variant, extra = {}) {
+      if (platformId === 'youtube') {
+        const body = String(variant?.description ?? '').trim()
+        const chapters = extra.chapters ?? []
+        const chapterText = chapters.length
+          ? chapters.map(row => `${formatTimestamp(row.start)} ${row.title}`).join('\n')
+          : ''
+        const disclosure = variant?.alteredContent
+          ? (extra.language === 'en'
+            ? 'This video was made with AI-generated visuals and narration.'
+            : '本视频的画面与旁白由 AI 生成。')
+          : ''
+        return [
+          body,
+          chapterText ? (extra.language === 'en' ? 'Chapters' : '章节目录') + '\n' + chapterText : '',
+          disclosure,
+        ].filter(Boolean).join('\n\n')
+      }
       if (platformId === 'xiaohongshu') {
         const parts = []
         const title = String(variant?.title ?? '').trim()
@@ -3599,7 +3641,8 @@ window.__ModuleLoader__.load({
       const [dir, setDir] = useState('')
       const [exportResult, setExportResult] = useState(null)
       const [copyNote, setCopyNote] = useState('')
-      const [activePlatform, setActivePlatform] = useState('xiaohongshu')
+      const [pickedPlatform, setPickedPlatform] = useState('')
+      const [ytCoverTitle, setYtCoverTitle] = useState('')
       const [feedbackOpen, setFeedbackOpen] = useState(false)
       const [feedbackText, setFeedbackText] = useState('')
       const [feedbackScopes, setFeedbackScopes] = useState([])
@@ -3611,6 +3654,7 @@ window.__ModuleLoader__.load({
       const [historyOpen, setHistoryOpen] = useState(false)
       const [proposalHidden, setProposalHidden] = useState(false)
       const coverTouchedRef = useRef(false)
+      const ytCoverTouchedRef = useRef(false)
       const saveTimerRef = useRef(null)
       const dirtyRef = useRef(false)
       const draftsRef = useRef(null)
@@ -3624,6 +3668,8 @@ window.__ModuleLoader__.load({
       const draftsOwnerRef = useRef(item.id)
       const prevVariantsRef = useRef(null)
       const generatingRef = useRef(false)
+      // 平台页签跟着项目体裁走：短视频是小红书/X，长解说只有 YouTube
+      const activePlatform = pickedPlatform || (view?.platforms?.[0]?.id ?? '')
       const task = item.task
       const generating = Boolean(task?.running && task.kind === 'publish-copy')
       const revising = Boolean(task?.running && task.kind === 'publish-revise')
@@ -3639,6 +3685,9 @@ window.__ModuleLoader__.load({
           if (!coverTouchedRef.current) {
             setCoverTitle(body.publish.cover?.title || body.publish.variants?.xiaohongshu?.title || item.title || '')
           }
+          if (!ytCoverTouchedRef.current) {
+            setYtCoverTitle(body.publish.coverYoutube?.title || body.publish.variants?.youtube?.title || item.title || '')
+          }
           setLoadError(null)
         } catch (err) {
           setLoadError(err.message)
@@ -3646,6 +3695,13 @@ window.__ModuleLoader__.load({
       }, [item.id, item.title])
 
       useEffect(() => { refresh() }, [refresh, item.render?.at])
+
+      // 换项目/换体裁后，旧平台页签可能不在新列表里
+      useEffect(() => {
+        if (view && pickedPlatform && !(view.platforms ?? []).some(row => row.id === pickedPlatform)) {
+          setPickedPlatform('')
+        }
+      }, [view, pickedPlatform])
 
       // 已有切片时把起点同步到下拉，重新切不会默默从 0 开始
       useEffect(() => {
@@ -3711,20 +3767,34 @@ window.__ModuleLoader__.load({
       const targets = view?.targets ?? []
       const platformById = id => (view?.platforms ?? []).find(row => row.id === id) ?? { id, label: id, summary: '', composeUrl: '' }
       const platformLabel = id => platformById(id).label
-      const countsOf = platformId => platformId === 'xiaohongshu'
-        ? {
-          title: [...String(draftsSafe.xiaohongshu?.title ?? '')].length,
-          body: [...String(draftsSafe.xiaohongshu?.body ?? '')].length,
-          tags: (Array.isArray(draftsSafe.xiaohongshu?.tags) ? draftsSafe.xiaohongshu.tags : []).length,
-          comment: [...String(draftsSafe.xiaohongshu?.comment ?? '')].length,
+      const countsOf = platformId => {
+        if (platformId === 'youtube') {
+          const variant = draftsSafe.youtube ?? {}
+          const chapters = view?.youtubeChapters ?? []
+          const description = composeVariantText('youtube', variant, { chapters, language: item.language })
+          const tags = Array.isArray(variant.tags) ? variant.tags.filter(tag => String(tag).trim()) : []
+          return {
+            title: [...String(variant.title ?? '')].length,
+            description: [...description].length,
+            tags: tags.length,
+            tagChars: tags.join(',').length,
+            chapters: chapters.length,
+          }
         }
-        : (() => {
-          const posts = Array.isArray(draftsSafe.x?.posts) && draftsSafe.x.posts.length
-            ? draftsSafe.x.posts.map(post => String(post ?? ''))
-            : (String(draftsSafe.x?.text ?? '').trim() ? [String(draftsSafe.x.text)] : [])
-          const weights = posts.map(post => xWeightedLength(post))
-          return { weighted: weights.length ? Math.max(...weights) : 0, posts: weights, count: posts.length }
-        })()
+        if (platformId === 'xiaohongshu') {
+          return {
+            title: [...String(draftsSafe.xiaohongshu?.title ?? '')].length,
+            body: [...String(draftsSafe.xiaohongshu?.body ?? '')].length,
+            tags: (Array.isArray(draftsSafe.xiaohongshu?.tags) ? draftsSafe.xiaohongshu.tags : []).length,
+            comment: [...String(draftsSafe.xiaohongshu?.comment ?? '')].length,
+          }
+        }
+        const posts = Array.isArray(draftsSafe.x?.posts) && draftsSafe.x.posts.length
+          ? draftsSafe.x.posts.map(post => String(post ?? ''))
+          : (String(draftsSafe.x?.text ?? '').trim() ? [String(draftsSafe.x.text)] : [])
+        const weights = posts.map(post => xWeightedLength(post))
+        return { weighted: weights.length ? Math.max(...weights) : 0, posts: weights, count: posts.length }
+      }
 
       const scheduleSave = () => {
         if (inputsLocked) return
@@ -3776,7 +3846,7 @@ window.__ModuleLoader__.load({
             send: async snapshot => {
               const body = await post('publish/save', {
                 id: saveItemIdRef.current,
-                targets: ['xiaohongshu', 'x'],
+                targets,
                 variants: snapshot.payload,
               })
               return body.publish
@@ -3850,7 +3920,7 @@ window.__ModuleLoader__.load({
 
       const generate = async () => {
         if (generating || taskRunning) return
-        const has = Boolean(composeVariantText(activePlatform, draftsSafe[activePlatform] ?? {}))
+        const has = Boolean(composeVariantText(activePlatform, draftsSafe[activePlatform] ?? {}, { chapters: view?.youtubeChapters, language: item.language }))
         if (has && !window.confirm('会覆盖「' + platformLabel(activePlatform) + '」当前文案，继续？')) return
         // 先落盘再生成：否则模型按服务端旧文案写，完成后又会把刚编辑的内容覆盖掉
         const saved = await save()
@@ -3873,6 +3943,29 @@ window.__ModuleLoader__.load({
           coverTouchedRef.current = false
           setView(body.publish)
           setNote({ tone: 'ok', text: '封面已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingCover(false)
+        }
+      }
+
+      const makeYoutubeCover = async () => {
+        if (makingCover || taskRunning) return
+        setMakingCover(true)
+        setNote(null)
+        try {
+          const saved = await save({})
+          if (!saved) return
+          const body = await post('publish/cover', {
+            id: item.id,
+            platform: 'youtube',
+            title: ytCoverTouchedRef.current ? ytCoverTitle.trim() : '',
+            textSource: ytCoverTouchedRef.current ? 'manual' : (view.coverYoutube?.textSource || 'auto'),
+          })
+          ytCoverTouchedRef.current = false
+          setView(body.publish)
+          setNote({ tone: 'ok', text: 'YouTube 缩略图已生成' })
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
         } finally {
@@ -3957,7 +4050,7 @@ window.__ModuleLoader__.load({
       }
 
       const doCopy = async platformId => {
-        const ok = await copyPlainText(composeVariantText(platformId, draftsSafe[platformId] ?? {}))
+        const ok = await copyPlainText(composeVariantText(platformId, draftsSafe[platformId] ?? {}, { chapters: view?.youtubeChapters, language: item.language }))
         setCopyNote(ok ? platformLabel(platformId) + '文案已复制' : '复制失败，请手动选中复制')
         setTimeout(() => setCopyNote(''), 2500)
       }
@@ -3970,10 +4063,11 @@ window.__ModuleLoader__.load({
         setTimeout(() => setCopyNote(''), 2500)
       }
 
+      const platformNames = (view?.platforms ?? []).map(row => row.label).join(' / ') || '小红书 / X'
       const head = h('div', { className: 'sd-pub-head' },
         h('div', null,
           h('div', { className: 'sd-pub-kicker' }, '发布准备'),
-          h('div', { className: 'sd-pub-title' }, '小红书 / X · 生成文案和发布包，自己上传'),
+          h('div', { className: 'sd-pub-title' }, platformNames + ' · 生成文案和发布包，自己上传'),
           h('div', { className: 'sd-pub-sub' }, '不登录平台、不代发；文案可改，检查通过后导出。')),
         view && (view.revisions ?? []).length
           ? h('div', { className: 'sd-pub-head-actions' },
@@ -4186,7 +4280,7 @@ window.__ModuleLoader__.load({
       }
 
       const platformTabs = h('div', { className: 'sd-pub-tabs', role: 'tablist', 'aria-label': '发布平台' },
-        ['xiaohongshu', 'x'].map(platformId => {
+        (view.platforms ?? []).map(row => row.id).map(platformId => {
           const info = platformById(platformId)
           const active = activePlatform === platformId
           const errors = view.checks.filter(check => check.platform === platformId && check.state === 'error').length
@@ -4196,14 +4290,16 @@ window.__ModuleLoader__.load({
             role: 'tab', id: 'sd-pub-tab-' + platformId, 'aria-controls': 'sd-pub-panel',
             'aria-selected': active ? 'true' : 'false',
             'data-on': active ? '1' : '0',
-            onClick: () => setActivePlatform(platformId),
+            onClick: () => setPickedPlatform(platformId),
           },
             h('span', { className: 'sd-pub-picon', 'data-platform': platformId },
-              platformId === 'xiaohongshu' ? '小红书' : 'X'),
+              platformId === 'xiaohongshu' ? '小红书' : platformId === 'x' ? 'X' : 'YT'),
             h('span', { style: { minWidth: 0, textAlign: 'left' } },
               h('span', { className: 'sd-pub-pname' }, info.label),
               h('span', { className: 'sd-pub-pmeta' },
-                platformId === 'xiaohongshu' ? '标题 · 正文 · 置顶评论 · 3:4 封面' : '2–4 条 thread · 每条 ≤280 加权')),
+                platformId === 'xiaohongshu' ? '标题 · 正文 · 置顶评论 · 3:4 封面'
+                  : platformId === 'x' ? '2–4 条 thread · 每条 ≤280 加权'
+                    : '标题 · 描述 · 章节 · 缩略图')),
             errors ? h('span', { className: 'sd-pub-taberr' }, errors)
               : warns ? h('span', { className: 'sd-pub-tabwarn' }, '!') : null)
         }))
@@ -4410,6 +4506,115 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1 } }),
           h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: saving, onClick: () => doCopy('x') },
             '复制全部')))
+
+      const ytInfo = platformById('youtube')
+      const yt = draftsSafe.youtube ?? { title: '', description: '', tags: [], alteredContent: true }
+      const ytCount = countsOf('youtube')
+      const ytChapters = view.youtubeChapters ?? []
+      const ytCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-picon', 'data-platform': 'youtube', style: { width: 20, height: 20, fontSize: 9, borderRadius: 5 } }, 'YT'),
+          h('span', { className: 'sd-pub-card-title' }, 'YouTube 文案'),
+          h('span', { className: 'sd-pub-counter' },
+            '标题 ' + ytCount.title + '/' + (ytInfo.title?.max ?? 100)
+            + ' · 描述 ' + ytCount.description + '/' + (ytInfo.description?.max ?? 5000)
+            + ' · 标签 ' + ytCount.tags + '/' + (ytInfo.tags?.max ?? 15)),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '标题'),
+          h('input', {
+            className: 'sd-input', value: yt.title ?? '', maxLength: 120,
+            placeholder: '100 字符以内，带钩子',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('youtube', { title: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '描述'),
+          h('textarea', {
+            className: 'sd-text', value: yt.description ?? '', rows: 10,
+            style: { minHeight: 220, ...(inputsLocked ? { opacity: .6 } : null) },
+            placeholder: '钩子段 + 4–6 个要点；时间戳由工作台自动插入',
+            disabled: inputsLocked,
+            onChange: event => patchDraft('youtube', { description: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '标签（逗号分隔）'),
+          h('input', {
+            className: 'sd-input', value: (Array.isArray(yt.tags) ? yt.tags : []).join(', '),
+            placeholder: 'history, edo, japan',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('youtube', {
+              tags: event.target.value.split(',').map(tag => tag.trim()).filter(Boolean),
+            }),
+            onBlur: autoSave,
+          })),
+        h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          h('input', {
+            type: 'checkbox', checked: yt.alteredContent !== false, disabled: inputsLocked,
+            onChange: event => patchDraft('youtube', { alteredContent: event.target.checked }),
+          }),
+          '本片含 AI 生成内容（YouTube 上传时也要勾选 Altered content）'),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '章节（按成片时间轴生成，自动写进描述）'),
+          ytChapters.length
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+              ytChapters.map(row => h('div', { key: row.start + row.title, className: 'sd-hint' },
+                formatTimestamp(row.start) + '  ' + row.title)))
+            : h('div', { className: 'sd-hint' }, '合成成片后自动生成章节')),
+        h('div', { className: 'sd-card-foot' },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+            disabled: generating || saving || taskRunning, onClick: generate,
+          }, generating ? '生成中…' : '一键生成'),
+          h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
+            saving ? '保存中…' : '保存'),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+            disabled: saving, onClick: () => doCopy('youtube'),
+          }, '复制文案')))
+
+      const ytCoverBusy = makingCover || taskRunning || revising || saving
+      const youtubeCoverCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, 'YouTube 缩略图'),
+          h('span', { className: 'sd-pub-counter' }, view.coverYoutube
+            ? view.coverYoutube.width + '×' + view.coverYoutube.height + ' · 16:9'
+            : '1280×720 · 16:9')),
+        h('div', { className: 'sd-pub-coverrow' },
+          h('div', { className: 'sd-pub-coverbox' },
+            view.coverYoutube?.path
+              ? h('img', {
+                src: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                alt: '缩略图预览',
+              })
+              : h('div', { className: 'sd-pub-cover-empty' }, '还没有缩略图')),
+          h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('div', { className: 'sd-hint' }, 'YouTube 缩略图 1280×720；大字建议 4–8 个词。'),
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, '缩略图大字'),
+              h('input', {
+                className: 'sd-input', value: ytCoverTitle, maxLength: 40,
+                onChange: event => { ytCoverTouchedRef.current = true; setYtCoverTitle(event.target.value) },
+              }),
+              ytCoverTouchedRef.current && ytCoverTitle.trim() !== (view.coverYoutube?.title ?? '')
+                ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
+                  '缩略图大字还没生成：改完要点下面的「重新生成」才会生效。')
+                : null),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': view.coverYoutube?.path ? undefined : 'primary', type: 'button',
+                disabled: ytCoverBusy, onClick: makeYoutubeCover,
+              }, makingCover ? '生成中…' : view.coverYoutube?.path ? '重新生成' : '生成缩略图'),
+              view.coverYoutube?.path ? h('a', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                href: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                download: 'thumbnail-1280x720.png', target: '_blank', rel: 'noreferrer',
+              }, '下载缩略图') : null))))
 
       const guideCard = h('div', { className: 'sd-pub-card', style: { gap: 6 } },
         h('div', { className: 'sd-pub-card-head' },
@@ -4740,10 +4945,10 @@ window.__ModuleLoader__.load({
           'aria-label': platformLabel(activePlatform) + ' 发布页',
         },
           h('div', { className: 'sd-pub-col' },
-            activePlatform === 'xiaohongshu' ? xhsCard : xCard,
+            activePlatform === 'xiaohongshu' ? xhsCard : activePlatform === 'x' ? xCard : ytCard,
             guideCard),
           h('div', { className: 'sd-pub-col' },
-            activePlatform === 'xiaohongshu' ? coverCard : null,
+            activePlatform === 'xiaohongshu' ? coverCard : activePlatform === 'youtube' ? youtubeCoverCard : null,
             activePlatform === 'xiaohongshu' ? cardsCard : null,
             checksCard,
             exportCard)),

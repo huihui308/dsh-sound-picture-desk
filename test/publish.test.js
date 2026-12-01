@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   weightedLength, validateCopy, validateVideo, normalizeTargets, normalizePublish,
   sanitizeVariant, composeCopy, countVariant, clipWindow, formatDuration, formatBytes, variantIsEmpty,
+  platformsForFormat, youtubeDescription,
 } from '../src/publish/rules.js'
 
 test('X 加权长度按官方口径', () => {
@@ -90,6 +91,56 @@ test('目标平台归一化', () => {
   assert.deepEqual(normalizeTargets(['x', 'nope']), ['x'])
   assert.deepEqual(normalizeTargets([]), ['xiaohongshu', 'x'])
   assert.deepEqual(normalizeTargets('x'), ['xiaohongshu', 'x'])
+})
+
+test('YouTube：标题/描述/标签阻断，章节只提醒', () => {
+  const chapters = [{ title: 'Intro', start: 0 }, { title: '第一章', start: 60 }, { title: '第二章', start: 130 }]
+  const good = validateCopy('youtube', {
+    title: 'Long History', description: 'Body text', tags: ['a', 'b', 'c'], alteredContent: true,
+  }, { chapters })
+  assert.equal(good.find(row => row.id === 'title').state, 'ok')
+  assert.equal(good.find(row => row.id === 'description').state, 'ok')
+  assert.equal(good.find(row => row.id === 'tags').state, 'ok')
+  assert.equal(good.find(row => row.id === 'chapters').state, 'ok')
+  const bad = validateCopy('youtube', { title: 'x'.repeat(101), description: '', tags: [] }, { chapters: [] })
+  assert.equal(bad.find(row => row.id === 'title').state, 'error')
+  assert.equal(bad.find(row => row.id === 'description').state, 'error')
+  assert.equal(bad.find(row => row.id === 'chapters').state, 'warn')
+})
+
+test('YouTube：描述自动拼章节与 AI 披露', () => {
+  const chapters = [{ title: 'Intro', start: 0 }, { title: '第一章', start: 65 }]
+  const text = composeCopy('youtube', {
+    title: 'T', description: 'Body', tags: ['a'], alteredContent: true,
+  }, { chapters, language: 'en' })
+  assert.match(text, /Body/)
+  assert.match(text, /Chapters/)
+  assert.match(text, /0:00 Intro/)
+  assert.match(text, /1:05 第一章/)
+  assert.match(text, /AI-generated/)
+  assert.equal(youtubeDescription({ description: 'B', alteredContent: false }, { chapters: [], language: 'zh' }), 'B')
+})
+
+test('YouTube：计数、清洗与空值', () => {
+  const chapters = [{ title: 'Intro', start: 0 }]
+  const count = countVariant('youtube', { title: 'T', description: 'Body', tags: ['a', 'b'] }, { chapters })
+  assert.equal(count.title, 1)
+  assert.equal(count.tags, 2)
+  assert.equal(count.chapters, 1)
+  assert.deepEqual(sanitizeVariant('youtube', { title: 'T', description: 'B', tags: ['#a', 'a', 'b'], alteredContent: false }).tags, ['a', 'b'])
+  assert.equal(sanitizeVariant('youtube', { title: 'T', description: 'B', tags: [], alteredContent: false }).alteredContent, false)
+  assert.equal(variantIsEmpty('youtube', { title: '', description: '' }), true)
+  assert.equal(variantIsEmpty('youtube', { title: '', description: 'B' }), false)
+})
+
+test('平台按体裁分流；YouTube 的 publish.json 不被吞掉', () => {
+  assert.deepEqual(platformsForFormat('long'), ['youtube'])
+  assert.deepEqual(platformsForFormat('short'), ['xiaohongshu', 'x'])
+  assert.deepEqual(normalizeTargets(['youtube'], ['youtube']), ['youtube'])
+  assert.deepEqual(normalizeTargets([], ['youtube']), ['youtube'])
+  const publish = normalizePublish({ targets: ['youtube'], variants: { youtube: { title: 'T', description: 'B' } } })
+  assert.deepEqual(publish.targets, ['youtube'])
+  assert.equal(publish.variants.youtube.title, 'T')
 })
 
 test('publish.json 空输入也能得到完整结构', () => {

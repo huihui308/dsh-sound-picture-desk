@@ -1,9 +1,15 @@
 // 发布规则：小红书 / X。
 // 数值是 2026-11-23 的口径，平台会变；集中放这里，改规则不用翻业务代码。
 // 加权长度按 X 官方口径：CJK 2、URL 23、其余 1。
-export const RULE_VERSION = '2026-11-24'
+export const RULE_VERSION = '2026-12-01'
 
-export const PLATFORM_ORDER = ['xiaohongshu', 'x']
+export const PLATFORM_ORDER = ['xiaohongshu', 'x', 'youtube']
+export const DEFAULT_TARGETS = ['xiaohongshu', 'x']
+
+/** 发布平台按体裁分流：短视频仍出小红书/X，长解说只出 YouTube。 */
+export function platformsForFormat(format) {
+  return format === 'long' ? ['youtube'] : [...DEFAULT_TARGETS]
+}
 
 export const PLATFORMS = {
   xiaohongshu: {
@@ -26,6 +32,18 @@ export const PLATFORMS = {
     video: { width: 1080, height: 1920, ratio: '9:16', maxSecs: 140, maxBytes: 512 * 1024 * 1024 },
     text: { maxWeighted: 280 },
     thread: { maxPosts: 5 },
+  },
+  youtube: {
+    id: 'youtube',
+    label: 'YouTube',
+    composeUrl: 'https://studio.youtube.com/',
+    summary: '16:9 长解说 · 标题 ≤100 字符 · 描述 ≤5000 字符 · 缩略图 1280×720 · 章节 ≥3 条',
+    video: { width: 1920, height: 1080, ratio: '16:9', maxSecs: 12 * 3600, maxBytes: 256 * 1024 ** 3 },
+    cover: { width: 1280, height: 720, ratio: '16:9' },
+    title: { max: 100 },
+    description: { max: 5000 },
+    tags: { max: 15, maxChars: 500, recommended: '建议 3–15 个' },
+    chapters: { min: 3, minSeconds: 10 },
   },
 }
 
@@ -68,7 +86,46 @@ export function xPosts(variant = {}) {
   return text.trim() ? [text] : []
 }
 
-export function countVariant(platformId, variant = {}) {
+/** 秒 → YouTube 章节时间戳：0:00 / 1:05 / 1:01:01。 */
+export function formatTimestamp(value) {
+  const total = Math.max(0, Math.round(Number(value) || 0))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
+}
+
+/**
+ * YouTube 最终描述：模型只写正文，章节与 AI 披露由工作台拼上去，避免模型编时间戳。
+ */
+export function youtubeDescription(variant = {}, { chapters = [], language = 'zh' } = {}) {
+  const body = String(variant.description ?? '').trim()
+  const chapterText = chapters.length
+    ? chapters.map(row => `${formatTimestamp(row.start)} ${row.title}`).join('\n')
+    : ''
+  const disclosure = variant.alteredContent
+    ? (language === 'en'
+      ? 'This video was made with AI-generated visuals and narration.'
+      : '本视频的画面与旁白由 AI 生成。')
+    : ''
+  return [
+    body,
+    chapterText ? (language === 'en' ? 'Chapters' : '章节目录') + '\n' + chapterText : '',
+    disclosure,
+  ].filter(Boolean).join('\n\n')
+}
+
+export function countVariant(platformId, variant = {}, options = {}) {
+  if (platformId === 'youtube') {
+    const chapters = options.chapters ?? []
+    return {
+      title: [...String(variant.title ?? '')].length,
+      description: [...youtubeDescription(variant, options)].length,
+      tags: Array.isArray(variant.tags) ? variant.tags.filter(tag => String(tag).trim()).length : 0,
+      tagChars: (Array.isArray(variant.tags) ? variant.tags : []).join(',').length,
+      chapters: chapters.length,
+    }
+  }
   if (platformId === 'xiaohongshu') {
     return {
       title: [...String(variant.title ?? '')].length,
@@ -117,7 +174,7 @@ function row(id, label, state, detail, fix = '') {
 }
 
 /** 文案本身的硬限制：超了必须改，导出会被挡住。 */
-export function validateCopy(platformId, variant = {}) {
+export function validateCopy(platformId, variant = {}, options = {}) {
   const platform = PLATFORMS[platformId]
   if (!platform) return []
   const checks = []
@@ -157,6 +214,40 @@ export function validateCopy(platformId, variant = {}) {
     } else if (/置顶评论|置顶留言/.test(body)) {
       checks.push(row('comment', '小红书置顶评论', 'warn',
         '正文提到置顶评论，但评论还没写', '把装法/仓库地址写进置顶评论，发布后再贴'))
+    }
+  } else if (platformId === 'youtube') {
+    const title = String(variant.title ?? '').trim()
+    const description = youtubeDescription(variant, options)
+    const tags = Array.isArray(variant.tags) ? variant.tags.map(tag => String(tag).trim()).filter(Boolean) : []
+    const titleLen = [...title].length
+    const descriptionLen = [...description].length
+    const tagChars = tags.join(',').length
+    const chapters = options.chapters ?? []
+    if (!title) checks.push(row('title', 'YouTube 标题', 'error', '还没填', '写一个 100 字符以内的标题'))
+    else if (titleLen > platform.title.max) {
+      checks.push(row('title', 'YouTube 标题', 'error', `${titleLen}/${platform.title.max} 字符`, `删掉 ${titleLen - platform.title.max} 个字符`))
+    } else checks.push(row('title', 'YouTube 标题', 'ok', `${titleLen}/${platform.title.max} 字符`))
+
+    if (!description) checks.push(row('description', 'YouTube 描述', 'error', '还没填', '写 300–800 字描述'))
+    else if (descriptionLen > platform.description.max) {
+      checks.push(row('description', 'YouTube 描述', 'error', `${descriptionLen}/${platform.description.max} 字符`, `删掉 ${descriptionLen - platform.description.max} 个字符`))
+    } else checks.push(row('description', 'YouTube 描述', 'ok', `${descriptionLen}/${platform.description.max} 字符`))
+
+    if (tags.length > platform.tags.max) {
+      checks.push(row('tags', 'YouTube 标签', 'error', `${tags.length}/${platform.tags.max} 个`, '删掉多余标签'))
+    } else if (tags.length < 3) {
+      checks.push(row('tags', 'YouTube 标签', 'warn', `${tags.length}/${platform.tags.max} 个`, '建议至少 3 个'))
+    } else checks.push(row('tags', 'YouTube 标签', 'ok', `${tags.length}/${platform.tags.max} 个`))
+    if (tagChars > platform.tags.maxChars) {
+      checks.push(row('tag-chars', 'YouTube 标签长度', 'error', `${tagChars}/${platform.tags.maxChars} 字符`, '删短标签'))
+    }
+
+    if (chapters.length < platform.chapters.min) {
+      checks.push(row('chapters', 'YouTube 章节', 'warn', `${chapters.length} 条`, '少于 3 条，YouTube 不会显示章节'))
+    } else if (!chapters.length || chapters[0].start > 0.5) {
+      checks.push(row('chapters', 'YouTube 章节', 'warn', '第一条不是 0:00', '把第一条对到片头'))
+    } else {
+      checks.push(row('chapters', 'YouTube 章节', 'ok', `${chapters.length} 条`))
     }
   } else {
     const posts = xPosts(variant)
@@ -219,21 +310,23 @@ export function validateVideo(platformId, video = {}) {
   return checks
 }
 
-export function normalizeTargets(value) {
+export function normalizeTargets(value, allowed = DEFAULT_TARGETS) {
   const list = Array.isArray(value) ? value.map(String) : []
-  const hit = PLATFORM_ORDER.filter(id => list.includes(id))
-  return hit.length ? hit : [...PLATFORM_ORDER]
+  const pool = Array.isArray(allowed) && allowed.length ? allowed : DEFAULT_TARGETS
+  const hit = pool.filter(id => list.includes(id))
+  return hit.length ? hit : [...pool]
 }
 
 export function emptyVariant(platformId) {
-  return platformId === 'xiaohongshu'
-    ? { title: '', body: '', tags: [], comment: '' }
-    : { text: '', posts: [] }
+  if (platformId === 'xiaohongshu') return { title: '', body: '', tags: [], comment: '' }
+  if (platformId === 'youtube') return { title: '', description: '', tags: [], alteredContent: true }
+  return { text: '', posts: [] }
 }
 
 /** 某个平台的文案是否为空。多平台生成时用来判断“模型漏了哪个平台”，避免拿空串覆盖旧文案。 */
 export function variantIsEmpty(platformId, variant = {}) {
   if (platformId === 'x') return xPosts(variant).every(post => !String(post).trim())
+  if (platformId === 'youtube') return !String(variant.title ?? '').trim() && !String(variant.description ?? '').trim()
   return !String(variant.title ?? '').trim() && !String(variant.body ?? '').trim()
 }
 
@@ -243,6 +336,19 @@ function textOf(value, max) {
 
 /** 只收界面会用的字段，别把用户乱塞的结构写进 publish.json。 */
 export function sanitizeVariant(platformId, input = {}) {
+  if (platformId === 'youtube') {
+    const tags = []
+    for (const tag of Array.isArray(input.tags) ? input.tags : []) {
+      const text = String(tag ?? '').replace(/^#+/, '').trim().slice(0, 30)
+      if (text && !tags.includes(text)) tags.push(text)
+    }
+    return {
+      title: textOf(input.title, 300),
+      description: textOf(input.description, 20000),
+      tags: tags.slice(0, 20),
+      alteredContent: input.alteredContent !== false,
+    }
+  }
   if (platformId === 'xiaohongshu') {
     const tags = Array.isArray(input.tags) ? input.tags : []
     const cleanTags = []
@@ -266,7 +372,8 @@ export function sanitizeVariant(platformId, input = {}) {
   return { text: finalPosts[0] ?? '', posts: finalPosts }
 }
 
-export function composeCopy(platformId, variant = {}) {
+export function composeCopy(platformId, variant = {}, options = {}) {
+  if (platformId === 'youtube') return youtubeDescription(variant, options)
   if (platformId === 'xiaohongshu') {
     const parts = []
     const title = String(variant.title ?? '').trim()
@@ -290,9 +397,10 @@ export function emptyPublish() {
   return {
     schemaVersion: 1,
     updatedAt: null,
-    targets: [...PLATFORM_ORDER],
+    targets: [...DEFAULT_TARGETS],
     variants,
     cover: null,
+    coverYoutube: null,
     clip: null,
     cards: [],
     exports: [],
@@ -357,8 +465,10 @@ export function normalizePublish(raw) {
   const next = emptyPublish()
   if (typeof src.schemaVersion === 'number') next.schemaVersion = src.schemaVersion
   if (typeof src.updatedAt === 'string') next.updatedAt = src.updatedAt
-  // V1 界面上两个平台页签始终都在，发布范围固定为两平台；老文件里的窄 targets 在此顺带修正
-  next.targets = [...PLATFORM_ORDER]
+  // 老文件默认仍是小红书/X；显式带 youtube 的文件保留 YouTube，由 host 按体裁再分流
+  const targetList = Array.isArray(src.targets) ? src.targets.map(String) : []
+  const targetHit = PLATFORM_ORDER.filter(id => targetList.includes(id))
+  next.targets = targetHit.includes('youtube') ? ['youtube'] : [...DEFAULT_TARGETS]
   for (const id of PLATFORM_ORDER) {
     const base = emptyVariant(id)
     next.variants[id] = sanitizeVariant(id, { ...base, ...(src.variants?.[id] ?? {}) })
@@ -374,6 +484,20 @@ export function normalizePublish(raw) {
       layout: src.cover.layout === 'top' ? 'top' : 'bottom',
       fontScale: Math.min(1.6, Math.max(0.6, Number(src.cover.fontScale) || 1)),
       textSource: src.cover.textSource === 'manual' ? 'manual' : 'auto',
+    }
+  }
+  if (src.coverYoutube && typeof src.coverYoutube === 'object' && typeof src.coverYoutube.path === 'string') {
+    const c = src.coverYoutube
+    next.coverYoutube = {
+      path: c.path,
+      title: String(c.title ?? '').slice(0, 100),
+      width: Number(c.width) || PLATFORMS.youtube.cover.width,
+      height: Number(c.height) || PLATFORMS.youtube.cover.height,
+      at: typeof c.at === 'string' ? c.at : null,
+      sourceRef: typeof c.sourceRef === 'string' ? c.sourceRef.slice(0, 300) : '',
+      layout: c.layout === 'top' ? 'top' : 'bottom',
+      fontScale: Math.min(1.6, Math.max(0.6, Number(c.fontScale) || 1)),
+      textSource: c.textSource === 'manual' ? 'manual' : 'auto',
     }
   }
   if (src.clip && typeof src.clip === 'object' && typeof src.clip.path === 'string' && src.clip.path) {
@@ -401,7 +525,7 @@ export function normalizePublish(raw) {
       at: typeof item.at === 'string' ? item.at : null,
       stamp: String(item.stamp ?? ''),
       dir: String(item.dir ?? ''),
-      targets: normalizeTargets(item.targets),
+      targets: normalizeTargets(item.targets, PLATFORM_ORDER),
     }))
     : []
   next.records = Array.isArray(src.records)

@@ -1,11 +1,11 @@
 // 发布文案生成：把旁白稿改写成小红书 / X 两个平台的发布文案。
 // 只负责生成和解析，不做落盘；调用方（host）决定怎么存、怎么报进度。
 import { callModel, extractJson } from '../llm.js'
-import { PLATFORMS, normalizeTargets, sanitizeVariant, validateCopy } from './rules.js'
+import { PLATFORMS, PLATFORM_ORDER, normalizeTargets, sanitizeVariant, validateCopy } from './rules.js'
 
 const SYSTEM = [
-  '你是中文短视频的多平台运营编辑。',
-  '用户会给你一条竖屏旁白稿，你要把它改写成小红书和 X 两个平台的发布文案。',
+  '你是视频发布运营编辑。',
+  '用户会给你一条旁白稿，你要按目标平台改写成发布文案；项目语言在 user 消息里。',
   '只输出 JSON，不要解释，不要 Markdown 代码块以外的任何文字。',
 ].join('\n')
 
@@ -19,6 +19,7 @@ function userPrompt({ item, targets }) {
   const lines = []
   lines.push('项目标题：' + String(item?.title ?? '').trim())
   if (item?.topic) lines.push('主题：' + String(item.topic).trim())
+  lines.push('项目语言：' + (item?.language === 'en' ? 'English' : '中文') + '；标题、描述、标签都用这个语言写。')
   lines.push('')
   lines.push('旁白稿：')
   lines.push(scriptText(item))
@@ -29,6 +30,8 @@ function userPrompt({ item, targets }) {
       lines.push('- 小红书：标题 ≤20 个字符（含标点），正文 300–600 字、分 3–5 段、口语化、结尾留一句互动；话题 3–5 个，不带 # 号。输出字段 title / body / tags。')
     } else if (id === 'x') {
       lines.push('- X：写 2–4 条 thread（主帖 + 回复），每条都 ≤280 加权字符（中文按 2 计重）。主帖保留最关键的冲突、数字与因果；回复 1 放完整教程/时长，回复 2 放仓库和装法（不知道仓库地址时写「仓库见主页/置顶」，不要编 URL），回复 3 放 MIT 边界或正片提示。最多 2 个话题，话题用 # 号内联；不要外链。输出字段 posts（字符串数组，主帖在前，2–4 条）。')
+    } else if (id === 'youtube') {
+      lines.push('- YouTube：标题 ≤100 字符；描述 300–800 字（英文 150–400 词），先写钩子段，再写 4–6 个要点；不要自己写时间戳/章节，工作台会按成片时间轴插入；标签 3–15 个，字符串数组。输出字段 title / description / tags。')
     }
   }
   lines.push('')
@@ -39,7 +42,9 @@ function userPrompt({ item, targets }) {
   lines.push('4. 只输出 JSON，键名严格为下面这些：')
   const shape = {}
   for (const id of targets) {
-    shape[id] = id === 'xiaohongshu' ? { title: '', body: '', tags: [''] } : { posts: ['', ''] }
+    shape[id] = id === 'xiaohongshu'
+      ? { title: '', body: '', tags: [''] }
+      : id === 'youtube' ? { title: '', description: '', tags: [''] } : { posts: ['', ''] }
   }
   lines.push(JSON.stringify(shape, null, 2))
   return lines.join('\n')
@@ -113,7 +118,7 @@ function blockingScore(targets, variants) {
  * 第一次有超限项时自动带上反馈重试一次；仍超限不抛错——交给界面标红让用户手动改。
  */
 export async function generateCopyVariants(ctx, { item, targets, route, signal, onProgress, call = callModel }) {
-  const list = normalizeTargets(targets)
+  const list = normalizeTargets(targets, PLATFORM_ORDER)
   const ask = user => call(ctx, {
     system: SYSTEM,
     user,

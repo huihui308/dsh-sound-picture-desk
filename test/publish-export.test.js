@@ -5,6 +5,48 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildExport } from '../src/publish/export.js'
 
+test('发布包：YouTube 视频/缩略图/章节/SRT/copy', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'sd-export-yt-'))
+  try {
+    await mkdir(join(baseDir, 'renders'), { recursive: true })
+    await mkdir(join(baseDir, 'covers'), { recursive: true })
+    await writeFile(join(baseDir, 'renders', 'v.mp4'), 'fake-video')
+    await writeFile(join(baseDir, 'renders', 'v.srt'), '1\n00:00:00,000 --> 00:00:01,000\nhi\n')
+    await writeFile(join(baseDir, 'covers', 'yt.png'), 'fake-thumb')
+    const result = await buildExport({
+      baseDir,
+      item: { id: 'item_yt', title: '长片', render: { path: 'renders/v.mp4', secs: 120, srtPath: 'renders/v.srt' } },
+      publish: {
+        coverYoutube: { path: 'covers/yt.png', width: 1280, height: 720, title: '大字' },
+        variants: {
+          youtube: { title: 'Long History', description: 'Body text', tags: ['a', 'b', 'c'], alteredContent: true },
+        },
+      },
+      targets: ['youtube'],
+      ruleVersion: 'test',
+      chapters: [{ title: 'Intro', start: 0 }, { title: '第一章', start: 65 }],
+      language: 'en',
+    })
+    const names = result.files.map(file => file.name)
+    assert.ok(names.includes('youtube/video.mp4'))
+    assert.ok(names.includes('youtube/thumbnail-1280x720.png'))
+    assert.ok(names.includes('youtube/chapters.txt'))
+    assert.ok(names.includes('youtube/subtitles.srt'))
+    const copy = await readFile(join(result.absDir, 'youtube/copy.md'), 'utf8')
+    assert.match(copy, /Chapters/)
+    assert.match(copy, /0:00 Intro/)
+    assert.match(copy, /1:05 第一章/)
+    assert.match(copy, /AI-generated/)
+    const chapters = await readFile(join(result.absDir, 'youtube/chapters.txt'), 'utf8')
+    assert.match(chapters, /1:05 第一章/)
+    const readme = await readFile(join(result.absDir, 'README.md'), 'utf8')
+    assert.match(readme, /thumbnail-1280x720/)
+    assert.match(readme, /Altered content/)
+  } finally {
+    await rm(baseDir, { recursive: true, force: true })
+  }
+})
+
 test('发布包：X thread 分段、置顶评论 comment.md 与发布后清单', async () => {
   const baseDir = await mkdtemp(join(tmpdir(), 'sd-export-'))
   try {

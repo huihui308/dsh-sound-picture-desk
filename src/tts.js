@@ -18,14 +18,27 @@ export const TTS_VOICES = VOICES.map(row => ({ ...row }))
 
 /** MiniMax 官方 T2A 的声线。id 就是它家的 voice_id。 */
 export const MINIMAX_VOICES = [
-  { id: 'presenter_male', label: '男性主持人', note: '播报感强，讲历史最像电台' },
-  { id: 'audiobook_male_1', label: '男声有声书 1', note: '叙述腔，句子收得稳' },
-  { id: 'audiobook_male_2', label: '男声有声书 2', note: '比 1 更沉，适合正剧' },
-  { id: 'male-qn-jingying', label: '精英青年', note: '偏年轻的男声，节奏快' },
-  { id: 'male-qn-badao', label: '霸道青年', note: '低音足，压得住场面' },
-  { id: 'presenter_female', label: '女性主持人', note: '干净利落' },
-  { id: 'audiobook_female_1', label: '女声有声书 1', note: '温和叙述' },
-  { id: 'female-yujie', label: '御姐', note: '偏低的女声，不甜' },
+  { id: 'presenter_male', label: '男性主持人', note: '播报感强，讲历史最像电台', language: 'zh' },
+  { id: 'audiobook_male_1', label: '男声有声书 1', note: '叙述腔，句子收得稳', language: 'zh' },
+  { id: 'audiobook_male_2', label: '男声有声书 2', note: '比 1 更沉，适合正剧', language: 'zh' },
+  { id: 'male-qn-jingying', label: '精英青年', note: '偏年轻的男声，节奏快', language: 'zh' },
+  { id: 'male-qn-badao', label: '霸道青年', note: '低音足，压得住场面', language: 'zh' },
+  { id: 'presenter_female', label: '女性主持人', note: '干净利落', language: 'zh' },
+  { id: 'audiobook_female_1', label: '女声有声书 1', note: '温和叙述', language: 'zh' },
+  { id: 'female-yujie', label: '御姐', note: '偏低的女声，不甜', language: 'zh' },
+]
+
+/**
+ * MiniMax 官方英文声线（2026-12 从官方 System Voice ID List 核对）。
+ * id 大小写敏感，几个官方拼写本身就不规则，别手改。
+ */
+export const MINIMAX_VOICES_EN = [
+  { id: 'English_expressive_narrator', label: '英文叙述者', note: '叙述感强，长解说首选', language: 'en' },
+  { id: 'English_Trustworth_Man', label: '英文可信男声', note: '沉稳，适合历史', language: 'en' },
+  { id: 'English_WiseScholar', label: '英文学者', note: '讲解感，适合知识长片', language: 'en' },
+  { id: 'English_ManWithDeepVoice', label: '英文低沉男声', note: '低音足，压得住正剧', language: 'en' },
+  { id: 'English_CalmWoman', label: '英文沉静女声', note: '克制、不甜', language: 'en' },
+  { id: 'English_CaptivatingStoryteller', label: '英文故事讲述者', note: '故事腔，适合 POV', language: 'en' },
 ]
 
 /** 预设：只填好地址与模型，密钥由用户自己填。 */
@@ -60,9 +73,12 @@ export const TTS_PRESETS = [
   },
 ]
 
-/** 按服务商给可选声线。 */
-export function voicesFor(provider) {
-  return (provider === 'minimax' ? MINIMAX_VOICES : VOICES).map(row => ({ ...row }))
+/** 按服务商与项目语言给可选声线。MiMo 目前只有一套，英文项目也先列出来。 */
+export function voicesFor(provider, language = 'zh') {
+  if (provider === 'minimax') {
+    return (language === 'en' ? MINIMAX_VOICES_EN : MINIMAX_VOICES).map(row => ({ ...row }))
+  }
+  return VOICES.map(row => ({ ...row }))
 }
 
 const INSTRUCTION = '请朗读下面这段旁白。语气平稳克制，像在给朋友讲一件旧事，句与句之间留一点停顿，不要播音腔。'
@@ -107,15 +123,19 @@ function describeFailure(status, body) {
  * MiniMax 官方 T2A：和 MiMo 完全是另一套协议。
  * 返回的是 hex 字符串（不是 base64），URL 上要带 GroupId。
  */
-async function synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId }) {
+async function synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language = 'zh' }) {
   const base = String(endpoint).replace(/\/+$/, '')
   const url = `${base}/t2a_v2${groupId ? `?GroupId=${encodeURIComponent(groupId)}` : ''}`
-  const voiceId = MINIMAX_VOICES.some(row => row.id === voice) ? voice : 'presenter_male'
+  // 预置以外的 voice id 也放行：用户可能粘贴克隆声线或官方列表里没预置的声音
+  const voiceId = [...MINIMAX_VOICES, ...MINIMAX_VOICES_EN].some(row => row.id === voice)
+    ? voice
+    : (String(voice ?? '').trim() || 'presenter_male')
   const body = {
     model: model || 'speech-2.8-hd',
     text: content,
     voice_setting: { voice_id: voiceId, speed: 1, vol: 1, pitch: 0 },
     audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
+    language_boost: language === 'en' ? 'English' : 'Chinese',
     stream: false,
   }
   let response
@@ -163,7 +183,7 @@ export async function synthesize({ endpoint, model, key, voice, text, signal, la
   const content = String(text ?? '').trim()
   if (!content) throw new Error('这一段没有文字，无法合成')
   if (provider === 'minimax') {
-    return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId })
+    return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language })
   }
   const url = `${String(endpoint).replace(/\/+$/, '')}/chat/completions`
   const body = {
@@ -172,7 +192,11 @@ export async function synthesize({ endpoint, model, key, voice, text, signal, la
       { role: 'user', content: language === 'en' ? INSTRUCTION_EN : INSTRUCTION },
       { role: 'assistant', content },
     ],
-    audio: { voice: VOICES.some(row => row.id === voice) ? voice : 'mimo_default', format: 'mp3' },
+    audio: {
+      // 预置以外的 id 也放行：自定义 voice id 是英文/克隆声线的兜底
+      voice: VOICES.some(row => row.id === voice) ? voice : (String(voice ?? '').trim() || 'mimo_default'),
+      format: 'mp3',
+    },
     stream: false,
   }
   // 调用方可能没给 signal（例如试听路由），这里自己兜 120 秒：

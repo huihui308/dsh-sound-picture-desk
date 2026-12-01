@@ -2,6 +2,7 @@
 //
 // 做法：句长权重给一个初值，再让切点落到最近的静音里。
 // 不追求逐字对齐——画面换在停顿处，观众看到的就是"这句话说完了"。
+import { segmentSpan } from './render.js'
 
 const MIN_SHOT = 0.35
 
@@ -110,4 +111,33 @@ export function planCuts({ sentences, audioSecs, pauses = [] }) {
   // 兜底校验：必须严格递增
   for (let i = 1; i < cuts.length; i += 1) if (cuts[i] <= cuts[i - 1]) return fallback
   return cuts
+}
+
+/** 秒 → YouTube 章节时间戳：0:00 / 1:05 / 1:01:01。 */
+export function formatTimestamp(value) {
+  const total = Math.max(0, Math.round(Number(value) || 0))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
+}
+
+/**
+ * 成片章节时间轴：必须和 layoutCues 用同一套 segmentSpan / overlap / offset。
+ * 第一章从 0 开始；有片头/封面时补一条 Intro 0:00，满足 YouTube 的首条章节要求。
+ */
+export function chapterTimeline(segments, outline, { overlap = 0, offset = 0 } = {}) {
+  const rows = []
+  let cursor = offset
+  let last = null
+  for (const seg of segments ?? []) {
+    const title = String(seg.chapter ?? '').trim() || String(outline?.chapters?.[rows.length]?.title ?? '').trim()
+    if (title && title !== last) {
+      rows.push({ title, start: Math.max(0, cursor) })
+      last = title
+    }
+    cursor += segmentSpan(seg.audioSecs) - overlap
+  }
+  if (rows.length && rows[0].start > 0.5) rows.unshift({ title: 'Intro', start: 0 })
+  return rows
 }

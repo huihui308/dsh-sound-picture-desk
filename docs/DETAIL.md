@@ -148,6 +148,19 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 成片页可以把 mp4 和 srt 复制到指定目录（留空则 `~/Downloads`），文件名取项目标题并清掉路径非法字符。
 
+## 发布：YouTube（P0-C）
+
+长解说只出 YouTube；短视频仍出小红书 / X。平台由 `platformsForFormat()` 按体裁决定，`publish.json` 里显式带 `youtube` 的 targets 不会被老归一化吞掉。
+
+- **章节**：`chapterTimeline()` 与 `layoutCues` 共用 `segmentSpan`、转场 overlap、片头/封面 offset；第一章固定 0:00，有片头/封面时补一条 Intro。模型只写描述正文，章节时间戳由 host 注入，避免编时间。
+- **缩略图**：`makeYouTubeCover()` 复用 `renderCoverImage` 出 1280×720，单独存 `publish.coverYoutube`，不覆盖小红书 3:4 封面。
+- **导出**：`exports/<stamp>/youtube/` 带 `video.mp4`、`thumbnail-1280x720.png`、`chapters.txt`、`subtitles.srt`、`copy.md`；README/checklist 提示上传页勾选 Altered content。
+- **校验**：标题 ≤100 字符、描述 ≤5000 字符、标签 3–15 个且合计 ≤500 字符会阻断导出；章节不足 3 条或不是 0:00 只提醒，不挡导出。
+
+## 英文声线
+
+`src/tts.js` 的 `MINIMAX_VOICES_EN` 是 2026-12 从 MiniMax 官方 System Voice ID List 核对过的英文声线（`English_expressive_narrator`、`English_Trustworth_Man`、`English_WiseScholar` 等）。`voicesFor(provider, language)` 按项目语言返回列表；`synthesize` 对 MiniMax 带 `language_boost`，并允许预置以外的 voice id（自定义/克隆声线）。MiMo 未预置英文声线，界面会提示换 MiniMax 或填自定义 id。
+
 ## 发布（V1）
 
 成片之后有独立的「发布」入口，只做发布包，不登录平台：小红书 / X 两个平台。

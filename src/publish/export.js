@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
-import { PLATFORMS, formatBytes, formatDuration, xPosts } from './rules.js'
+import { PLATFORMS, formatBytes, formatDuration, formatTimestamp, xPosts, youtubeDescription } from './rules.js'
 
 function pad(value) { return String(value).padStart(2, '0') }
 
@@ -41,7 +41,14 @@ function xCopyMarkdown(variant) {
   return posts.map((post, index) => (index === 0 ? '【主帖】\n' : '【回复 ' + index + '】\n') + post).join('\n\n') + '\n'
 }
 
-function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasComment, hasClip, hasCards }) {
+function youtubeCopyMarkdown(variant, { chapters = [], language = 'zh' } = {}) {
+  const title = String(variant?.title ?? '').trim()
+  const tags = (Array.isArray(variant?.tags) ? variant.tags : []).map(tag => String(tag).trim()).filter(Boolean)
+  const description = youtubeDescription(variant ?? {}, { chapters, language })
+  return ['【标题】', title, '', '【描述】', description, '', '【标签】', tags.join(', ')].join('\n') + '\n'
+}
+
+function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasComment, hasClip, hasCards, hasYoutubeCover, hasYoutubeChapters, hasSrt }) {
   const lines = []
   lines.push('# ' + (item.title || '未命名') + ' · 发布包')
   lines.push('')
@@ -62,6 +69,12 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
       steps.push('打开 ' + id + '/copy.md，复制标题、正文和话题')
       if (hasCards) steps.push('发图文笔记：按 ' + id + '/cards/01… 顺序上传；发视频笔记：上传 ' + id + '/video.mp4')
       if (hasComment) steps.push('发布后打开 ' + id + '/comment.md，把置顶评论贴到第一条评论并置顶（定时笔记发布前不能评论）')
+    } else if (id === 'youtube') {
+      steps.push('上传 ' + id + '/video.mp4，标题/描述/标签见 ' + id + '/copy.md')
+      if (hasYoutubeCover) steps.push('上传 ' + id + '/thumbnail-1280x720.png 作为自定义缩略图')
+      if (hasSrt) steps.push('上传 ' + id + '/subtitles.srt 作为字幕（可选）')
+      if (hasYoutubeChapters) steps.push('描述里的章节时间戳已按成片时间轴生成；上传后 YouTube 会自动识别')
+      steps.push('在「详细信息」里勾选 Altered content（AI 生成内容披露）')
     } else {
       if (hasClip) steps.push('主帖上传 ' + id + '/video-60s.mp4（≤60 秒切片），回复 1 上传 ' + id + '/video.mp4（全片）')
       steps.push('打开 ' + id + '/copy.md，按主帖、回复 1…的顺序逐条发；主帖先发，回复挂在前一条下')
@@ -79,7 +92,7 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
   return lines.join('\n') + '\n'
 }
 
-function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards }) {
+function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasSrt }) {
   const lines = [
     '# 发布清单 · ' + (item.title || '未命名'),
     '',
@@ -95,6 +108,10 @@ function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards }) {
   }
   if (targets.includes('x')) {
     lines.push('- X：按 copy.md 的主帖/回复顺序逐条发，回复挂在前一条下，主帖置顶。' + (hasClip ? ' 主帖视频用 video-60s.mp4。' : ''))
+  }
+  if (targets.includes('youtube')) {
+    lines.push('- YouTube：上传 video.mp4；缩略图用 thumbnail-1280x720.png；标题/描述/标签照 copy.md 填；上传页勾选 Altered content。')
+    if (hasSrt) lines.push('- YouTube：字幕可选上传 subtitles.srt；章节时间戳已在描述里。')
   }
   return lines.join('\n') + '\n'
 }
@@ -116,7 +133,7 @@ export function exportSlug(item) {
  * 导出是快照：视频/封面一律 copy 而不是硬链接，母版重渲染不会隔空改写旧包；
  * 先写到隐藏临时目录，全部成功后再 rename 成正式目录，中途失败不会留下半成品。
  */
-export async function buildExport({ baseDir, item, publish, targets, ruleVersion, now = new Date() }) {
+export async function buildExport({ baseDir, item, publish, targets, ruleVersion, now = new Date(), chapters = [], language = 'zh' }) {
   if (!item?.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
   const baseStamp = exportStamp(now)
   let stamp = baseStamp
@@ -136,6 +153,9 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
   const files = []
   let clipIncluded = false
   let cardsIncluded = 0
+  let youtubeCoverIncluded = null
+  let srtIncluded = false
+  let chaptersIncluded = false
   const tmpPath = rel => join(tmpDir, rel.slice(relDir.length + 1))
   const record = async (rel, extra = {}) => {
     const abs = tmpPath(rel)
@@ -186,12 +206,41 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
         }
       }
 
+      if (id === 'youtube' && publish?.coverYoutube?.path) {
+        const cover = publish.coverYoutube
+        const coverName = 'thumbnail-' + cover.width + 'x' + cover.height + '.png'
+        try {
+          await copyFile(join(baseDir, cover.path), join(platformDir, coverName))
+          await record(relDir + '/' + id + '/' + coverName)
+          youtubeCoverIncluded = cover
+        } catch {
+          // 缩略图丢了不阻断导出；README 会提示重新生成
+        }
+      }
+      if (id === 'youtube' && item.render?.srtPath) {
+        try {
+          await copyFile(join(baseDir, item.render.srtPath), join(platformDir, 'subtitles.srt'))
+          await record(relDir + '/' + id + '/subtitles.srt')
+          srtIncluded = true
+        } catch {
+          // 字幕文件丢了不阻断
+        }
+      }
+
       const copyRel = relDir + '/' + id + '/copy.md'
       const markdown = id === 'xiaohongshu'
         ? xhsCopyMarkdown(publish?.variants?.xiaohongshu ?? {})
-        : xCopyMarkdown(publish?.variants?.x ?? {})
+        : id === 'youtube'
+          ? youtubeCopyMarkdown(publish?.variants?.youtube ?? {}, { chapters, language })
+          : xCopyMarkdown(publish?.variants?.x ?? {})
       await writeFile(join(platformDir, 'copy.md'), markdown, 'utf8')
       await record(copyRel)
+
+      if (id === 'youtube' && chapters.length) {
+        await writeFile(join(platformDir, 'chapters.txt'), chapters.map(row => `${formatTimestamp(row.start)} ${row.title}`).join('\n') + '\n', 'utf8')
+        await record(relDir + '/' + id + '/chapters.txt')
+        chaptersIncluded = true
+      }
 
       if (id === 'xiaohongshu' && Array.isArray(publish?.cards) && publish.cards.length) {
         const cardsDir = join(platformDir, 'cards')
@@ -222,6 +271,9 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
       hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
       hasClip: clipIncluded,
       hasCards: cardsIncluded > 0,
+      hasYoutubeCover: Boolean(youtubeCoverIncluded),
+      hasYoutubeChapters: chaptersIncluded,
+      hasSrt: srtIncluded,
       video: { secs: item.render.secs, bytes: videoBytes },
     }), 'utf8')
     await record(readmeRel)
@@ -232,6 +284,7 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
       hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
       hasClip: clipIncluded,
       hasCards: cardsIncluded > 0,
+      hasSrt: srtIncluded,
     }), 'utf8')
     await record(checklistRel)
 
