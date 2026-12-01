@@ -1288,12 +1288,16 @@ window.__ModuleLoader__.load({
               h('span', { className: 'sd-find-lb' }, '领域'),
               h('div', { className: 'sd-pick-chips' }, chip(IDEA_FIELDS, field, setField)),
               longForm
-                ? [['zh', '中文'], ['en', 'English']].map(([value, label]) => h('button', {
-                  key: value, className: 'sd-pick-chip', type: 'button',
-                  'data-on': ideaLang === value ? '1' : '0',
-                  onClick: () => setIdeaLang(value),
-                  title: '长解说标题与章节用哪种语言写',
-                }, label))
+                ? [
+                  h('span', { key: 'lang-label', className: 'sd-find-lb' }, '语言'),
+                  h('select', {
+                    key: 'lang-select', className: 'sd-select', value: ideaLang,
+                    title: '长解说标题与章节用哪种语言写',
+                    onChange: event => setIdeaLang(event.target.value),
+                  },
+                    h('option', { value: 'zh' }, '中文'),
+                    h('option', { value: 'en' }, 'English')),
+                ]
                 : null,
               h('button', {
                 className: 'sd-btn', 'data-kind': 'primary', type: 'button',
