@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'sound-picture-desk'
 
     const STYLE = `
-.sd-root{display:flex;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px}
+.sd-root{position:relative;display:flex;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px}
 .sd-rail{width:228px;flex:0 0 228px;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-layer-1))}
 .sd-rail-head{display:flex;align-items:center;gap:8px;padding:14px 12px 10px}
 .sd-rail-title{flex:1;font-weight:600;font-size:13px;letter-spacing:.01em}
@@ -558,13 +558,25 @@ window.__ModuleLoader__.load({
 .sd-stage-x s{font-size:10px;color:var(--dsw-alias-label-tertiary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px}
 .sd-stage-l{flex:1;height:1px;background:var(--dsw-alias-border-l2);margin:17px 4px 0 0;min-width:10px}
 
-/* ---- 底部任务带 ---- */
-.sd-job{display:flex;align-items:center;gap:12px;padding:9px 22px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);font-size:11.5px;flex:0 0 auto}
-.sd-job[data-kind="error"]{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
-.sd-job-t{color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
-.sd-job-bar{width:240px;height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;flex:0 0 auto}
-.sd-job-bar i{display:block;height:100%;background:var(--dsw-alias-brand-primary);transition:width .3s ease}
+/* ---- 悬浮任务卡：浮在右下角，切页、滚动都不丢 ---- */
+.sd-job{position:absolute;right:18px;bottom:16px;z-index:40;width:300px;max-width:calc(100vw - 24px);box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent);box-shadow:0 14px 36px rgba(0,0,0,.36);backdrop-filter:blur(10px);font-size:12px;animation:sd-job-in .18s ease-out}
+@keyframes sd-job-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.sd-job[data-kind="error"]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,var(--dsw-alias-bg-layer-2))}
+.sd-job-head{display:flex;align-items:center;gap:8px;min-width:0}
+.sd-job-spin{width:14px;height:14px;flex:0 0 14px;border-radius:50%;border:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,transparent);border-top-color:var(--dsw-alias-brand-primary);animation:sd-spin .8s linear infinite}
+.sd-job-spin[data-kind="error"]{display:flex;align-items:center;justify-content:center;border:none;animation:none;color:var(--dsw-alias-state-error-primary);font-weight:700;font-size:13px;line-height:1}
+.sd-job-spin[data-kind="error"]::before{content:'!'}
+@keyframes sd-spin{to{transform:rotate(360deg)}}
+.sd-job-t{flex:1;min-width:0;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.sd-job-bar{position:relative;height:6px;border-radius:3px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.sd-job-bar i{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-brand-primary);transition:width .3s ease}
+.sd-job-bar[data-run="1"]::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.35) 50%,transparent 80%);transform:translateX(-100%);animation:sd-shimmer 1.6s ease-in-out infinite}
+@keyframes sd-shimmer{to{transform:translateX(100%)}}
+.sd-job-err{color:var(--dsw-alias-state-error-primary);white-space:normal;line-height:1.4;font-size:11.5px;word-break:break-word}
+.sd-job-foot{display:flex;align-items:center;gap:8px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:11.5px;white-space:nowrap}
 .sd-job-m{color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.sd-job-pct{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);font-weight:600}
+.sd-job .sd-stop{margin-left:0}
 /* 单件任务的往返进度条：没有分母，只表示「还在跑」 */
 .sd-job-bar[data-indet="1"] i{width:32%;animation:sd-indet 1.15s ease-in-out infinite}
 @keyframes sd-indet{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
@@ -1909,33 +1921,52 @@ window.__ModuleLoader__.load({
                     : active === 'publish' ? h(PublishPage, pages)
                       : h(RenderPage, pages))),
 
-        // 任务条固定在底部：切阶段、滚页面都不丢进度
+        // 任务卡浮在右下角：切阶段、滚页面都不丢进度
         task && (task.running || task.error)
-          ? h('div', { className: 'sd-job', 'data-kind': task.error ? 'error' : 'idle' },
-            h('span', { className: 'sd-job-t' }, task.message || '处理中…'),
+          ? h('div', {
+            className: 'sd-job',
+            'data-kind': task.error ? 'error' : 'idle',
+          },
+            h('div', { className: 'sd-job-head' },
+              h('span', {
+                className: 'sd-job-spin',
+                'data-kind': task.error ? 'error' : 'run',
+                'aria-hidden': 'true',
+              }),
+              h('span', {
+                className: 'sd-job-t',
+                role: 'status',
+                'aria-live': 'polite',
+              }, task.message || (task.error ? '任务出错' : '处理中…'))),
             // 单件任务（画一张图、写一次稿）没有分母，用往返滚动的条表示「还在跑」
             task.total > 1
-              ? h('span', { className: 'sd-job-bar' }, h('i', { style: { width: `${pct}%` } }))
-              : h('span', { className: 'sd-job-bar', 'data-indet': '1' }, h('i')),
-            task.total > 1 ? h('span', { className: 'sd-job-m' }, `${task.done}/${task.total}`) : null,
-            // 慢模型写稿可能好几分钟，让用户看见它还在动
-            task.running && task.startedAt ? h('span', { className: 'sd-job-m' }, elapsedLabel(task.startedAt)) : null,
-            task.error ? h('span', { className: 'sd-job-m', style: { color: 'var(--dsw-alias-state-error-primary)' } }, task.error) : null,
-            task.running
-              ? h('button', {
-                className: 'sd-stop', type: 'button',
-                disabled: stopping,
-                onClick: async () => {
-                  setStopping(true)
-                  try {
-                    await post('cancel', { id: item.id })
-                  } catch {
-                    // 已经结束了也无所谓
-                  } finally {
-                    setTimeout(() => setStopping(false), 1500)
-                  }
-                },
-              }, stopping ? '正在停止…' : '停止')
+              ? h('div', { className: 'sd-job-bar', 'data-run': task.running ? '1' : '0' },
+                h('i', { style: { width: `${pct}%` } }))
+              : h('div', { className: 'sd-job-bar', 'data-indet': '1', 'data-run': task.running ? '1' : '0' },
+                h('i')),
+            task.error ? h('div', { className: 'sd-job-err' }, task.error) : null,
+            task.running || task.total > 1
+              ? h('div', { className: 'sd-job-foot' },
+              task.total > 1 ? h('span', { className: 'sd-job-m' }, `${task.done}/${task.total}`) : null,
+              // 慢模型写稿可能好几分钟，让用户看见它还在动
+              task.running && task.startedAt ? h('span', { className: 'sd-job-m' }, `已用 ${elapsedLabel(task.startedAt)}`) : null,
+              task.total > 1 ? h('span', { className: 'sd-job-pct' }, `${pct}%`) : null,
+              task.running
+                ? h('button', {
+                  className: 'sd-stop', type: 'button',
+                  disabled: stopping,
+                  onClick: async () => {
+                    setStopping(true)
+                    try {
+                      await post('cancel', { id: item.id })
+                    } catch {
+                      // 已经结束了也无所谓
+                    } finally {
+                      setTimeout(() => setStopping(false), 1500)
+                    }
+                  },
+                }, stopping ? '正在停止…' : '停止')
+                : null)
               : null)
           : null,
 
