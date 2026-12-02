@@ -105,7 +105,51 @@ function even(value) {
  * kenBurns 打开时做极缓慢推近，让静图不死板。
  */
 /**
- * 片头标题卡：交给 HyperFrames 用 HTML 渲染，能做文字动画和排版。
+ * 片头标题卡的 HTML。抽成纯函数便于测试。
+ * 动画全部用 CSS keyframes，不要引用任何外网脚本：渲染时若外网不通，
+ * 脚本加载失败会让 HyperFrames 判整条片头失败，用户只看到「片头跳过」。
+ */
+export function buildIntroHtml({ title, subtitle, width, height, seconds = 3 }) {
+  const w = even(width)
+  const h = even(height)
+  const safeTitle = escapeHtml(title || '')
+  const safeSub = escapeHtml(subtitle || '')
+  return `<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
+  #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 42%, #1b2430 0%, #0a0e14 68%);font-family:"Noto Serif CJK SC",serif}
+  #card{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  h1{color:#e9d6a9;font-size:${Math.round(w * 0.096)}px;line-height:1.16;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
+    text-shadow:0 0 34px rgba(233,214,169,.28);opacity:0;
+    animation:t-in 1.1s ease-out .15s forwards}
+  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.03)}px 0;
+    animation:r-in 1s ease-in-out .5s forwards}
+  p{color:#8b97a5;font-size:${Math.round(w * 0.023)}px;line-height:1.7;margin:0;padding:0 ${Math.round(w * 0.12)}px;letter-spacing:${Math.round(w * 0.004)}px;opacity:0;
+    animation:s-in .9s ease .8s forwards}
+  @keyframes t-in{to{opacity:1;transform:translateY(-6px)}}
+  @keyframes r-in{to{width:${Math.round(w * 0.52)}px}}
+  @keyframes s-in{to{opacity:1}}
+  /* HyperFrames 按最长动画决定片长；补一条不可见的动画撑到目标秒数，
+     否则渲染出来的片子只到标题动画结束（约 1.7 秒） */
+  #pad{position:absolute;inset:0;pointer-events:none;animation:pad ${seconds}s linear forwards}
+  @keyframes pad{from{opacity:.001}to{opacity:.001}}
+</style></head>
+<body>
+<div id="stage" data-composition-id="intro" data-start="0" data-width="${w}" data-height="${h}">
+  <div id="pad"></div>
+  <div id="card" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">
+    <h1 id="t">${safeTitle}</h1>
+    <div id="r" class="rule"></div>
+    <p id="s">${safeSub}</p>
+  </div>
+</div>
+</body></html>`
+}
+
+/**
+ * 片头标题卡：交给 HyperFrames 用 HTML 渲染。
  * 它依赖 npx 拉包，装不上就抛错，由调用方降级成「不做片头」。
  */
 export async function renderIntroCard({ title, subtitle, workDir, output, width, height, seconds = 3, signal }) {
@@ -114,39 +158,7 @@ export async function renderIntroCard({ title, subtitle, workDir, output, width,
   const projectDir = join(workDir, 'intro')
   const compDir = join(projectDir, 'compositions')
   await mkdir(compDir, { recursive: true })
-  const safeTitle = escapeHtml(title || '')
-  const safeSub = escapeHtml(subtitle || '')
-  const html = `<!doctype html>
-<html lang="zh"><head><meta charset="utf-8">
-<style>
-  html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
-  #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    background:radial-gradient(circle at 50% 42%, #1b2430 0%, #0a0e14 68%);font-family:"Noto Serif CJK SC",serif}
-  #card{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center}
-  h1{color:#e9d6a9;font-size:${Math.round(w * 0.096)}px;line-height:1.16;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
-    text-shadow:0 0 34px rgba(233,214,169,.28);opacity:0}
-  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.03)}px 0}
-  p{color:#8b97a5;font-size:${Math.round(w * 0.023)}px;line-height:1.7;margin:0;padding:0 ${Math.round(w * 0.12)}px;letter-spacing:${Math.round(w * 0.004)}px;opacity:0}
-</style></head>
-<body>
-<div id="stage" data-composition-id="intro" data-start="0" data-width="${w}" data-height="${h}">
-  <div id="card" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">
-    <h1 id="t">${safeTitle}</h1>
-    <div id="r" class="rule"></div>
-    <p id="s">${safeSub}</p>
-  </div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
-<script>
-  const tl = gsap.timeline({ paused: true });
-  tl.to('#t', { opacity: 1, y: -6, duration: 1.1, ease: 'power2.out' }, 0.15)
-    .to('#r', { width: ${Math.round(w * 0.52)}, duration: 1.0, ease: 'power2.inOut' }, 0.5)
-    .to('#s', { opacity: 1, duration: 0.9 }, 0.8)
-    // 把时间轴撑到目标时长，否则渲染出来的片子只有动画那么长
-    .set({}, {}, ${seconds});
-  window.__timelines = { intro: tl };
-</script>
-</body></html>`
+  const html = buildIntroHtml({ title, subtitle, width, height, seconds })
   await writeFile(join(compDir, 'intro.html'), html, 'utf8')
   const raw = join(workDir, 'intro-raw.mp4')
   try {
