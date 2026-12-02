@@ -52,7 +52,8 @@ export const DEFAULT_SETTINGS = {
   motion: 'none',
   grade: 'none',
   transition: 'none',
-  intro: 'none',
+  // 片头标题卡默认开：成片第一帧就是标题，不至于直接进第一句台词
+  intro: 'title',
   // 背景音乐：文件放在 $DSH_HOME/sound-picture-desk/assets/bgm/，这里只存文件名
   bgm: '',
   bgmVolume: 0.18,
