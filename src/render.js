@@ -393,6 +393,20 @@ export const XFADE_PRESETS = new Set([
   'fade', 'fadeblack', 'dissolve', 'wipeleft', 'wiperight', 'circleopen', 'circleclose', 'smoothleft',
 ])
 
+/**
+ * 转场拼接：先切片，再转场，最后无损串起来。
+ *
+ * 早先的写法是「一次 filter_complex 把 n 路输入串成 xfade 链」。镜头一多，
+ * ffmpeg 得把所有 1080p 流同时解码进内存等 framesync：实测 40 路输入 0.02×–0.12×，
+ * 5 GB 内存、700 多个线程，390 秒的片子要跑将近一小时，最后被任务看门狗砍断。
+ *
+ * 现在改成三段式，每个 ffmpeg 只吃 1–2 路输入：
+ *   1) 每镜正文单独切出来（去掉末尾转场窗口），重编码一次；
+ *   2) 每对相邻镜头单独渲一个 fadeSeconds 的转场窗口；
+ *   3) 正文、转场交替排好，concat demuxer 直接 copy 拼成整片。
+ * 切片和转场互相独立，没有共享输入的隐式 split——上一版在一条图里给同一输入
+ * 做 head/body/tail 三个 trim，ffmpeg 会在第二个转场上死锁。
+ */
 export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds = 0.4, transition = 'fade', signal } = {}) {
   const kind = XFADE_PRESETS.has(transition) ? transition : 'fade'
   if (!shotPaths.length) throw new Error('没有可拼接的镜头')
@@ -401,60 +415,96 @@ export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds =
     return output
   }
 
-  // 早先的写法是「逐段两两合并」：第 i 次要重编码前 i 段，n 段就是 O(n²)，
-  // 23 段等于把整片重编码二十多遍。现在改成一次 filter_complex 把 n 段串起来，
-  // 只编码一遍。
   const durations = []
   for (const file of shotPaths) durations.push(await probeStreamDuration(file))
   if (durations.some(secs => !secs)) throw new Error('读不出镜头时长，没法排转场时间轴')
   const withAudio = await hasAudioStream(shotPaths[0])
 
-  const args = ['-y', '-hide_banner', '-loglevel', 'error']
-  for (const file of shotPaths) args.push('-i', file)
+  // 转场窗口不能吃穿最短的镜头：真遇到超短镜头就整体收窄，避免切出负长度。
+  const fade = Math.min(fadeSeconds, Math.min(...durations) * 0.4)
+  if (!(fade > 0)) throw new Error('转场时长比整片还长，没法拼接')
 
-  const chains = []
-  let last = '[0:v]'
-  let elapsed = durations[0]
-  for (let i = 1; i < shotPaths.length; i += 1) {
-    const out = `[v${i}]`
-    // 向下取整到微秒：offset + fade 必须落在前一段的真实时长内，向上取整会让 xfade 多吐一帧
-    const offset = Math.floor(Math.max(0, elapsed - fadeSeconds) * 1e6) / 1e6
-    chains.push(`${last}[${i}:v]xfade=transition=${kind}:duration=${fadeSeconds}:offset=${offset.toFixed(6)},format=yuv420p${out}`)
-    last = out
-    // 下一段的起点要在重叠之后继续累加
-    elapsed = offset + durations[i]
+  const pieceDir = join(workDir, 'fade')
+  await rm(pieceDir, { recursive: true, force: true })
+  await mkdir(pieceDir, { recursive: true })
+
+  const pieces = []
+  for (let i = 0; i < shotPaths.length; i += 1) {
+    const tag = String(i + 1).padStart(3, '0')
+    const body = join(pieceDir, `body-${tag}.mp4`)
+    // 每段转场会吃掉「前镜末尾 fade 秒」和「后镜开头 fade 秒」；首镜没有前镜、
+    // 尾镜没有后镜，所以正文只在内侧各让出 fade 秒，总长才等于 Σdur − (n−1)·fade。
+    const start = i === 0 ? 0 : fade
+    const end = i === shotPaths.length - 1 ? durations[i] : durations[i] - fade
+    await renderBodyPiece(shotPaths[i], body, start, end, withAudio, signal)
+    pieces.push(body)
+    if (i < shotPaths.length - 1) {
+      const trans = join(pieceDir, `trans-${tag}.mp4`)
+      await renderTransitionPiece(shotPaths[i], shotPaths[i + 1], durations[i], trans, kind, fade, withAudio, signal)
+      pieces.push(trans)
+    }
   }
 
-  if (withAudio) {
-    // 镜头里的音轨只有旁白本身那么长，视频却多了 SEGMENT_TAIL；不补齐的话
-    // acrossfade 按音轨长度串接，每段旁白会比画面提前 0.25 秒、越往后差越多。
-    // 先把每条音轨补静音/截断到该镜头的视频时长（和 xfade 用同一份 durations），
-    // 再串 acrossfade，音轨总长和每段起点就自动和视频一致了。
-    const padAudio = index => {
-      const dur = durations[index].toFixed(6)
-      return `apad=whole_dur=${dur},atrim=duration=${dur}`
-    }
-    chains.push(`[0:a]${padAudio(0)}[a0p]`)
-    let audioLast = '[a0p]'
-    for (let i = 1; i < shotPaths.length; i += 1) {
-      const out = `[a${i}]`
-      chains.push(`[${i}:a]${padAudio(i)}[a${i}p]`)
-      chains.push(`${audioLast}[a${i}p]acrossfade=d=${fadeSeconds}:c1=tri:c2=tri${out}`)
-      audioLast = out
-    }
-    args.push('-filter_complex', chains.join(';'), '-map', last, '-map', audioLast,
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
-  } else {
-    args.push('-filter_complex', chains.join(';'), '-map', last)
+  const listFile = join(pieceDir, 'concat.txt')
+  await writeFile(listFile, `${pieces.map(path => `file '${path.replace(/'/g, "'\\''")}'`).join('\n')}\n`, 'utf8')
+  const concatArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy']
+  if (withAudio) concatArgs.push('-c:a', 'copy')
+  concatArgs.push('-movflags', '+faststart', output)
+  try {
+    await run(FFMPEG, concatArgs, { signal })
+  } catch (err) {
+    if (signal?.aborted) throw err
+    // 切片参数有细微差异时 copy 会拼不起来（时间基/编码参数不完全一致），退回统一重编码。
+    const reencode = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile,
+      ...encoderArgsSync(), '-r', '30']
+    if (withAudio) reencode.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+    else reencode.push('-an')
+    reencode.push('-movflags', '+faststart', output)
+    await run(FFMPEG, reencode, { signal })
   }
-
-  // 映射了音轨后，ffmpeg 可能因为音轨末尾多出几个采样而给视频补一帧；
-  // 用「各段时长和 - 转场重叠」的理论总长收口，保证音轨和视频严格等长。
-  const total = durations.reduce((sum, secs) => sum + secs, 0) - (shotPaths.length - 1) * fadeSeconds
-  if (total <= 0) throw new Error('转场时长比整片还长，没法拼接')
-  args.push(...encoderArgsSync(), '-r', '30', '-t', total.toFixed(6), '-movflags', '+faststart', output)
-  await run(FFMPEG, args, { signal })
   return output
+}
+
+/** 切出单个镜头的正文段（首尾各让出转场窗口内侧的那一段），重编码成统一参数。 */
+async function renderBodyPiece(input, output, startSecs, endSecs, withAudio, signal) {
+  // trim/atrim 的 end 是绝对时间轴，别传成长度
+  const start = startSecs.toFixed(6)
+  const end = endSecs.toFixed(6)
+  const secs = (endSecs - startSecs).toFixed(6)
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', input,
+    '-vf', `trim=start=${start}:end=${end},setpts=PTS-STARTPTS,format=yuv420p`]
+  if (withAudio) args.push('-af', `atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS`)
+  args.push(...encoderArgsSync(), '-r', '30')
+  if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+  else args.push('-an')
+  args.push('-t', secs, '-movflags', '+faststart', output)
+  await run(FFMPEG, args, { signal, timeout: 10 * 60 * 1000 })
+}
+
+/** 渲一个转场窗口：前镜末尾 fade 秒 与 后镜开头 fade 秒 做 xfade。 */
+async function renderTransitionPiece(prev, next, prevDur, output, kind, fade, withAudio, signal) {
+  const f = fade.toFixed(6)
+  const start = Math.max(0, prevDur - fade).toFixed(6)
+  const chains = [
+    `[0:v]trim=start=${start}:duration=${f},setpts=PTS-STARTPTS[v0]`,
+    `[1:v]trim=start=0:duration=${f},setpts=PTS-STARTPTS[v1]`,
+    `[v0][v1]xfade=transition=${kind}:duration=${f}:offset=0,format=yuv420p[v]`,
+  ]
+  if (withAudio) {
+    chains.push(
+      `[0:a]atrim=start=${start}:duration=${f},asetpts=PTS-STARTPTS[a0]`,
+      `[1:a]atrim=start=0:duration=${f},asetpts=PTS-STARTPTS[a1]`,
+      `[a0][a1]acrossfade=d=${f}:c1=tri:c2=tri[a]`,
+    )
+  }
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', prev, '-i', next,
+    '-filter_complex', chains.join(';'), '-map', '[v]']
+  if (withAudio) args.push('-map', '[a]')
+  args.push(...encoderArgsSync(), '-r', '30')
+  if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+  else args.push('-an')
+  args.push('-t', f, '-movflags', '+faststart', output)
+  await run(FFMPEG, args, { signal, timeout: 5 * 60 * 1000 })
 }
 
 /**
