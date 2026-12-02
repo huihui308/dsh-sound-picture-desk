@@ -22,7 +22,7 @@ import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, fallbackSentencePrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
@@ -1508,7 +1508,8 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       const old = new Map((seg.shots ?? []).map(shot => [shot.text, shot]))
       const base = String(seg.imagePrompt || seg.text || '').trim()
       seg.shots = row.sentences.map((sentence, index) => {
-        const prompt = String(prompts[index] || (index === 0 ? base : `${sentence}。${base}`)).trim().slice(0, 300)
+        // 模型漏给某句时只用这一句自己的旁白兜底，别把整段描述复制到每一句
+        const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base)
         const prev = old.get(sentence)
         const keep = prev && prev.prompt === prompt && prev.imagePath
         return {

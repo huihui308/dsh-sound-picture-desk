@@ -99,3 +99,13 @@ test('一句一镜：批次输入带句子序号，逐句清洗按句数补齐',
   assert.deepEqual(got.get(0), ['一', '二'])
   assert.equal(got.has(1), false)
 })
+
+test('模型漏给某句时只用这一句旁白兜底，不复制整段描述', async () => {
+  const { fallbackSentencePrompt } = await import('../src/shots.js')
+  const base = '竖屏构图，帐中近景，一人立起，身后数人仰头看他，案上有刀鞘与羊骨。'
+  // 漏句时用这一句自己的旁白，而不是「句子 + 整段描述」→ 避免连续几张同一个画面
+  assert.equal(fallbackSentencePrompt('说完，把酒碗一放。', base), '说完，把酒碗一放。')
+  // 没有旁白时才退回段提示词
+  assert.equal(fallbackSentencePrompt('', base), base)
+  assert.equal(fallbackSentencePrompt('   ', '  一句话  '), '一句话')
+})
