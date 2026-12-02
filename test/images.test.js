@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import {
   buildPrompt, composePrompt, truncatePrompt,
   downloadImageUrl, isPrivateAddress, requestPinnedImage,
+  describeTransportError, generateImage,
 } from '../src/images.js'
 import { VISUAL_STYLES } from '../src/script.js'
 
@@ -167,5 +168,57 @@ test('图片下载请求真正连接已校验的固定 IP，而不是再次解�
     assert.equal(out.buffer.toString(), 'pinned-image')
   } finally {
     await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('连接层失败：本机端口没起时给出可照做的提示，而不是裸 fetch failed', () => {
+  const err = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:30021' },
+  })
+  const out = describeTransportError(err, 'http://127.0.0.1:30021/v1')
+  assert.ok(out, '应识别为连接层错误')
+  assert.match(out, /ECONNREFUSED|127\.0\.0\.1:30021/)
+  assert.match(out, /本机生图服务/)
+  assert.match(out, /补缺图/)
+})
+
+test('远程连接层失败：提示检查服务和网络，不提本机控制台', () => {
+  const err = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT 10.0.0.8:443' },
+  })
+  const out = describeTransportError(err, 'https://10.0.0.8/v1')
+  assert.match(out, /连接超时/)
+  assert.match(out, /补缺图/)
+  assert.doesNotMatch(out, /Gen Studio/)
+})
+
+test('非连接层错误不劫持（HTTP 报错原样返回 null）', () => {
+  assert.equal(describeTransportError(new Error('生图失败（HTTP 400）：bad prompt'), 'http://127.0.0.1:30021/v1'), null)
+  assert.equal(describeTransportError(new Error('平台生图超时（300 秒）'), 'https://api.example.com/v1'), null)
+})
+
+test('generateImage 把 fetch failed 的 cause 带到最终报错里', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async () => {
+    throw Object.assign(new TypeError('fetch failed'), {
+      cause: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:30021' },
+    })
+  }
+  try {
+    await assert.rejects(
+      generateImage(
+        { imageEndpoint: 'http://127.0.0.1:30021/v1', imageModel: 'qwen-image-2.1-turbo', visualStyle: 'cinematic' },
+        {},
+        { content: '一个人站在城楼上', width: 1152, height: 2048 },
+      ),
+      err => {
+        assert.match(err.message, /本机生图服务/)
+        assert.match(err.message, /ECONNREFUSED/)
+        assert.equal(err.code, 'ECONNREFUSED')
+        return true
+      },
+    )
+  } finally {
+    globalThis.fetch = original
   }
 })

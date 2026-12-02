@@ -248,6 +248,7 @@ function segmentSummary(row, index) {
         imagePath: shot.imagePath ?? null,
         imageAt: shot.imageAt ?? null,
         imageSize: shot.imageSize ?? null,
+        lastPrompt: shot.lastPrompt ?? null,
         error: shot.error ?? null,
       }))
       : [],
@@ -1654,6 +1655,8 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
             hit.imagePath = `images/${name}`
             hit.imageAt = Date.now()
             hit.imageSize = `${norm.width}×${norm.height}`
+            // 每张图单独记住这次实际用的提示词，重出后还能点开对比/修改
+            hit.lastPrompt = content.slice(0, 800)
             hit.error = error
           }
           // 段上的代表图始终指第一张；没有第一张时用当前这张顶上
@@ -1727,8 +1730,12 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
   }, { timeoutMs: 60 * 60 * 1000 })
 }
 
-/** 重出某一句的画面：只画这一张，不动同段其他句。 */
-async function startOneShot(store, secrets, itemId, segId, shotId, note) {
+/**
+ * 重出某一句的画面：只画这一张，不动同段其他句。
+ * promptOverride 是用户在「提示词」里改过的正文；给了就以它为准并写回该句，
+ * 下次直接点「重出」也继续用新提示词，而不是退回模型原来写的那句。
+ */
+async function startOneShot(store, secrets, itemId, segId, shotId, note, promptOverride = '') {
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)
@@ -1740,7 +1747,8 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note) {
   const height = Number(settings.imageHeight) || 2048
   return startTask(itemId, 'image', 1, async ({ report, signal }) => {
     report(0, '正在重出这一句…')
-    const base = String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
+    const override = String(promptOverride ?? '').trim().slice(0, 1200)
+    const base = override || String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
     const content = fix ? `画面要求：${fix}。${base}${anchorHint(item, base)}` : `${base}${anchorHint(item, base)}`
     const norm = await withTransientRetry(async () => {
@@ -1759,6 +1767,8 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note) {
         hit.imagePath = `images/${name}`
         hit.imageAt = Date.now()
         hit.imageSize = `${norm.width}×${norm.height}`
+        if (override) hit.prompt = override
+        hit.lastPrompt = content.slice(0, 800)
         hit.error = norm.turned ? `模型返回了横图（${norm.width}×${norm.height}），建议重出` : null
       }
       if (row && (!row.imagePath || shot.idx === 0)) {
@@ -1921,25 +1931,20 @@ function mentionsAnchor(row, prompt) {
 /**
  * 拼进 prompt 的形象约束。
  *
- * 以前把所有定稿参考无条件拼进去：空镜也会画进同一个士兵，两个阵营的士兵还会同时出现。
- * 现在先找 prompt 点名的参考（名字/关键词），点名了就只拼这些；一个都没点名才退回原来的宽匹配。
+ * 只拼 prompt 点名的参考（人物名字/关键词、场景名或别名）。
+ *
+ * 以前没点名时会退回「宽匹配」：只要句子里出现「他 / 一名 / 数人」这类泛称，
+ * 就把所有定稿人物一起塞进去。而人物描述动辄一两百字，几十字的画面描述被压成
+ * 配角，模型只好把点到的角色排成一排交差——同一张「四人并排」反复出现在不同
+ * 镜头里，画面和旁白自然对不上。人物的长相约束宁缺毋滥：没点名就不拼。
  */
 function anchorHint(item, prompt = '') {
   const approved = (item.anchors ?? []).filter(row => row.approved && row.desc)
   if (!approved.length) return ''
   const body = String(prompt || '').trim()
-  let picked = approved
-  if (body) {
-    const named = approved.filter(row => mentionsAnchor(row, body)
-      || (row.kind !== 'person' && [...sceneAliases(row)].some(alias => body.includes(alias))))
-    if (named.length) picked = named
-    else {
-      picked = approved.filter(row => {
-        if (row.kind === 'person') return /士兵|守军|炮手|军官|司令|营长|连长|排长|团长|他|她|一名|两名|三名|几名|众人|人群/.test(body)
-        return [...sceneAliases(row)].some(alias => body.includes(alias))
-      })
-    }
-  }
+  if (!body) return ''
+  const picked = approved.filter(row => mentionsAnchor(row, body)
+    || (row.kind !== 'person' && [...sceneAliases(row)].some(alias => body.includes(alias))))
   if (!picked.length) return ''
   return `；关键形象必须与下列设定一致：${picked.map(row => `${row.name}（${row.desc}）`).join('；')}`
 }
@@ -3143,7 +3148,11 @@ async function route(ctx, store, req, res) {
       const segId = String(body.segId ?? '')
       const shotId = String(body.shotId ?? '')
       if (!segId || !shotId) throw Object.assign(new Error('缺少分段或句子 id'), { status: 400 })
-      await startOneShot(store, secrets, id, segId, shotId, typeof body.note === 'string' ? body.note : '')
+      await startOneShot(
+        store, secrets, id, segId, shotId,
+        typeof body.note === 'string' ? body.note : '',
+        typeof body.prompt === 'string' ? body.prompt : '',
+      )
       return json(res, 200, { task: publicTask(id) })
     }
     case 'shots/apply': {

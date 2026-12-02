@@ -17,7 +17,7 @@ async function makePng(file) {
   return (await readFile(file)).toString('base64')
 }
 
-async function mountHost({ itemId, segments, settings = {}, fake }) {
+async function mountHost({ itemId, segments, settings = {}, anchors = [], fake }) {
   const home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-image-batch-'))
   const saved = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME }
   process.env.HOME = home
@@ -38,6 +38,7 @@ async function mountHost({ itemId, segments, settings = {}, fake }) {
       updatedAt: now,
       log: [],
       settings: { shotMode: 'sentence', imageModel: 'fake', imageWidth: 1152, imageHeight: 2048, ...settings },
+      anchors,
       segments,
     }],
   }))
@@ -72,7 +73,7 @@ async function mountHost({ itemId, segments, settings = {}, fake }) {
 }
 
 function fakeImageServer(b64, { delayMs = 0, failFirst = 0 } = {}) {
-  const stats = { requests: 0, active: 0, maxActive: 0, failures: 0 }
+  const stats = { requests: 0, active: 0, maxActive: 0, failures: 0, bodies: [] }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk })
@@ -83,6 +84,7 @@ function fakeImageServer(b64, { delayMs = 0, failFirst = 0 } = {}) {
         return
       }
       stats.requests += 1
+      try { stats.bodies.push(JSON.parse(body)) } catch { stats.bodies.push(null) }
       if (failFirst > 0 && stats.failures < failFirst) {
         stats.failures += 1
         res.statusCode = 500
@@ -266,6 +268,78 @@ test('补图只画缺的：已有的分镜不重新请求', { timeout: 90_000 },
         assert.match(row.imagePath, new RegExp(`^images/s00${i + 1}-${k + 1}\\.png$`))
       }
     }
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('单句重出按用户改过的提示词生成，并把新提示词写回这一句', { timeout: 90_000 }, async () => {
+  const b64 = await makePng(join(tmpdir(), `fake-one-prompt-${process.pid}.png`))
+  const fake = fakeImageServer(b64)
+  await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
+  const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
+  const itemId = 'bk_image_one_prompt'
+  const segments = [{
+    id: 'seg_1',
+    idx: 0,
+    text: '第1段第一句。',
+    imagePrompt: '',
+    shots: [shot(1, 1, { imagePath: 'images/s001-1.png' })],
+  }]
+  const host = await mountHost({ itemId, segments, settings: { imageEndpoint: endpoint }, fake: { close: fake.server.close.bind(fake.server) } })
+  try {
+    // UI 的「提示词」编辑器走的就是这条请求：prompt 覆盖原提示词
+    const started = await fetch(host.base + '/image/shot', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: itemId, segId: 'seg_1', shotId: 'shot_1_1', prompt: '雪夜孤城，城墙下只有一盏灯' }),
+    })
+    assert.equal(started.status, 200)
+    const { taskOf } = await import('../src/jobs.js')
+    const result = await taskOf(itemId).promise
+    assert.equal(result.ok, true, result.error)
+
+    assert.equal(fake.stats.requests, 1)
+    assert.match(fake.stats.bodies[0].prompt, /雪夜孤城，城墙下只有一盏灯/)
+    const state = JSON.parse(await readFile(join(host.home, 'sound-picture-desk', 'state.json'), 'utf8'))
+    const saved = state.items[0].segments[0].shots[0]
+    assert.equal(saved.prompt, '雪夜孤城，城墙下只有一盏灯', '改过的提示词要写回这一句')
+    assert.match(saved.lastPrompt, /雪夜孤城/, '要记下这张图实际用的提示词')
+    assert.equal(saved.imagePath, 'images/s001-1.png')
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才不会整排站人）', { timeout: 90_000 }, async () => {
+  const b64 = await makePng(join(tmpdir(), `fake-anchor-hint-${process.pid}.png`))
+  const fake = fakeImageServer(b64)
+  await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
+  const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
+  const itemId = 'bk_image_anchor_hint'
+  const segments = [
+    { id: 'seg_1', idx: 0, text: '他站上城楼。', imagePrompt: '', shots: [shot(1, 1, { prompt: '他站在城楼上，望向远处' })] },
+    { id: 'seg_2', idx: 1, text: '班超站上城楼。', imagePrompt: '', shots: [shot(2, 1, { prompt: '班超站在城楼上，手握刀柄' })] },
+  ]
+  const anchors = [
+    { id: 'anc_ban', name: '班超', kind: 'person', desc: '班超的独特长相-SKIN-BAN', approved: 'anchors/ban.png', keywords: [] },
+    { id: 'anc_dou', name: '窦固', kind: 'person', desc: '窦固的独特长相-SKIN-DOU', approved: 'anchors/dou.png', keywords: [] },
+  ]
+  const host = await mountHost({ itemId, segments, settings: { imageEndpoint: endpoint }, anchors, fake: { close: fake.server.close.bind(fake.server) } })
+  try {
+    const started = await fetch(host.base + '/image', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: itemId }),
+    })
+    assert.equal(started.status, 200)
+    const { taskOf } = await import('../src/jobs.js')
+    const result = await taskOf(itemId).promise
+    assert.equal(result.ok, true, result.error)
+
+    const byText = new Map(fake.stats.bodies.map(body => [body.prompt.includes('手握刀柄') ? 'named' : 'pronoun', body.prompt]))
+    // 只说「他」：不带任何人物长相设定，尤其不能把所有人都塞进来
+    assert.doesNotMatch(byText.get('pronoun'), /班超的独特长相|窦固的独特长相/)
+    // 点名了班超：只带班超，不带同项目的其他角色
+    assert.match(byText.get('named'), /班超的独特长相/)
+    assert.doesNotMatch(byText.get('named'), /窦固的独特长相/)
   } finally {
     await host.cleanup()
   }

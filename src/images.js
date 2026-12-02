@@ -198,6 +198,42 @@ function describeFailure(status, raw, endpoint) {
   return `生图失败（HTTP ${status}）：${message || raw.slice(0, 160)}`
 }
 
+/**
+ * 连接层失败（fetch 抛 TypeError: fetch failed）没有 HTTP 状态码，真实原因
+ * 藏在 err.cause.code 里。原样往上抛，界面只剩「fetch failed」，用户不知道
+ * 是服务没起、网络断了还是地址填错。这里翻成能直接照做的话。
+ */
+const TRANSPORT_HINTS = {
+  ECONNREFUSED: '本机生图服务没有在监听这个端口',
+  ECONNRESET: '连接被服务端重置',
+  ETIMEDOUT: '连接超时',
+  ENOTFOUND: '生图地址的域名解析失败',
+  EAI_AGAIN: '域名解析超时',
+  EPIPE: '连接被对端关闭',
+  EHOSTUNREACH: '主机不可达',
+  ENETUNREACH: '网络不可达',
+  UND_ERR_CONNECT_TIMEOUT: '连接超时',
+  UND_ERR_SOCKET: '连接被服务端关闭',
+}
+
+export function describeTransportError(err, endpoint) {
+  const cause = err?.cause
+  const code = String(cause?.code ?? err?.code ?? '').toUpperCase()
+  const text = [
+    err?.message,
+    cause?.message,
+    code,
+  ].filter(Boolean).join(' ')
+  if (!/fetch failed|socket hang up|other side closed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|EHOSTUNREACH|ENETUNREACH|UND_ERR/i.test(text)) return null
+  const detail = String(cause?.message || err?.message || code || '未知网络错误').slice(0, 160)
+  const hint = TRANSPORT_HINTS[code] ?? '网络连接失败'
+  const local = isLocalEndpoint(endpoint)
+  if (local) {
+    return `${hint}（${detail}）。本机生图服务 ${trimSlash(endpoint)} 不可达：先在 Gen Studio 控制台（127.0.0.1:8090）或 serve_api.sh 启动 Qwen-Image，再点「补缺图」；也可以在设置里换成平台通道。`
+  }
+  return `${hint}：连不上生图服务 ${trimSlash(endpoint)}（${detail}）。确认服务在跑、地址和网络可达后，再点「补缺图」。`
+}
+
 function isLocalEndpoint(endpoint) {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(String(endpoint ?? ''))
 }
@@ -593,18 +629,25 @@ export async function generateImage(settings, secrets, { content, spec, width, h
     : buildPrompt(content, settings.visualStyle, { width, height })
   const prompt = attachCharacter(rawPrompt, settings.character)
   const refs = Array.isArray(references) ? references.filter(Boolean).slice(0, 2) : []
-  // 只有本机 Qwen 原生接口吃参考图；平台通道忽略参考图，走原来的协议。
-  if (refs.length && isLocalEndpoint(endpoint) && !isMinimaxNativeModel(model)) {
-    try {
-      return await generateLocalReference({ endpoint, prompt, references: refs, width, height, seed, signal })
-    } catch (err) {
-      // 参考图失败就退回纯文生图：照片是加分项，不能把整张图卡死
-      console.warn?.('[sound-picture-desk] 参考图生图失败，退回文生图：', err?.message ?? err)
+  try {
+    // 只有本机 Qwen 原生接口吃参考图；平台通道忽略参考图，走原来的协议。
+    if (refs.length && isLocalEndpoint(endpoint) && !isMinimaxNativeModel(model)) {
+      try {
+        return await generateLocalReference({ endpoint, prompt, references: refs, width, height, seed, signal })
+      } catch (err) {
+        // 参考图失败就退回纯文生图：照片是加分项，不能把整张图卡死
+        console.warn?.('[sound-picture-desk] 参考图生图失败，退回文生图：', err?.message ?? err)
+      }
     }
+    return isMinimaxNativeModel(model)
+      ? await generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
+      : await generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal })
+  } catch (err) {
+    // 连接层错误没有状态码，把 cause 里的真实原因翻成人话再往上抛
+    const friendly = describeTransportError(err, endpoint)
+    if (friendly) throw Object.assign(new Error(friendly), { code: err?.cause?.code ?? err?.code })
+    throw err
   }
-  return isMinimaxNativeModel(model)
-    ? generateMinimaxNative({ endpoint, key, model, prompt, suffix: style.suffix, width, height, signal })
-    : generatePlatform({ endpoint, key, model, prompt, width, height, seed, signal })
 }
 
 /**

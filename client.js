@@ -55,6 +55,8 @@ window.__ModuleLoader__.load({
 .sd-shotempty{width:100px;height:178px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;border:1px dashed var(--dsw-alias-border-l1)}
 .sd-shottext{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .sd-shotbtn{font-size:10px;padding:1px 5px;align-self:flex-start}
+.sd-shotbtns{display:flex;gap:4px;flex-wrap:wrap}
+.sd-shotprompt{flex:1 1 100%;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:9px 10px;margin-top:2px}
 .sd-shotmeta{display:flex;gap:4px;align-items:center;font-size:10px;color:var(--dsw-alias-label-tertiary)}
 .sd-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .sd-card-top{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
@@ -5456,12 +5458,18 @@ window.__ModuleLoader__.load({
       const [text, setText] = useState(seg.text)
       const [prompt, setPrompt] = useState(seg.imagePrompt)
       const [note, setNote] = useState('')
+      // 每句一条提示词：点图下的「提示词」打开，改完只重画这一张
+      const [editShotId, setEditShotId] = useState(null)
+      const [promptDraft, setPromptDraft] = useState('')
       const [saveError, setSaveError] = useState(null)
       const dirty = mode === 'script' && (text !== seg.text || prompt !== seg.imagePrompt)
       // 图页没有保存按钮：输入框里的提示词和上次保存的不同，就还算未保存
       const imageDirty = mode === 'image' && prompt !== seg.imagePrompt
       const shots = Array.isArray(seg.shots) ? seg.shots : []
       const hasShots = shots.length > 0
+      const editingShot = editShotId ? shots.find(shot => shot.id === editShotId) ?? null : null
+      // 这句上次实际用的提示词；老数据没有 lastPrompt 就退回模型写的画面描述
+      const shotPromptText = shot => shot.lastPrompt || shot.prompt || seg.imagePrompt || shot.text || ''
 
       useEffect(() => { setText(seg.text) }, [seg.text])
       useEffect(() => { setPrompt(seg.imagePrompt) }, [seg.imagePrompt])
@@ -5512,13 +5520,27 @@ window.__ModuleLoader__.load({
                 })
                 : h('div', { className: 'sd-shotempty' }, '无图'),
               h('div', { className: 'sd-shottext', title: shot.text }, shot.text),
-              h('button', {
-                className: 'sd-btn sd-shotbtn',
-                'data-kind': shot.imagePath ? 'ghost' : 'primary',
-                type: 'button',
-                disabled: disabled || seg.imageLocked,
-                onClick: () => onAction('image/shot', { id: item.id, segId: seg.id, shotId: shot.id }, null),
-              }, shot.imagePath ? '重出' : '出图'))))
+              h('div', { className: 'sd-shotbtns' },
+                h('button', {
+                  className: 'sd-btn sd-shotbtn',
+                  'data-kind': shot.imagePath ? 'ghost' : 'primary',
+                  type: 'button',
+                  disabled: disabled || seg.imageLocked,
+                  title: '用原提示词直接重画这一张',
+                  onClick: () => onAction('image/shot', { id: item.id, segId: seg.id, shotId: shot.id }, null),
+                }, shot.imagePath ? '重出' : '出图'),
+                h('button', {
+                  className: 'sd-btn sd-shotbtn',
+                  'data-kind': editingShot?.id === shot.id ? 'primary' : 'ghost',
+                  type: 'button',
+                  disabled,
+                  title: '查看并修改这一张上次用的提示词',
+                  onClick: () => {
+                    if (editingShot?.id === shot.id) { setEditShotId(null); return }
+                    setEditShotId(shot.id)
+                    setPromptDraft(shotPromptText(shot))
+                  },
+                }, '提示词')))))
             : seg.imagePath
               ? h('img', {
                 className: onZoom ? 'sd-thumb sd-imgzoom' : 'sd-thumb',
@@ -5528,6 +5550,34 @@ window.__ModuleLoader__.load({
                 onClick: () => onZoom?.(null),
               })
               : h('div', { className: 'sd-thumb-empty' }, '无图'),
+        // 每张图自己的提示词：点图下「提示词」展开，改完只重画这一张。
+        mode === 'image' && editingShot
+          ? h('div', { className: 'sd-shotprompt' },
+            h('div', { className: 'sd-hint', title: editingShot.text },
+              `第 ${editingShot.idx + 1} 句 · 这张图上次用的提示词（改完只重画这一张）`),
+            h('textarea', {
+              className: 'sd-readprompt sd-editable',
+              value: promptDraft, rows: 3,
+              placeholder: '这一张的画面描述',
+              'aria-label': `第 ${seg.idx + 1} 段第 ${editingShot.idx + 1} 句的提示词`,
+              onChange: event => setPromptDraft(event.target.value),
+            }),
+            h('div', { className: 'sd-card-foot', style: { marginTop: 6 } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                disabled: disabled || seg.imageLocked || !promptDraft.trim(),
+                onClick: () => {
+                  onAction('image/shot', {
+                    id: item.id, segId: seg.id, shotId: editingShot.id, prompt: promptDraft,
+                  }, null)
+                  setEditShotId(null)
+                },
+              }, `按新提示词重画第 ${editingShot.idx + 1} 句`),
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                onClick: () => setEditShotId(null),
+              }, '取消')))
+          : null,
         // 候选图：同一段一次出几张，挑一张定稿。一句一镜没有「段图」概念，先不显示。
         mode !== 'image' || hasShots
           ? null
@@ -5581,7 +5631,7 @@ window.__ModuleLoader__.load({
             : h('div', { className: 'sd-readtext' }, seg.text),
 
           mode === 'image' && hasShots
-            ? h('div', { className: 'sd-hint' }, '画面按句生成，每句一条提示词；要改就点某句的「重出」，在下面写意见。')
+            ? h('div', { className: 'sd-hint' }, '画面按句生成；点某句的「提示词」可以看并改这张图上次用的提示词，再只重画这一张。')
             : mode === 'image'
             ? h('textarea', {
               className: 'sd-readprompt sd-editable',
