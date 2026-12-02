@@ -2,7 +2,8 @@
 // 只用 ffmpeg/ffprobe，全部走 execFile（不经 shell），路径里的空格和引号不会出事。
 import { execFile } from 'node:child_process'
 
-import { CPU_ENCODER_ARGS, encoderArgsSync, isHardwareBroken, isHardwareEncoderFailure, markHardwareBroken, resolveEncoder } from './encoders.js'
+import { CPU_ENCODER_ARGS, encoderArgsSync, encoderIdSync, isHardwareBroken, isHardwareEncoderFailure, markHardwareBroken, resolveEncoder } from './encoders.js'
+import { splitSentences } from './sentences.js'
 import { mkdir, rm, writeFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -185,6 +186,17 @@ const GRADES = {
   film: 'eq=contrast=1.08:saturation=.9:gamma_r=1.03:gamma_b=1.02,vignette=PI/5',
 }
 
+/**
+ * 全局 latch 让这版实际走 CPU，但缓存编码器仍是硬件：必须记账，
+ * 否则 TTL 过期后拼接会误用 -c copy，成片混入两种编码流。
+ */
+function noteGlobalCpuFallback(onHardwareFallback) {
+  if (!isHardwareBroken() || encoderIdSync() === 'libx264') return
+  try {
+    onHardwareFallback?.()
+  } catch {}
+}
+
 export async function renderShot({ image, audio, output, seconds, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
   await resolveEncoder()
   const w = even(width)
@@ -235,6 +247,8 @@ export async function renderShot({ image, audio, output, seconds, width, height,
     '-movflags', '+faststart',
     output,
   )
+  // 开始时就处于全局降级窗口（别的项目刚把硬件标记成坏）：这版也要记入混编码
+  noteGlobalCpuFallback(onHardwareFallback)
   try {
     await run(FFMPEG, args, { signal })
   } catch (err) {
@@ -307,6 +321,7 @@ export async function renderShotClip({ image, output, frames, width, height, ken
   }
 
   args.push(...encoderArgsSync(), '-r', '30', '-frames:v', String(count), '-an', output)
+  noteGlobalCpuFallback(onHardwareFallback)
   try {
     await run(FFMPEG, args, { signal })
   } catch (err) {
@@ -509,7 +524,10 @@ export function segmentSpan(audioSecs) {
  * - 转场会让相邻两段重叠，所以每段之后要减掉 overlap
  * - 片头会让整片往后挪，所有时间加 offset
  */
-export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } = {}) {
+/** 字幕行宽：中文 17 个汉字，英文 42 个字符（约两行 21 词的节奏）。 */
+export const CUE_MAX_CHARS = { zh: 17, en: 42 }
+
+export function layoutCues(segments, maxChars = CUE_MAX_CHARS.zh, { overlap = 0, offset = 0, language = 'zh' } = {}) {
   const cues = []
   let cursor = offset
   for (const row of segments) {
@@ -526,7 +544,7 @@ export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } 
         cues.push({ start: cursor + start, end: cursor + end, text: cueText })
       }
     } else if (text) {
-      const parts = splitCues(text, maxChars)
+      const parts = splitCues(text, maxChars, language)
       const totalChars = parts.reduce((sum, part) => sum + part.length, 0) || 1
       let at = cursor
       for (const part of parts) {
@@ -540,14 +558,23 @@ export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } 
   return cues
 }
 
-/** 按句末标点切短句，单句过长再按逗号切，保证一块不超过两行。 */
-function splitCues(text, maxChars) {
+/** 按句末标点切短句，单句过长再按语言规则切，保证一块不超过一行。 */
+function splitCues(text, maxChars, language = 'zh') {
   const cues = []
-  for (const sentence of String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]) {
+  // 英文复用写稿时的切句规则：3.5 / U.S. 这类句点不会被误当成句末
+  const sentences = language === 'en'
+    ? splitSentences(text)
+    : String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]
+  for (const sentence of sentences) {
     const head = sentence.trim()
     if (!head) continue
     if (head.length <= maxChars) {
       cues.push(head)
+      continue
+    }
+    if (language === 'en') {
+      // 英文只能按单词断，绝不切单词中间
+      cues.push(...wrapEnglishWords(head, maxChars))
       continue
     }
     let current = ''
@@ -568,30 +595,61 @@ function splitCues(text, maxChars) {
   return cues.length ? cues : [String(text).trim()]
 }
 
+/** 把一段英文按单词折行，返回每一行的文本（行内不切断单词）。 */
+function wrapEnglishWords(text, maxChars) {
+  const lines = []
+  let current = ''
+  for (const word of String(text).trim().split(/\s+/)) {
+    if (!word) continue
+    // 单个超长词（URL / 连字符）没有空格可断，只能硬切，但这是罕见兜底
+    if (word.length > maxChars) {
+      if (current) {
+        lines.push(current)
+        current = ''
+      }
+      for (let i = 0; i < word.length; i += maxChars) lines.push(word.slice(i, i + maxChars))
+      continue
+    }
+    const next = current ? `${current} ${word}` : word
+    if (next.length > maxChars) {
+      lines.push(current)
+      current = word
+    } else {
+      current = next
+    }
+  }
+  if (current) lines.push(current)
+  return lines.length ? lines : [String(text).trim()]
+}
+
 /** 按分段拼一条 SRT。 */
 export function buildSrt(segments, options = {}) {
-  return layoutCues(segments, 17, options)
+  const language = options.language === 'en' ? 'en' : 'zh'
+  const maxChars = CUE_MAX_CHARS[language]
+  return layoutCues(segments, maxChars, { ...options, language })
     .map((cue, index) => [
       String(index + 1),
       `${srtTime(cue.start)} --> ${srtTime(cue.end)}`,
-      wrapCue(cue.text),
+      wrapCue(cue.text, maxChars, language),
       '',
     ].join('\n'))
     .join('\n')
 }
 
-function wrapCue(text) {
-  const maxChars = 17
+function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
+  const source = String(text)
+  if (language === 'en') return wrapEnglishWords(source, maxChars).join('\n')
   const lines = []
   // 先按句末标点断句，标点跟着前一句走，不会单独占一行
-  for (const sentence of String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]) {
+  for (const sentence of source.match(/[^。！？…]+[。！？…]*/g) ?? [source]) {
     const head = sentence.trim()
     if (!head) continue
     if (head.length <= maxChars) {
       lines.push(head)
       continue
     }
-    // 单句过长，按逗号一档再分
+    // 单句过长，按逗号一档再分；没有标点的长分句再按 maxChars 硬切。
+    // 一句一镜的 cue 直接来自 shot.text，不经过 splitCues，这里必须兜住，否则 ASS 不自动折行会溢出。
     let current = ''
     for (const part of head.match(/[^，、；：]+[，、；：]?/g) ?? [head]) {
       if (current && current.length + part.length > maxChars) {
@@ -599,6 +657,10 @@ function wrapCue(text) {
         current = part
       } else {
         current += part
+      }
+      while (current.length > maxChars) {
+        lines.push(current.slice(0, maxChars))
+        current = current.slice(maxChars)
       }
     }
     if (current) lines.push(current)
@@ -620,8 +682,13 @@ function assTime(seconds) {
  * 烧录用 ASS：必须在文件头写 PlayResX/PlayResY，否则 libass 会按默认 384×288
  * 排版，字号被放大数倍、位置跑到画面外。
  */
-export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0 } = {}) {
-  const fontSize = Math.round(Math.min(width, height) * 0.052)
+export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0, language = 'zh' } = {}) {
+  const lang = language === 'en' ? 'en' : 'zh'
+  // 英文字幕用拉丁字体：WenQuanYi 有拉丁字形，但字重和标点间距是按中文调的。
+  // 行宽跟着画幅走：横屏 42 字符是字幕行业惯例，竖屏 42 字符会横向溢出。
+  const maxChars = lang === 'en' ? (width > height ? CUE_MAX_CHARS.en : 30) : CUE_MAX_CHARS.zh
+  const font = lang === 'en' ? 'DejaVu Sans' : 'WenQuanYi Zen Hei'
+  const fontSize = Math.round(Math.min(width, height) * (lang === 'en' ? 0.048 : 0.052))
   const marginV = Math.round(height * 0.125)
   const marginH = Math.round(width * 0.075)
   const head = [
@@ -634,13 +701,13 @@ export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, o
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,WenQuanYi Zen Hei,${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(fontSize * 0.06))},0,2,${marginH},${marginH},${marginV},1`,
+    `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(fontSize * 0.06))},0,2,${marginH},${marginH},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ]
-  const events = layoutCues(segments, 17, { overlap, offset }).map(cue =>
-    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(cue.text).split('\n').join('\\N')}`)
+  const events = layoutCues(segments, maxChars, { overlap, offset, language: lang }).map(cue =>
+    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(cue.text, maxChars, lang).split('\n').join('\\N')}`)
   return `${head.concat(events).join('\n')}\n`
 }
 
@@ -660,9 +727,56 @@ export async function burnSubtitles(input, subtitleFile, output, { signal } = {}
   return output
 }
 
+/**
+ * 把背景音乐铺到成片底下：循环 BGM 到片子长度，首尾淡入淡出；
+ * duck=true 时用旁白做 sidechain，旁白一响音乐自动压低（不用手调音量关键帧）。
+ */
+export async function mixBackgroundMusic(input, output, { file, volume = 0.18, duck = true, duration, signal } = {}) {
+  const secs = Number(duration) > 0 ? Number(duration) : await probeDuration(input)
+  if (!secs) throw new Error('读不出成片时长，没法混背景音乐')
+  const vol = Math.max(0, Math.min(1, Number(volume) || 0))
+  const fadeIn = Math.min(2, Math.max(0.3, secs / 10))
+  const fadeOut = Math.min(3, Math.max(0.5, secs / 5))
+  const fadeOutStart = Math.max(0, secs - fadeOut)
+  // 两条链统一成 44.1k 立体声浮点，sidechaincompress / amix 才不会因采样格式不同拒绝
+  const format = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo'
+  const chains = [
+    `[1:a]${format},volume=${vol.toFixed(3)},atrim=duration=${secs.toFixed(3)},asetpts=PTS-STARTPTS,`
+      + `afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(2)}[bgm]`,
+  ]
+  if (duck) {
+    chains.push(`[0:a]${format},asplit=2[voice][sc]`)
+    chains.push('[bgm][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[ducked]')
+    chains.push('[voice][ducked]amix=inputs=2:duration=first:normalize=0[aout]')
+  } else {
+    chains.push(`[0:a]${format}[voice]`)
+    chains.push('[voice][bgm]amix=inputs=2:duration=first:normalize=0[aout]')
+  }
+  await run(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', input,
+    // BGM 比片子短时循环；最后用 -t / atrim 收到片子长度
+    '-stream_loop', '-1', '-i', file,
+    '-filter_complex', chains.join(';'),
+    '-map', '0:v:0', '-map', '[aout]',
+    '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+    '-t', secs.toFixed(3),
+    '-movflags', '+faststart',
+    output,
+  ], { signal })
+  return output
+}
+
 /** ffmpeg 的 filter 参数里，盘符和冒号要转义。 */
 function escapeFilterPath(path) {
-  return String(path).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
+  // ffmpeg 的 filtergraph 有两级解析：冒号要两个反斜杠，单引号要三个；
+  // , ; [ ] 也是语法字符，必须加反斜杠，否则目录名含这些字符时 subtitles= 会被截断。
+  return String(path)
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\\\:')
+    .replace(/'/g, "\\\\\\'")
+    .replace(/([,;\[\]])/g, '\\$1')
 }
 
 export async function listShots(dir) {

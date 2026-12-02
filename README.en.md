@@ -6,7 +6,7 @@
 
 Turn a topic, a slice of history, or a book into a vertical narrated video: script → character references → voice → images → final cut, all inside one panel.
 
-It is a plugin for [DeepSeek Harness](https://github.com/deepseek-ai) (DSH). No editing software involved — it outputs a 1080×1920 `.mp4` plus an `.srt` subtitle file, then builds ready-to-upload publish packages (copy, cover, checklist) for Xiaohongshu and X.
+It is a plugin for [DeepSeek Harness](https://github.com/deepseek-ai) (DSH). No editing software involved — it outputs a 1080×1920 (or 1920×1080 for long-form) `.mp4` plus an `.srt` subtitle file, then builds ready-to-upload publish packages (copy, cover, checklist) for Xiaohongshu, X and YouTube.
 
 <p align="center">
   <img src="docs/assets/panel-overview.jpg" width="31%" alt="Panel overview">
@@ -138,14 +138,15 @@ This tab only picks the voice — bulk dubbing happens in the final step.
 
 ### ⑤ Storyboard
 
-Choose **visual style** (cinematic / gongbi / comic / ink / dark mystery) and **aspect ratio**, then **Generate images**.
+Choose **visual style** (cinematic / gongbi / comic / ink / dark mystery) and **aspect ratio**, then **Fill missing images**. It only requests shots that have no image yet; to overwrite existing images, click **Regenerate all**.
 
+- Generation runs 3 shots in parallel by default, with automatic backoff/retry on 500s, rate limits and timeouts. Failed shots are marked; click **Fill missing images** again to retry only those.
 - **Preview 5 styles** renders the same line in all five styles so you can pick before batch generation.
-- Regenerate any single shot. Click an image for a zoomable viewer.
+- Regenerate any single segment. Click an image for a zoomable viewer. When **one shot per sentence** is on, each sub-shot can be regenerated separately.
 
 ### ⑥ Final cut
 
-Click **Dub and render**: missing audio is filled in first, then shots are rendered, concatenated, and subtitled — all in one pass.
+Click **Dub and render**: missing audio is filled in first (2–3 segments in parallel), then shots are rendered, concatenated, and subtitled — all in one pass. English projects wrap subtitles by word (about 42 characters per line in 16:9, 30 in 9:16) and use a Latin font; Chinese keeps 17 characters per line.
 
 **Effects** (applied at render time):
 
@@ -155,6 +156,7 @@ Click **Dub and render**: missing audio is filled in first, then shots are rende
 | Grade | none / warm / cool / film | ffmpeg colorbalance + eq; film adds a vignette |
 | Transition | cut / fade / through black / dissolve / wipe left / circle open | xfade + acrossfade; requires re-encoding |
 | Intro | none / title card | HyperFrames renders an HTML title card (3 s) with the project title |
+| Background music | none / files under `assets/bgm/` | Loops across the whole film with fade in/out; sidechain automatically ducks it under narration; volume 10/18/25/35% |
 | Parallel render | auto / 1 / 2 / 4 / 8 workers | Renders several shots at once. Auto mode derives from the logical core count (one worker per 4 cores, clamped to 1–8) |
 
 **Rendering prefers a hardware encoder** — Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD AMF — and falls back to CPU when none is usable. The active encoder is shown at the bottom of this tab.
@@ -167,16 +169,30 @@ Preview the result in place, or **Export** to a chosen folder (defaults to `~/Do
 
 ---
 
-## ⑦ Publish (Xiaohongshu / X)
+## Long-form (YouTube)
 
-After the final cut, open the separate **Publish** entry. It never logs into a platform and never posts for you:
+Besides vertical short videos, the plugin can produce a 10–30 minute history documentary in 16:9:
 
-- Two clickable platform tabs. Each page has its own **Generate** action. X generates a **main post + reply thread** with 280 weighted characters per post; each post can be edited, copied, or added/removed, and a **60-second main-post clip** can be cut from any segment start (`x/video-60s.mp4`). Xiaohongshu generates title / body / topics plus **3:4 image cards** (`xiaohongshu/cards/`).
+- When creating a project, choose **Long-form**: 16:9, 18 minutes by default, 90 seconds per chapter. Five structures: entire history / second-person ordeal / daily life / thesis-driven / POV ladder.
+- The outline includes a **20–30 second cold open**, separate from the main chapters. Expansion writes the cold open first, then the chapters. You can edit its title, seconds and beats, remove it, or add it back.
+- Writing is two steps: **Generate outline**, edit chapter titles / seconds / beats inline, then **Expand from outline**. Segments are packed by sentence; one shot per sentence yields about 250 images for an 18-minute film.
+- After all images exist, **Derive English / Chinese version** copies the shared storyboard and images, translates the outline, and rewrites the narration shot by shot in the target language (not a sentence-by-sentence translation).
+- Published to YouTube only: the package contains title / description / tags, chapters from the real timeline, a 1280×720 thumbnail, SRT and the AI-content disclosure.
+
+---
+
+## ⑦ Publish (Xiaohongshu / X / YouTube)
+
+After the final cut, open the separate **Publish** entry. It never logs into a platform and never posts for you. Short-form projects publish to Xiaohongshu / X; long-form projects publish to YouTube only.
+
+- **Preview pane**: the right column lays out the copy in the same order the platform shows it — 3:4 cover + title + body + topics for Xiaohongshu, per-post weighted counters for X, 16:9 thumbnail + description for YouTube. Character counters sit next to each field and turn red when over the limit. This is a layout check, not a live platform preview.
+- **Publish ledger**: one row per platform. Paste or clear the published URL, mark/unmark published, and see the last 20 exports (folder, time, platforms) for reconciliation. Links and notes are kept when you unmark a platform.
+- **Platform tabs**. Each page has its own **Generate** action. X generates a **main post + reply thread** with 280 weighted characters per post; each post can be edited, copied, or added/removed, and a **60-second main-post clip** can be cut from any segment start (`x/video-60s.mp4`). Xiaohongshu generates title / body / topics plus **3:4 image cards** (`xiaohongshu/cards/`). YouTube generates a title, a description, tags, chapters generated from the real timeline, a **1280×720 thumbnail**, an SRT and the Altered content (AI) disclosure.
 - Xiaohongshu gets a 1080×1440 cover, optional card set and an optional **pinned comment** (up to 1000 characters) to post after publishing; X uses the video's first frame. Inputs auto-save after about one second, so pre-flight checks follow the draft.
-- **Pre-flight checks** cover copy length, per-post X weighted length, video duration / size and cover. Copy errors block export; video over-limit is a warning only.
-- **Export package** writes `exports/<timestamp>/` with `xiaohongshu/`, `x/` subfolders (video, copy.md, optional `video-60s.mp4` for X, optional `cards/` and `comment.md` for Xiaohongshu, optional cover) plus `README.md`, `checklist.md`, `manifest.json`. The package is an immutable snapshot: re-rendering the source video later does not rewrite an old package.
+- **Pre-flight checks** cover copy length, per-post X weighted length, video duration / size, aspect ratio and cover. Copy errors block export; video over-limit is a warning only. YouTube expects 16:9; Xiaohongshu/X expect 9:16.
+- **Export package** writes `exports/<timestamp>/` with `xiaohongshu/`, `x/`, `youtube/` subfolders as applicable (video, copy.md, optional `video-60s.mp4` for X, optional `cards/` and `comment.md` for Xiaohongshu, optional cover, thumbnail / chapters / subtitles for YouTube) plus `README.md`, `checklist.md`, `manifest.json`. The package is an immutable snapshot: re-rendering the source video later does not rewrite an old package.
 - **Revise by feedback**: click Ask on the title, body or cover; pick a quick chip or write your own note. The plugin proposes a change first (only the checked fields), shows old vs new, and writes back only after you choose Adopt; every accepted revision can be reverted. Cover has separate Text / Base image / Layout tabs.
-- Upload, paste and publish yourself, then mark each platform as published in the page.
+- Upload, paste and publish yourself, then record the URL in the publish ledger.
 
 ---
 

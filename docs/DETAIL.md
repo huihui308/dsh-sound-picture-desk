@@ -24,10 +24,10 @@
 
 基准是 David 点赞的那批 YouTube 历史长解说（Genius History / The Entire War / Stickman Shogun / Ink Explainer）：一句一镜、4–6 秒一换、10 章上下、单一主角贯穿全片。和竖屏短视频不是同一种结构，所以单独一条写稿路径：
 
-写稿拆成两步：先出大纲，界面直接改章节名/秒数/beats，再按大纲扩写。结构模板在 `src/structures.js`，P0 有 `entireHistory`（通史压缩）和 `ordeal`（第二人称流程）；结构在新建项目时定，生成大纲后只读。
+写稿拆成两步：先出大纲，界面直接改章节名/秒数/beats，再按大纲扩写。结构模板在 `src/structures.js`，现有 `entireHistory`（通史压缩）/ `ordeal`（第二人称流程）/ `dailyLife`（日常史）/ `thesis`（论点驱动）/ `povLadder`（POV 阶梯）；结构在新建项目时定，生成大纲后只读。
 
-1. **大纲**：模型先给 10–13 章，每章 60–120 秒 + 3–5 条必须讲到的具体事实（人名、年份、数字、器物）。章太少直接报错重试，不写残稿。`outline` / `outline/save` / `expand` 三个接口分别负责生成、保存和扩写。
-2. **逐章扩写**：每批 3 章，每章 6–10 句、18–30 字，句号收尾——句子就是后面的分镜单位。
+1. **大纲**：模型先给 10–13 章，每章 60–120 秒 + 3–5 条必须讲到的具体事实（人名、年份、数字、器物）；另给一条 `coldOpen`（2–4 条 beats、20–30 秒）。章太少直接报错重试，不写残稿；正片章节只分「目标 - 冷开场秒数」，整片总长仍接近目标。`outline` / `outline/save` / `expand` 三个接口分别负责生成、保存和扩写。
+2. **逐章扩写**：先单独写冷开场（2–4 句、20–30 秒，独立系统提示），再每批 3 章扩写；每章句数按 `chapter.seconds` 的字数/词数预算动态给出（每句 18–30 个汉字 / 英文 10–16 词），句号收尾——句子就是后面的分镜单位。冷开场段落的 `chapter` 是冷开场标题，排在所有正片段前面。
 3. **按句打包成段**：一章按句子预算（4.2 字/秒）打包成 1–2 段，段是 TTS 与时间轴单位；出图仍走一句一镜。
 4. **配图**：风格 `flatExplain`（粗描边、平涂、无渐变）+ `settings.character` 角色锁。角色锁插在风格段之后、内容段之前；句层分镜师提示也带角色锁，并把「下部留给字幕」换成横屏构图。
 5. **体检**：长解说的段是一章，按 4.2 字/秒算预算，不再套短视频 260 字上限；标题放宽到 45 字；一句一镜不再要求段上有 imagePrompt。
@@ -36,7 +36,7 @@
 
 ## 双语派生（P0-B）
 
-源项目必须有 `outline` 且所有 `segments[].shots[].imagePath` 都已出图。`derive` 创建兄弟项目（`derivedFrom` / `derivedMode: 'sharedShots'` / `shotPlan[]`），复制图片，启动 `derive` 任务按索引 1:1 翻译大纲。`derive/write` 按 `shotPlan` 逐镜写目标语言旁白，每 4 镜打成一个 TTS 段；`shot-text` 允许按镜改词，重算段文字并清该段音频。派生项目拒绝 `segments` 的整段文字写入，避免把共用分镜清掉。
+源项目必须有 `outline` 且所有 `segments[].shots[].imagePath` 都已出图。`derive` 创建兄弟项目（`derivedFrom` / `derivedMode: 'sharedShots'` / `shotPlan[]`），复制图片，启动 `derive` 任务按索引 1:1 翻译大纲（有冷开场就一起翻译）。`derive/write` 按 `shotPlan` 逐镜写目标语言旁白，每 4 镜打成一个 TTS 段；冷开场镜头的 `chapterIdx = -1`，`outlineChapterFor` 负责取冷开场 beats，排序时自然落在正片前。`shot-text` 允许按镜改词，重算段文字并清该段音频。派生项目拒绝 `segments` 的整段文字写入，避免把共用分镜清掉。
 
 ## 写作约束
 
@@ -70,7 +70,7 @@
 |---|---|---|
 | `script-empty` | warn | 还没有分段 |
 | `segment-empty` | error | 某段旁白为空 |
-| `segment-length` | warn | 段字数偏离目标 -40%~+45%（目标由 `expectedSegmentChars` 算，与写稿同一个函数） |
+| `segment-length` | warn | 段字数偏离目标 -40%~+45%（短视频按 `expectedSegmentChars`，长解说章段按 `chapterChars`，派生 4 镜 TTS 段按镜头数×每镜目标秒数；英文统一按词数） |
 | `image-prompt` | warn | 某段没有画面描述且还没出图 |
 | `duration` | warn | 估算/实测片长与 `targetMinutes` 差超过 25% |
 | `title-long` | warn | 标题超过 22 字 |
@@ -95,7 +95,8 @@
 - **画面**：默认本机 Qwen-Image，走 OpenAI 兼容协议（`POST {endpoint}/images/generations`），本机默认 endpoint 是 `http://127.0.0.1:30021/v1`，9 秒一张左右；平台通道同协议（MiniMax `image-01` 例外，走它自己的原生接口，见下）。
 - **装配**：本机 ffmpeg，每镜头优先用检测到的硬件编码器（NVENC / QSV / VideoToolbox / AMF），不可用时回退 libx264；音轨 aac 并补齐到镜头时长（`apad` + `atrim`），否则硬切拼接时音轨首尾相接、画面切点却多出 `SEGMENT_TAIL`，旁白会逐段提前。拼接用 concat demuxer 直接 copy 不重编码；本轮若发生过硬件→CPU 降级，则改为统一重编码拼接，避免混合编码流。
 - **一句一镜的装配**：段内每句先用 `renderShotClip` 出一个无声小镜（帧数由句界量化到 30fps），段内 concat 成无声段视频，再用 `muxSegmentAudio` 把原段 mp3 补齐到 `segmentSpan` 套回去。旁白始终是原来那一条，不逐句重配。
-- **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
+- **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。中文按 17 个汉字一行；英文复用 `splitSentences` 的切句规则（3.5 / U.S. 不误切），按单词折行、绝不切单词中间，横屏 42 字符/行、竖屏 30 字符/行，并使用 `DejaVu Sans`。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
+- **背景音乐**：`settings.bgm` 只存 `assets/bgm/` 下的裸文件名；`/state` 列出可选文件，`/bgm/<name>` 供试听（拒绝目录穿越）。渲染在字幕压制之后调 `mixBackgroundMusic`：BGM 循环到成片长度、首尾淡入淡出，`bgmDuck` 打开时以旁白轨做 sidechain 自动压低音乐。文件不存在在开渲前直接 400；混音失败保留旁白版成片并写日志。
 
 ## 服务商预设
 
@@ -134,7 +135,7 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 写稿和出图不是一件事，分属「稿子」和「分镜图」两个页签，各自一个后台任务：
 
 - `startScript`（任务 kind `script`）只做三件事：调模型写稿、把新稿原子落盘、清掉旧 `images/` 并立刻重建目录（换稿后旧图不再被引用；先落盘再清图，落盘失败不会把旧图先删掉）。任务总数固定 1，进度条只反映写稿这一步，出图不在这个任务里。
-- 出图是「分镜图」页的独立任务 `startImages`（kind `image`），任务总数 = 本次要出的段数：按分段逐张生成 `s001.png…`，每次写回 `segment.imagePath` 与 `imageAt`。整页出图会重出当前全部段；单段「重出这张」只传该段的 `only`。单段失败（生图请求报错、图片归一化失败）会让整个出图任务停下并报错，已经落盘的图保留、不会丢；模型返回横图不算失败，只写 `segment.error` 提示重出，任务继续。
+- 出图是「分镜图」页的独立任务 `startImages`（kind `image`），任务总数 = 本次真正要出的张数：生成 `s001.png…` / `s001-1.png…`，每次写回 `segment.imagePath` / `shot.imagePath` 与 `imageAt`。整页「补缺图」默认跳过已有图，只画没出过的；「全部重出图」传 `force: true` 才覆盖；单段「重出本段」传该段的 `only`，覆盖该段已有画面。默认 3 路并发；单张遇到 500/限流/超时会退避重试两次。永久失败的那张写 `shot.error`/`segment.error`，本轮继续画完剩下的，最后任务报错；已经落盘的图保留，再点「补缺图」只补失败的几张。模型返回横图不算失败，只提示重出。
 
 ## 参考图（人物锚点）
 
@@ -192,10 +193,10 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 ## 已知限制
 
-- 不做口型、不做多轨配乐、不做多角色对白。
+- 不做口型、不做音效库 / 多轨混音（只支持一条 BGM）、不做多角色对白。
 - 一次一个任务；同一项目并发请求返回 409。
 - 画面比例可以在项目里改，但已有图片不会自动重出。
-- 字幕烧录需要系统中文字体；缺字体时压字幕这一步会失败（整次合成报错，上一版成片保留）。只想拿 SRT 就把「字幕压进画面」关掉再合成。
+- 字幕烧录需要系统字体：中文用 `WenQuanYi Zen Hei`，英文用 `DejaVu Sans`；缺字体时压字幕这一步会失败（整次合成报错，上一版成片保留）。只想拿 SRT 就把「字幕压进画面」关掉再合成。
 - 一句一镜的句界是「静音检测 + 句长权重」推断的，不是 TTS 返回的逐字时间戳；个别句子可能早/晚 0.2–0.5 秒，但每次切换都落在停顿里。一段一图的老项目仍按字数比例估字幕。
 - 发布只生成发布包，不登录平台、不代发。
 

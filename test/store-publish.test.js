@@ -30,6 +30,20 @@ test('publish.json 默认结构、写入与重读', async () => {
   }
 })
 
+test('itemDir 拒绝路径穿越的 itemId，不能把目录建到 projects 之外', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sd-store-'))
+  try {
+    const store = new Store(root)
+    for (const id of ['../../x', '..', 'a/b', '', 'x'.repeat(65)]) {
+      assert.throws(() => store.itemDir(id), /项目 id/)
+      await assert.rejects(store.ensureItemDirs(id), /项目 id/)
+    }
+    assert.match(store.itemDir('bk_abc123'), /projects[\\/]bk_abc123$/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('坏 JSON 会拒绝读写，不覆盖原文件', async () => {
   const root = await mkdtemp(join(tmpdir(), 'sd-store-'))
   try {

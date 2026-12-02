@@ -144,6 +144,7 @@ function makeLongItem() {
       angle: '',
       structure: 'entireHistory',
       warnings: [],
+      coldOpen: { title: '冷开场', seconds: 25, beats: ['一个反常识结论'] },
       generatedAt: new Date().toISOString(),
       chapters: Array.from({ length: 6 }, (_, i) => ({
         title: `第 ${i + 1} 章`,

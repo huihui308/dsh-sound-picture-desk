@@ -2,8 +2,8 @@
 // 文案走 DSH 当前模型，旁白走 MiMo TTS，画面走本机/平台生图，成片走 ffmpeg。
 import { createReadStream } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { appendFile, copyFile, cp, open, rename, stat, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { appendFile, copyFile, cp, open, readdir, rename, stat, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cpus, homedir } from 'node:os'
 import { lookup as dnsLookup } from 'node:dns/promises'
@@ -19,7 +19,7 @@ import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
-import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
+import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
@@ -34,7 +34,7 @@ import { buildExport } from './publish/export.js'
 
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_JSON = 8_000_000
-const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.mp4': 'video/mp4', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
 const MEDIA_DIRS = new Set(['images', 'audio', 'renders', 'work', 'samples', 'anchors', 'covers', 'clips', 'exports'])
 
 /** ffmpeg/ffprobe 的口径与 encoders.js / render.js 一致：环境变量优先，旧名仍认。 */
@@ -311,10 +311,11 @@ const SETTING_LIMITS = {
   segmentSeconds: [12, 90],
   trashDays: [1, 365],
   renderWorkers: [0, 16],
+  bgmVolume: [0, 1],
 }
 
 /** 改这些设置会让已成片作废（画面/声音/字幕装配方式变了）。 */
-const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'imageWidth', 'imageHeight'])
+const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'imageWidth', 'imageHeight', 'bgm', 'bgmVolume', 'bgmDuck'])
 
 function clampNumberSetting(key, value) {
   const n = Number(value)
@@ -373,12 +374,12 @@ async function videoInfo(store, state, item) {
 }
 
 /** 把平台规则跑成界面上的检查列表；error 会挡住导出，warn 只提示。 */
-export function publishChecks(publish, targets, video, coverExists, { youtubeCoverExists = false, chapters = [] } = {}) {
+export function publishChecks(publish, targets, video, coverExists, { youtubeCoverExists = false, chapters = [], language = 'zh' } = {}) {
   const checks = []
   for (const id of targets) {
     const platform = PLATFORMS[id]
     if (!platform) continue
-    for (const check of validateCopy(id, publish.variants?.[id] ?? {}, { chapters, videoSecs: video?.secs })) {
+    for (const check of validateCopy(id, publish.variants?.[id] ?? {}, { chapters, videoSecs: video?.secs, language })) {
       checks.push({ ...check, platform: id, platformLabel: platform.label })
     }
     if (video) {
@@ -449,9 +450,10 @@ async function publishView(store, state, itemId) {
   const youtubeChapters = targets.includes('youtube')
     ? chapterTimeline(item.segments, item.outline, { overlap, offset })
     : []
-  const checks = publishChecks(publish, targets, video, coverExists, { youtubeCoverExists, chapters: youtubeChapters })
-  const blocking = checks.filter(check => check.state === 'error').length
+  // 校验和展示必须用同一个语言口径：英文项目的 AI 披露文案和中文长度差几十字符
   const language = item.language === 'en' ? 'en' : 'zh'
+  const checks = publishChecks(publish, targets, video, coverExists, { youtubeCoverExists, chapters: youtubeChapters, language })
+  const blocking = checks.filter(check => check.state === 'error').length
   const counts = {}
   const copyTexts = {}
   for (const id of allowed) {
@@ -918,7 +920,7 @@ async function startOutline(ctx, store, itemId, regenerate) {
       target.updatedAt = new Date().toISOString()
       target.log.push({
         at: new Date().toISOString(),
-        text: `大纲：${outline.chapters.length} 章 · ${structureOf(outline.structure).label}`,
+        text: `大纲：${outline.chapters.length} 章${outline.coldOpen ? ' + 冷开场' : ''} · ${structureOf(outline.structure).label}`,
       })
       return null
     })
@@ -961,7 +963,7 @@ async function startExpand(ctx, store, itemId, replace) {
       target.updatedAt = new Date().toISOString()
       target.log.push({
         at: new Date().toISOString(),
-        text: `扩写：${result.outline.chapters.length} 章 / ${result.segments.length} 段`,
+        text: `扩写：${result.outline.chapters.length} 章${result.outline.coldOpen ? ' + 冷开场' : ''} / ${result.segments.length} 段`,
       })
       return result.segments.length
     })
@@ -971,13 +973,23 @@ async function startExpand(ctx, store, itemId, replace) {
   })
 }
 
+/** 冷开场在派生计划里用 -1 标记，避免把正片章节整体往后挪。 */
+export function outlineChapterFor(outline, chapterIdx) {
+  if (chapterIdx === -1 && outline?.coldOpen) return outline.coldOpen
+  return outline?.chapters?.[chapterIdx] ?? { title: '', beats: [] }
+}
+
 /** 把源项目的 segments[].shots[] 摊平成有序分镜计划。 */
-function flattenShotPlan(source) {
+export function flattenShotPlan(source) {
   const chapterIndex = new Map((source.outline?.chapters ?? []).map((row, index) => [row.title, index]))
+  const cold = source.outline?.coldOpen
+  const coldTitle = String(cold?.title ?? '').trim()
   const rows = []
   for (const seg of source.segments ?? []) {
     const chapter = String(seg.chapter ?? '')
-    const chapterIdx = chapterIndex.has(chapter) ? chapterIndex.get(chapter) : 0
+    const chapterIdx = coldTitle && chapter === coldTitle
+      ? -1
+      : (chapterIndex.has(chapter) ? chapterIndex.get(chapter) : 0)
     const shots = Array.isArray(seg.shots) && seg.shots.length
       ? seg.shots
       : (seg.imagePath ? [{ imagePath: seg.imagePath, prompt: seg.imagePrompt ?? seg.text ?? '', imageAt: seg.imageAt, imageSize: seg.imageSize }] : [])
@@ -997,7 +1009,7 @@ function flattenShotPlan(source) {
   const counts = new Map()
   for (const row of rows) counts.set(row.chapterIdx, (counts.get(row.chapterIdx) ?? 0) + 1)
   for (const row of rows) {
-    const seconds = Number(source.outline?.chapters?.[row.chapterIdx]?.seconds) || 90
+    const seconds = Number(outlineChapterFor(source.outline, row.chapterIdx)?.seconds) || 90
     const count = counts.get(row.chapterIdx) || 1
     row.targetSeconds = Math.max(3, Math.min(8, Math.round(seconds / count)))
   }
@@ -1016,6 +1028,17 @@ async function startDerive(ctx, store, sourceId, targetLanguage) {
   if (!source.outline?.chapters?.length) throw Object.assign(new Error('先生成大纲再派生'), { status: 400 })
   if (target === sourceLanguage) throw Object.assign(new Error('目标语言和源项目相同'), { status: 400 })
   assertNotBusy(sourceId)
+  // 章节名改过/大纲重生成过时，segments[].chapter 会和 outline 对不上；
+  // flattenShotPlan 的标题匹配会把它们静默并到第 1 章，这里直接拦下要求重新扩写。
+  const chapterTitles = new Set((source.outline?.chapters ?? []).map(row => String(row.title ?? '')))
+  const coldTitle = String(source.outline?.coldOpen?.title ?? '').trim()
+  const unmatched = (source.segments ?? []).filter(seg => {
+    const title = String(seg.chapter ?? '')
+    return title && title !== coldTitle && !chapterTitles.has(title)
+  })
+  if (unmatched.length) {
+    throw Object.assign(new Error('大纲和已有稿子的章节对不上（改过章节名或重新生成过大纲）；请先按大纲重新扩写再派生'), { status: 409 })
+  }
   const plan = flattenShotPlan(source)
   if (!plan.length) throw Object.assign(new Error('源项目还没有分镜'), { status: 400 })
   if (plan.some(row => !row.imagePath)) throw Object.assign(new Error('先把所有分镜图出完再派生'), { status: 400 })
@@ -1043,7 +1066,8 @@ async function startDerive(ctx, store, sourceId, targetLanguage) {
     createdAt: now,
     updatedAt: now,
     segments: [],
-    outline: source.outline,
+    // 目标语言大纲要等翻译任务成功后再写；先用 null，翻译失败/被停止时不能拿源语言大纲冒充
+    outline: null,
     shotPlan: plan,
     derivedFrom: source.id,
     derivedMode: 'sharedShots',
@@ -1124,7 +1148,7 @@ async function startDeriveWrite(ctx, store, itemId, replace) {
     let done = 0
     const total = plan.length
     for (const [chapterIdx, shots] of [...byChapter.entries()].sort((a, b) => a[0] - b[0])) {
-      const chapter = item.outline.chapters[chapterIdx] ?? { title: '', beats: [] }
+      const chapter = outlineChapterFor(item.outline, chapterIdx)
       for (let i = 0; i < shots.length; i += 12) {
         if (signal.aborted) throw new Error('已停止')
         const batch = shots.slice(i, i + 12)
@@ -1179,44 +1203,79 @@ async function runVoiceBody(store, secrets, itemId, onlyIds, report, signal) {
   if (!key) throw Object.assign(new Error('还没有配置音频密钥，去设置里填一次'), { status: 400 })
 
   let done = 0
-  for (const row of pending) {
-    if (signal.aborted) throw new Error('已停止')
-    report(done, `第 ${done + 1}/${pending.length} 段配音「${settings.voice}」`)
-    const buffer = await synthesize({
-      endpoint: settings.ttsEndpoint,
-      model: settings.ttsModel,
-      key,
-      voice: settings.voice,
-      text: row.text,
-      signal,
-      language: item.language === 'en' ? 'en' : 'zh',
-      provider: settings.ttsProvider,
-      groupId: settings.ttsGroupId,
-    })
-    const name = `s${String(row.idx + 1).padStart(3, '0')}.mp3`
-    const file = join(dirs.audio, name)
-    await writeFile(file, buffer)
-    const secs = await probeDuration(file)
-    if (!secs) throw new Error(`第 ${row.idx + 1} 段音频读不出时长，可能合成损坏`)
-    await store.mutate(draft => {
-      const target = findItem(draft, itemId)
-      const seg = target.segments.find(s2 => s2.id === row.id)
-      if (!seg) return null
-      // 合成期间文字被改过：这段音频对新文字是错位的，丢弃并标出来，别覆盖用户改动
-      if (seg.text !== snapshot.get(row.id)) {
-        seg.error = '文字已改，音频作废'
-        target.updatedAt = new Date().toISOString()
-        return null
+  let failed = 0
+  let cursor = 0
+  let firstError = null
+  // 长解说几十段，串行合成要等好几分钟；2–3 路足够，再多容易被 TTS 通道限流
+  const workers = Math.max(1, Math.min(3, pending.length))
+  const inner = new AbortController()
+  const onOuterAbort = () => inner.abort()
+  if (signal.aborted) inner.abort()
+  else signal.addEventListener('abort', onOuterAbort, { once: true })
+
+  const runOne = async () => {
+    for (;;) {
+      if (inner.signal.aborted) throw new Error('已停止')
+      const index = cursor
+      cursor += 1
+      if (index >= pending.length) return
+      const row = pending[index]
+      report(done, `第 ${index + 1}/${pending.length} 段配音「${settings.voice}」`)
+      try {
+        const buffer = await withTransientRetry(() => synthesize({
+          endpoint: settings.ttsEndpoint,
+          model: settings.ttsModel,
+          key,
+          voice: settings.voice,
+          text: row.text,
+          signal: inner.signal,
+          language: item.language === 'en' ? 'en' : 'zh',
+          provider: settings.ttsProvider,
+          groupId: settings.ttsGroupId,
+        }), { signal: inner.signal })
+        const name = `s${String(row.idx + 1).padStart(3, '0')}.mp3`
+        const file = join(dirs.audio, name)
+        await writeFile(file, buffer)
+        const secs = await probeDuration(file)
+        if (!secs) throw new Error(`第 ${row.idx + 1} 段音频读不出时长，可能合成损坏`)
+        await store.mutate(draft => {
+          const target = findItem(draft, itemId)
+          const seg = target.segments.find(s2 => s2.id === row.id)
+          if (!seg) return null
+          // 合成期间文字被改过：这段音频对新文字是错位的，丢弃并标出来，别覆盖用户改动
+          if (seg.text !== snapshot.get(row.id)) {
+            seg.error = '文字已改，音频作废'
+            target.updatedAt = new Date().toISOString()
+            return null
+          }
+          seg.audioPath = `audio/${name}`
+          seg.audioSecs = Math.round(secs * 100) / 100
+          seg.error = null
+          target.updatedAt = new Date().toISOString()
+          return null
+        })
+        done += 1
+        report(done, `已完成 ${done}/${pending.length} 段`)
+      } catch (err) {
+        if (signal.aborted || inner.signal.aborted) throw err
+        if (!firstError) firstError = err
+        failed += 1
+        const message = String(err?.message ?? err).slice(0, 120)
+        await store.mutate(draft => {
+          const seg = findItem(draft, itemId)?.segments.find(one => one.id === row.id)
+          if (seg) seg.error = `配音失败：${message}`
+          return null
+        }).catch(() => {})
+        report(done, `${failed} 段失败，继续合成剩下的`, pending.length)
       }
-      seg.audioPath = `audio/${name}`
-      seg.audioSecs = Math.round(secs * 100) / 100
-      seg.error = null
-      target.updatedAt = new Date().toISOString()
-      return null
-    })
-    done += 1
-    report(done, `已完成 ${done}/${pending.length} 段`)
+    }
   }
+  try {
+    await Promise.allSettled(Array.from({ length: workers }, runOne))
+  } finally {
+    signal.removeEventListener('abort', onOuterAbort)
+  }
+  if (signal.aborted) throw new Error('已停止')
   if (pending.length) {
     await store.mutate(draft => {
       const target = findItem(draft, itemId)
@@ -1224,6 +1283,9 @@ async function runVoiceBody(store, secrets, itemId, onlyIds, report, signal) {
       target.log.push({ at: new Date().toISOString(), text: `配音：${pending.length} 段 · ${settings.voice}` })
       return null
     })
+  }
+  if (failed) {
+    throw new Error(`有 ${failed} 段配音失败（${String(firstError?.message ?? firstError).slice(0, 100)}）；再点一次会只补没配好的段`)
   }
   return { done, total: pending.length }
 }
@@ -1236,7 +1298,7 @@ async function startVoice(store, secrets, itemId, onlyIds) {
   // 进度分母只算真正要合成的段：已配好的段不会重跑，不算进去
   const pending = onlyIds?.length ? targets.length : targets.filter(row => !row.audioPath).length
   return startTask(itemId, 'tts', pending, async ({ report, signal }) =>
-    runVoiceBody(store, secrets, itemId, onlyIds, report, signal))
+    runVoiceBody(store, secrets, itemId, onlyIds, report, signal), { timeoutMs: 60 * 60 * 1000 })
 }
 
 /**
@@ -1250,7 +1312,13 @@ function autoRenderWorkers() {
 
 /** ffmpeg filter 参数里的路径要转义，否则冒号和反斜杠会拆坏参数。 */
 function escapeFilterPath(path) {
-  return String(path).replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'")
+  // drawtext 的 textfile/fontfile 与 subtitles 走同一套 filtergraph 解析：
+  // 冒号两个反斜杠、单引号三个，, ; [ ] 也要转义，否则 DSH_HOME 含这些字符就渲染失败。
+  return String(path)
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\\\:')
+    .replace(/'/g, "\\\\\\'")
+    .replace(/([,;\[\]])/g, '\\$1')
 }
 
 /** 封面标题用的字体：和字幕同一套，保证中文不缺字。 */
@@ -1260,6 +1328,40 @@ const COVER_FONT = process.env.PICTURE_DESK_FONT || process.env.STORY_DESK_FONT 
 const INTRO_SECONDS = 3
 /** 封面作为成片第一帧的时长，发布章节时间轴也要算进去。 */
 const COVER_SECONDS = 0.8
+
+/** 背景音乐目录：用户把 mp3/m4a/wav/ogg/flac 丢进来，项目里按文件名选。 */
+const BGM_EXT = new Set(['.mp3', '.m4a', '.wav', '.ogg', '.flac'])
+
+function bgmDir() {
+  return join(dshHome(), 'sound-picture-desk', 'assets', 'bgm')
+}
+
+/** 列出可选的 BGM 文件；目录不存在就返回空数组，不报错。 */
+async function listBgmFiles() {
+  try {
+    // 顺手把目录建出来，用户打开「素材库」就能看到该往哪放
+    await mkdir(bgmDir(), { recursive: true })
+    const names = await readdir(bgmDir())
+    const rows = []
+    for (const name of names) {
+      if (!BGM_EXT.has(extname(name).toLowerCase())) continue
+      const info = await stat(join(bgmDir(), name)).catch(() => null)
+      if (info?.isFile()) rows.push({ name, size: info.size })
+    }
+    return rows.sort((a, b) => a.name.localeCompare(b.name))
+  } catch {
+    return []
+  }
+}
+
+/** 只接受目录内的裸文件名：挡住 ../ 和绝对路径。 */
+function bgmPath(name) {
+  const clean = String(name ?? '').trim()
+  if (!clean || clean !== basename(clean)) return ''
+  // 只认音频扩展名：素材目录里的 json/txt 不该能通过 /bgm/ 读出去
+  if (!BGM_EXT.has(extname(clean).toLowerCase())) return ''
+  return join(bgmDir(), clean)
+}
 
 /** 回收站保留天数，取设置里的值，默认 7。 */
 function trashDays(state) {
@@ -1425,7 +1527,31 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   return { segments: requested.length, shots: requested.reduce((sum, row) => sum + row.sentences.length, 0) }
 }
 
-async function startImages(ctx, store, secrets, itemId, onlyIds, note) {
+/** 单次外部调用的临时失败重试：500/限流/超时都可能是一次性的，别让它拖垮整批。 */
+async function withTransientRetry(fn, { signal, attempts = 3, baseMs = 300 } = {}) {
+  let last = null
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (signal?.aborted) throw new Error('已停止')
+    try {
+      return await fn()
+    } catch (err) {
+      last = err
+      if (signal?.aborted || err?.name === 'AbortError') throw err
+      if (attempt === attempts - 1) break
+      await new Promise(resolve => {
+        const onAbort = () => { clearTimeout(timer); resolve() }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve()
+        }, baseMs * 2 ** attempt)
+        signal?.addEventListener('abort', onAbort, { once: true })
+      })
+    }
+  }
+  throw last
+}
+
+async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)
@@ -1435,10 +1561,19 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note) {
   const height = Number(settings.imageHeight) || 2048
   const sentenceMode = settings.shotMode === 'sentence'
   const only = new Set(Array.isArray(onlyIds) ? onlyIds : [])
-  // 全部锁定：不起任务，按老行为直接回 skipped
-  const drawable = item.segments.some(row => (!only.size || only.has(row.id))
-    && row.imageLocked !== true
-    && (row.text || (row.shots ?? []).length))
+  // 显式指定分段（重出本段）或 force（全部重出）时才覆盖已有图；
+  // 从主按钮进来默认只补缺图——250 镜的长解说不能每次都全量重画。
+  const overwrite = force || only.size > 0
+  // 全部锁定 / 已经全出过图：不起任务，按老行为直接回 skipped
+  const needsWork = row => {
+    if (row.imageLocked) return false
+    if ((row.shots ?? []).length) return overwrite || row.shots.some(shot => !shot.imagePath)
+    if (!row.text) return false
+    // 一句一镜还没切句的段，后面还要按句拆图
+    if (sentenceMode) return true
+    return overwrite || !row.imagePath
+  }
+  const drawable = item.segments.some(row => (!only.size || only.has(row.id)) && needsWork(row))
   if (!drawable) return { skipped: item.segments.length }
 
   return startTask(itemId, 'image', 1, async ({ report, signal }) => {
@@ -1461,8 +1596,13 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note) {
       if (only.size && !only.has(seg.id)) continue
       if (seg.imageLocked) continue
       if ((seg.shots ?? []).length) {
-        for (const shot of seg.shots) targets.push({ seg, shot })
+        for (const shot of seg.shots) {
+          // 主按钮只补缺图；分段重出 / 全部重出才覆盖已有画面
+          if (!overwrite && shot.imagePath) continue
+          targets.push({ seg, shot })
+        }
       } else if (seg.text) {
+        if (!overwrite && seg.imagePath) continue
         targets.push({ seg, shot: null })
       }
     }
@@ -1472,15 +1612,25 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note) {
     report(0, `准备出 ${targets.length} 张画面`, targets.length)
 
     let done = 0
-    for (const { seg, shot } of targets) {
-      if (signal.aborted) throw new Error('已停止')
-      report(done, `画第 ${done + 1}/${targets.length} 张`, targets.length)
+    let failed = 0
+    let cursor = 0
+    // 2–3 路并发：本机 ComfyUI 单卡同时跑太多反而抢显存，平台通道则能明显缩短等待
+    const workers = Math.max(1, Math.min(3, targets.length))
+    const inner = new AbortController()
+    const onOuterAbort = () => inner.abort()
+    if (signal.aborted) inner.abort()
+    else signal.addEventListener('abort', onOuterAbort, { once: true })
+    let firstError = null
+
+    const drawOne = async ({ seg, shot }) => {
       const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
       const content = fix ? `画面要求：${fix}。${base}${anchorHint(item, base)}` : `${base}${anchorHint(item, base)}`
-      const raw = await generateImage(settings, secrets, {
-        content, width, height, references: referenceImages(item, base, dirs), signal,
-      })
-      const norm = await normalizeImageBuffer(raw, dirs, width, height, signal)
+      const norm = await withTransientRetry(async () => {
+        const raw = await generateImage(settings, secrets, {
+          content, width, height, references: referenceImages(item, base, dirs), signal: inner.signal,
+        })
+        return normalizeImageBuffer(raw, dirs, width, height, inner.signal)
+      }, { signal: inner.signal })
       const name = shot
         ? `s${String(seg.idx + 1).padStart(3, '0')}-${shot.idx + 1}.png`
         : `s${String(seg.idx + 1).padStart(3, '0')}.png`
@@ -1514,15 +1664,57 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note) {
         target.updatedAt = new Date().toISOString()
         return null
       })
-      done += 1
-      report(done, `已完成 ${done}/${targets.length} 张`, targets.length)
     }
+
+    const runOne = async () => {
+      for (;;) {
+        if (inner.signal.aborted) throw new Error('已停止')
+        const index = cursor
+        cursor += 1
+        if (index >= targets.length) return
+        const target = targets[index]
+        report(done, `画第 ${index + 1}/${targets.length} 张`, targets.length)
+        try {
+          await drawOne(target)
+          done += 1
+          report(done, `已完成 ${done}/${targets.length} 张`, targets.length)
+        } catch (err) {
+          // 用户停止：立刻收手，别把取消当成单张失败继续画
+          if (signal.aborted || inner.signal.aborted) throw err
+          if (!firstError) firstError = err
+          failed += 1
+          const message = String(err?.message ?? err).slice(0, 120)
+          await store.mutate(draft => {
+            const row = findItem(draft, itemId)?.segments.find(one => one.id === target.seg.id)
+            if (!row) return null
+            if (target.shot) {
+              const hit = (row.shots ?? []).find(one => one.id === target.shot.id)
+              if (hit) hit.error = `生成失败：${message}`
+            } else {
+              row.error = `生成失败：${message}`
+            }
+            return null
+          }).catch(() => {})
+          report(done, `${failed} 张失败，继续画剩下的`, targets.length)
+        }
+      }
+    }
+
+    try {
+      await Promise.allSettled(Array.from({ length: workers }, runOne))
+    } finally {
+      signal.removeEventListener('abort', onOuterAbort)
+    }
+    if (signal.aborted) throw new Error('已停止')
     await store.mutate(draft => {
       const target = findItem(draft, itemId)
       target.render = null
       target.log.push({ at: new Date().toISOString(), text: `出图：${targets.length} 张 · ${styleLabel(settings.visualStyle)}${sentenceMode ? ' · 一句一镜' : ''}` })
       return null
     })
+    if (failed) {
+      throw new Error(`有 ${failed} 张失败（${String(firstError?.message ?? firstError).slice(0, 100)}）；已出的图保留，再点「补缺图」只补失败的`)
+    }
     return { done, total: targets.length }
   }, { timeoutMs: 60 * 60 * 1000 })
 }
@@ -1543,10 +1735,12 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note) {
     const base = String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
     const content = fix ? `画面要求：${fix}。${base}${anchorHint(item, base)}` : `${base}${anchorHint(item, base)}`
-    const raw = await generateImage(settings, secrets, {
-      content, width, height, references: referenceImages(item, base, dirs), signal,
-    })
-    const norm = await normalizeImageBuffer(raw, dirs, width, height, signal)
+    const norm = await withTransientRetry(async () => {
+      const raw = await generateImage(settings, secrets, {
+        content, width, height, references: referenceImages(item, base, dirs), signal,
+      })
+      return normalizeImageBuffer(raw, dirs, width, height, signal)
+    }, { signal })
     const name = `s${String(seg.idx + 1).padStart(3, '0')}-${shot.idx + 1}.png`
     await writeFile(join(dirs.images, name), norm.buffer)
     await store.mutate(draft => {
@@ -2029,6 +2223,14 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   if (missingImage.length) throw Object.assign(new Error(`还有 ${missingImage.length} 段没出图，先去出图`), { status: 400 })
 
   const dirs = await store.ensureItemDirs(itemId)
+  // 背景音乐选了就必须存在：等片子渲染完才发现文件名不对，白等一场
+  const bgmFile = settings.bgm ? bgmPath(settings.bgm) : ''
+  if (settings.bgm) {
+    const info = bgmFile ? await stat(bgmFile).catch(() => null) : null
+    if (!info?.isFile()) {
+      throw Object.assign(new Error(`背景音乐文件不存在：${settings.bgm}（放到 ${bgmDir()}）`), { status: 400 })
+    }
+  }
   const shots = new Array(item.segments.length)
   // 先确保编码器探测跑过，否则并发上限会误判成「无限制」
   await resolveEncoder()
@@ -2229,6 +2431,8 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   const timelineOpts = {
     overlap: hasFade ? 0.4 : 0,
     offset: (introApplied ? INTRO_SECONDS : 0) + (coverApplied ? COVER_SECONDS : 0),
+    // 英文字幕按单词换行、用拉丁字体；中文仍按 17 字一行
+    language: item.language === 'en' ? 'en' : 'zh',
   }
   const srtFile = join(dirs.renders, 'video.srt')
   const assFile = join(dirs.renders, 'video.ass')
@@ -2259,6 +2463,35 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
       throw err
     }
     done += 1
+  }
+
+  // 背景音乐放在字幕压制之后：片头、封面、字幕都已经就位，整片一起铺 BGM
+  if (bgmFile) {
+    report(offset + done, '正在混背景音乐…')
+    const mixed = join(dirs.renders, 'video-bgm.mp4')
+    const tmpMixed = `${mixed}.tmp.mp4`
+    try {
+      const preMixSecs = await probeDuration(finalPath)
+      await mixBackgroundMusic(finalPath, tmpMixed, {
+        file: bgmFile,
+        volume: settings.bgmVolume,
+        duck: settings.bgmDuck !== false,
+        duration: preMixSecs,
+        signal,
+      })
+      await rename(tmpMixed, mixed)
+      finalPath = mixed
+      done += 1
+    } catch (err) {
+      await rm(tmpMixed, { force: true }).catch(() => {})
+      if (signal.aborted) throw err
+      // BGM 是锦上添花：混音失败保留旁白版成片，并在项目日志里说清楚
+      await store.mutate(draft => {
+        const target = findItem(draft, itemId)
+        target.log.push({ at: new Date().toISOString(), text: `背景音乐跳过：${String(err.message ?? err).slice(0, 80)}` })
+        return null
+      })
+    }
   }
 
   // finalPath 已经是绝对路径，不能再按项目目录拼一次
@@ -2602,8 +2835,8 @@ async function startRender(store, itemId) {
   if (missingAudio.length) throw Object.assign(new Error(`还有 ${missingAudio.length} 段没配音，先配音再合成`), { status: 400 })
   if (missingImage.length) throw Object.assign(new Error(`还有 ${missingImage.length} 段没出图，先出图再合成`), { status: 400 })
   const settings = effectiveSettings(state, item)
-  // 分母 = 每个镜头 + 拼接 + 可选的字幕压制
-  const total = item.segments.length + 1 + (settings.burnSubtitles ? 1 : 0)
+  // 分母 = 每个镜头 + 拼接 + 可选的字幕压制 + 可选的 BGM 混音
+  const total = item.segments.length + 1 + (settings.burnSubtitles ? 1 : 0) + (settings.bgm ? 1 : 0)
   return startTask(itemId, 'render', total, async ({ report, signal }) =>
     runRenderBody(store, itemId, report, signal), { timeoutMs: 45 * 60 * 1000 })
 }
@@ -2621,8 +2854,8 @@ async function startFinish(store, secrets, itemId) {
   }
   const pending = item.segments.filter(row => !row.audioPath)
   const settings = effectiveSettings(state, item)
-  // 分母 = 待配段数 + 每个镜头 + 拼接 + 可选的字幕压制
-  const total = pending.length + item.segments.length + 1 + (settings.burnSubtitles ? 1 : 0)
+  // 分母 = 待配段数 + 每个镜头 + 拼接 + 可选的字幕压制 + 可选的 BGM 混音
+  const total = pending.length + item.segments.length + 1 + (settings.burnSubtitles ? 1 : 0) + (settings.bgm ? 1 : 0)
   return startTask(itemId, 'finish', total, async ({ report, signal }) => {
     if (pending.length) {
       report(0, `先配音 ${pending.length} 段…`, total)
@@ -2630,7 +2863,7 @@ async function startFinish(store, secrets, itemId) {
     }
     report(pending.length, '配音就绪，开始合成…', total)
     return runRenderBody(store, itemId, report, signal, pending.length)
-  })
+  }, { timeoutMs: 60 * 60 * 1000 })
 }
 
 async function route(ctx, store, req, res) {
@@ -2651,6 +2884,19 @@ async function route(ctx, store, req, res) {
     const file = normalize(join(store.itemDir(itemId), dir, name))
     const base = normalize(store.itemDir(itemId))
     if (!file.startsWith(`${base}${sep}`)) return json(res, 404, { error: '路径无效' })
+    return sendFile(req, res, file)
+  }
+
+  // 背景音乐试听：/bgm/<文件名>，只允许 assets/bgm 下的裸文件名
+  if ((method === 'GET' || method === 'HEAD') && path.startsWith('bgm/')) {
+    let name = ''
+    try {
+      name = decodeURIComponent(path.slice('bgm/'.length))
+    } catch {
+      return json(res, 404, { error: '文件名无效' })
+    }
+    const file = bgmPath(name)
+    if (!file) return json(res, 404, { error: '文件名无效' })
     return sendFile(req, res, file)
   }
 
@@ -2686,6 +2932,8 @@ async function route(ctx, store, req, res) {
         chat: (state.chat ?? []).slice(-60),
         model: model ? { provider: model.provider, model: model.model } : null,
         home: dshHome(),
+        bgmFiles: await listBgmFiles(),
+        bgmDir: bgmDir(),
       })
     }
     if (path === 'progress') {
@@ -2762,6 +3010,7 @@ async function route(ctx, store, req, res) {
     case 'voice-sample-one': {
       // 按需合成一个音色：用户点哪个听哪个，不必先等九个全出来
       const id = String(body.id ?? '')
+      assertNotBusy(id)
       const voice = String(body.voice ?? '')
       const state = await store.read()
       const item = findItem(state, id)
@@ -2834,15 +3083,27 @@ async function route(ctx, store, req, res) {
       if (!segId || !from.startsWith('candidates/')) {
         throw Object.assign(new Error('参数不对：需要 segId 与 candidates/ 下的路径'), { status: 400 })
       }
+      // 候选都是 candidates/ 下的裸文件名；拒绝 ../、子目录和反斜杠，防止读到项目外任意文件
+      const name = from.slice('candidates/'.length)
+      if (!name || name !== basename(name) || name === '.' || name === '..'
+        || name.includes('\\') || name.includes('\0')) {
+        throw Object.assign(new Error('候选路径无效'), { status: 400 })
+      }
+      // 出图任务正在写同一批 images/sXXX.png，pick 必须排在任务之外
+      assertNotBusy(id)
+      findItem(await store.read(), id)
       const dirs = await store.ensureItemDirs(id)
+      const source = join(dirs.base, 'candidates', name)
+      const info = await stat(source).catch(() => null)
+      if (!info?.isFile()) throw Object.assign(new Error('候选文件不存在'), { status: 400 })
       const { state } = await store.mutate(async draft => {
         const target = findItem(draft, id)
         const seg = (target.segments ?? []).find(row => row.id === segId)
         if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
-        const buffer = await readFile(join(dirs.base, from))
-        const name = `s${String(seg.idx + 1).padStart(3, '0')}.png`
-        await writeFile(join(dirs.images, name), buffer)
-        seg.imagePath = `images/${name}`
+        const buffer = await readFile(source)
+        const outName = `s${String(seg.idx + 1).padStart(3, '0')}.png`
+        await writeFile(join(dirs.images, outName), buffer)
+        seg.imagePath = `images/${outName}`
         seg.imageAt = Date.now()
         seg.imageSize = ''
         seg.imageLocked = false
@@ -2975,6 +3236,8 @@ async function route(ctx, store, req, res) {
       const kind = body.kind === 'scene' ? 'scene' : 'person'
       const keywords = (Array.isArray(body.keywords) ? body.keywords : String(body.keywords ?? '').split(/[,，、\s]+/))
         .map(word => String(word ?? '').trim()).filter(Boolean).slice(0, 12)
+      // 先确认项目存在，避免不存在的 id 先建空目录/写文件再 404
+      findItem(await store.read(), id)
       const dirs = await store.ensureItemDirs(id)
       let approved = null
       if (typeof body.image === 'string' && body.image) {
@@ -3061,7 +3324,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'kenBurns', 'burnSubtitles', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format']
+      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'kenBurns', 'burnSubtitles', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       for (const key of allowed) {
         if (!(key in patch)) continue
@@ -3675,9 +3938,11 @@ async function route(ctx, store, req, res) {
       const chapters = targets.includes('youtube')
         ? chapterTimeline(item.segments, item.outline, { overlap, offset })
         : []
+      const language = item.language === 'en' ? 'en' : 'zh'
       const checks = publishChecks(fresh, targets, video, Boolean(coverAbs && await stat(coverAbs).catch(() => null)), {
         youtubeCoverExists: Boolean(youtubeCoverAbs && await stat(youtubeCoverAbs).catch(() => null)),
         chapters,
+        language,
       })
       const blocking = checks.filter(check => check.state === 'error')
       if (!video) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
@@ -3695,7 +3960,7 @@ async function route(ctx, store, req, res) {
         targets,
         ruleVersion: RULE_VERSION,
         chapters,
-        language: item.language === 'en' ? 'en' : 'zh',
+        language,
       })
       await store.mutatePublish(id, draft => {
         draft.exports = [...(draft.exports ?? []), {
@@ -3739,17 +4004,24 @@ async function route(ctx, store, req, res) {
       if (!PLATFORMS[platformId]) throw Object.assign(new Error('不支持的平台'), { status: 400 })
       const state = await store.read()
       findItem(state, id)
-      const status = body.status === 'published' ? 'published' : 'pending'
+      // 合并而不是重建：取消标记只改 status，不能把已保存的链接/备注/数据一起删掉。
+      // 字段用 hasOwnProperty 区分「没传」和「显式清空」（saveLink 传 url:'' 仍能清空）。
+      const hasUrl = Object.prototype.hasOwnProperty.call(body, 'url')
+      const hasNote = Object.prototype.hasOwnProperty.call(body, 'note')
+      const wantStatus = body.status === 'published' || body.status === 'pending' ? body.status : null
       await store.mutatePublish(id, draft => {
-        const rest = (draft.records ?? []).filter(row => row.platform !== platformId)
-        if (status === 'published' || body.url || body.note) {
+        const records = draft.records ?? []
+        const prev = records.find(row => row.platform === platformId)
+        const rest = records.filter(row => row.platform !== platformId)
+        const status = wantStatus ?? prev?.status ?? 'pending'
+        if (prev || status === 'published' || hasUrl || hasNote) {
           rest.push({
             platform: platformId,
             status,
-            url: String(body.url ?? ''),
-            note: String(body.note ?? ''),
-            at: new Date().toISOString(),
-            metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : {},
+            url: hasUrl ? String(body.url ?? '') : (prev?.url ?? ''),
+            note: hasNote ? String(body.note ?? '') : (prev?.note ?? ''),
+            at: prev && prev.status === status ? (prev.at ?? new Date().toISOString()) : new Date().toISOString(),
+            metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : (prev?.metrics ?? {}),
           })
         }
         draft.records = rest
@@ -3828,6 +4100,21 @@ async function route(ctx, store, req, res) {
       }
       const { state: next } = await store.mutate(draft => {
         const target = findItem(draft, id)
+        // 已有稿件时，章节只能按位改名：增删章节或重名会让 segments[].chapter 无法可靠映射，
+        // 派生时整章镜头会被静默并到第 1 章。重名/增删直接拒绝，改名则同步到每一段。
+        const old = target.outline
+        if (target.segments?.length && old?.chapters?.length) {
+          const oldTitles = [...(old.coldOpen ? [String(old.coldOpen.title ?? '')] : []), ...old.chapters.map(row => String(row.title ?? ''))]
+          const newTitles = [...(outline.coldOpen ? [String(outline.coldOpen.title ?? '')] : []), ...outline.chapters.map(row => String(row.title ?? ''))]
+          if (oldTitles.length !== newTitles.length || new Set(newTitles).size !== newTitles.length) {
+            throw Object.assign(new Error('已有稿件时不能增删章节或使用重复章节名；请先按大纲重新扩写'), { status: 409 })
+          }
+          const rename = new Map(oldTitles.map((title, index) => [title, newTitles[index]]))
+          for (const seg of target.segments) {
+            const nextTitle = rename.get(String(seg.chapter ?? ''))
+            if (nextTitle) seg.chapter = nextTitle
+          }
+        }
         target.outline = outline
         target.updatedAt = new Date().toISOString()
         return null
@@ -3919,6 +4206,8 @@ async function route(ctx, store, req, res) {
               seg.imagePath = null
               seg.imageAt = null
               seg.imageSize = null
+              // 旧图已经作废，锁必须一并解除；否则「补缺图/全部重出」会一直跳过这段，UI 也无法解锁
+              seg.imageLocked = false
               contentChanged = true
             }
           }
@@ -3941,7 +4230,14 @@ async function route(ctx, store, req, res) {
         return json(res, 200, { item: itemView(findItem(state, id)) })
       }
 
-      const rows = Array.isArray(body.segments) ? body.segments : []
+      // 整批替换必须显式带上数组：字段漏传/拼错时不能把整篇稿件静默清空
+      if (!Array.isArray(body.segments)) {
+        throw Object.assign(new Error('缺少 segments 数组；单段保存请用 segment 对象'), { status: 400 })
+      }
+      if (!body.segments.length && body.replaceAll !== true) {
+        throw Object.assign(new Error('清空全部稿件需要显式传 replaceAll:true'), { status: 400 })
+      }
+      const rows = body.segments
       const { state } = await store.mutate(draft => {
         const target = findItem(draft, id)
         const byId = new Map(target.segments.map(row => [row.id, row]))
@@ -3958,7 +4254,7 @@ async function route(ctx, store, req, res) {
             text,
             imagePrompt: String(row.imagePrompt ?? base.imagePrompt ?? '').trim(),
             // 文字变了，旧音频就作废；画面提示词变了，旧图不一定对，但先留着等用户决定
-            ...(textChanged ? { audioPath: null, audioSecs: 0, shots: [], imagePath: null, imageAt: null, imageSize: null } : {}),
+            ...(textChanged ? { audioPath: null, audioSecs: 0, shots: [], imagePath: null, imageAt: null, imageSize: null, imageLocked: false } : {}),
             error: null,
           })
         }
@@ -3982,12 +4278,12 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       const secrets = await store.readSecrets()
       const only = Array.isArray(body.only) ? body.only.map(String) : null
-      const started = await startImages(ctx, store, secrets, id, only, typeof body.note === 'string' ? body.note.slice(0, 300) : '')
+      const started = await startImages(ctx, store, secrets, id, only, typeof body.note === 'string' ? body.note.slice(0, 300) : '', { force: body.force === true })
       if (started?.skipped) {
         return json(res, 200, {
           task: null,
           skipped: true,
-          message: '目标画面都已锁定，本次没有重画；先解锁需要更新的分段。',
+          message: '没有要补的图：目标画面都已出过或已锁定；要覆盖重画请点「全部重出图」。',
         })
       }
       return json(res, 200, { task: publicTask(id) })

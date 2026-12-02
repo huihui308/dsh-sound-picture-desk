@@ -75,9 +75,37 @@ export function runChecks(item, settings = {}) {
   const segmentSeconds = Math.min(90, Math.max(12, Number(settings?.segmentSeconds) || 40))
   // 长解说的段是一章（60–120 秒），不能套短视频 260 字的总上限，否则每段都被判「拖长」
   const isLong = item?.format === 'long' || settings?.format === 'long'
-  const expected = isLong ? chapterChars(segmentSeconds, item?.language) : expectedSegmentChars(segmentSeconds)
+  const language = item?.language === 'en' ? 'en' : 'zh'
+  // 派生项目的段是每 4 镜打成的 TTS 段（约 20 秒），不是一整章；
+  // 按章预算去量会 4–5 倍误报，得按镜头数 × 每镜目标秒数算。
+  const derivedShared = item?.derivedMode === 'sharedShots'
+  const perSecond = language === 'en' ? 2.6 : 4.2
+  const lengthOf = language === 'en'
+    ? value => String(value ?? '').trim().split(/\s+/).filter(Boolean).length
+    : value => chars(value)
+  const unit = language === 'en' ? '词' : '字'
+  const shotPlan = Array.isArray(item?.shotPlan) ? item.shotPlan : []
+  const expectedFor = segment => {
+    if (derivedShared && Array.isArray(segment?.shots) && segment.shots.length) {
+      const secs = segment.shots.reduce((sum, shot) => {
+        const hit = shotPlan.find(row => row.imagePath && row.imagePath === shot.imagePath)
+        return sum + (Number(hit?.targetSeconds) || 5)
+      }, 0)
+      return Math.max(1, Math.round(secs * perSecond))
+    }
+    if (isLong) return chapterChars(segmentSeconds, language)
+    return language === 'en' ? Math.max(1, Math.round(segmentSeconds * perSecond)) : expectedSegmentChars(segmentSeconds)
+  }
   // 一句一镜时长解说：画面描述在句层，段上没有 imagePrompt 是正常的
   const sentenceMode = (settings?.shotMode ?? item?.settings?.shotMode) === 'sentence'
+
+  // ── 结构 ────────────────────────────────────────────────────────────────
+  // 冷开场是长解说对齐那批点赞视频的关键：没有它，前 20–30 秒直接进第一章
+  if (isLong && item?.outline && !item.outline.coldOpen) {
+    push('info', 'cold-open-missing', '没有冷开场',
+      '长解说的前 20–30 秒会直接进第一章；你点赞的那批片子通常先给一个独立的钩子。',
+      { hint: '在大纲页点「添加冷开场」（2–4 条 beats、20–30 秒），或重新生成大纲。' })
+  }
 
   // ── 材料 ────────────────────────────────────────────────────────────────
   const rawText = String(item?.rawText ?? '').trim()
@@ -111,12 +139,13 @@ export function runChecks(item, settings = {}) {
       push('error', 'segment-empty', `第 ${no} 段没有旁白`, '这一段念不出来，成片会缺一段声音。',
         { ...where, hint: '补上旁白，或在稿子页删掉这一段。' })
     } else {
-      const actual = chars(text)
+      const expected = expectedFor(segment)
+      const actual = lengthOf(text)
       const ratio = expected ? actual / expected : 1
       if (ratio < LENGTH_RATIO_MIN || ratio > LENGTH_RATIO_MAX) {
         const short = ratio < LENGTH_RATIO_MIN
         push('warn', 'segment-length', `第 ${no} 段字数对不上段长`,
-          `${actual} 字，约 ${formatSecs(actual / 4.2)}；设定每段 ${segmentSeconds} 秒，目标约 ${expected} 字。` +
+          `${actual} ${unit}，约 ${formatSecs(actual / perSecond)}；目标约 ${expected} ${unit}。` +
           (short ? '这段会提前念完，画面还没换。' : '这段会拖长，画面在这一镜里停太久。'),
           { ...where, hint: short ? '补一点细节到目标字数。' : '删掉枝节，或把段长调到 30/40 秒。' })
       }

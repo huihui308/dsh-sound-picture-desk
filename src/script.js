@@ -167,12 +167,14 @@ ${IMAGE_RULES}
 ${JSON_RULES}`
 }
 
-function userPrompt({ topic, rawText, segmentCount, perSegmentChars, style, tone, references, language = 'zh' }) {
-  // 中文按字数、英文按词数：两种语言的"每秒装多少"差一倍多
-  const perSegmentWords = Math.round(perSegmentChars / 4.2 * 2.6)
+export function userPrompt({ topic, rawText, segmentCount, perSegmentChars, segmentSeconds, style, tone, references, language = 'zh' }) {
+  // 中文按字数、英文按词数：两种语言的"每秒装多少"差一倍多。
+  // 英文直接用段秒数换算词数，不能再写死 90–130 词（20 秒段会变成 35–50 秒）。
+  const seconds = Math.max(12, Math.round(Number(segmentSeconds) || perSegmentChars / 4.2))
+  const perSegmentWords = Math.round(seconds * 2.6)
   const lengthLine = language === 'en'
-    ? `Write ${segmentCount} segments. Each 90 to 130 words — about ${Math.round(perSegmentChars / 4.2)} seconds spoken.`
-    : `一共写 ${segmentCount} 段。每段旁白 ${perSegmentChars - 20}–${perSegmentChars + 20} 个汉字，念出来大约 ${Math.round(perSegmentChars / 4.2)} 秒。`
+    ? `Write ${segmentCount} segments. Each ${Math.max(15, perSegmentWords - 15)} to ${perSegmentWords + 15} words — about ${seconds} seconds spoken.`
+    : `一共写 ${segmentCount} 段。每段旁白 ${perSegmentChars - 20}–${perSegmentChars + 20} 个汉字，念出来大约 ${seconds} 秒。`
   const lines = [
     language === 'en' ? `Topic: ${topic}` : `题材：${topic}`,
     language === 'en' ? `Tone: spoken history narration, plain and direct.` : `稿子口吻：${toneLabel(tone)}。`,
@@ -236,7 +238,7 @@ export async function writeScript(ctx, { topic, rawText, settings, signal, route
   const tone = settings?.tone ?? 'storyteller'
   const { text } = await callModel(ctx, {
     system: buildSystem(tone, language),
-    user: userPrompt({ topic, rawText, segmentCount, perSegmentChars, style: settings?.visualStyle ?? 'cinematic', tone, references, language }),
+    user: userPrompt({ topic, rawText, segmentCount, perSegmentChars, segmentSeconds, style: settings?.visualStyle ?? 'cinematic', tone, references, language }),
     // 推理型模型（glm-5.3 等）会先想很久，预算给小了正文就没地方放
     // 实测：3 段稿子思考约 9000 字（≈6000 token），给 7600 会截断白跑一轮，一次给够
     maxTokens: Math.min(48000, 12000 + segmentCount * 1500),
@@ -299,11 +301,34 @@ export function buildChapterSystem(language = 'zh', structure = 'entireHistory')
   return structureOf(structure).chapterSystem(language)
 }
 
+/** 冷开场单独一套写法：2–4 句、20–30 秒，第一句就是钩子。 */
+export function buildColdOpenSystem(language = 'zh') {
+  const hint = language === 'en'
+    ? '\nLanguage: English. Short sentences, natural stress; 40–70 words total.'
+    : ''
+  return `你是长解说撰稿人。现在写一条 20–30 秒的冷开场，把听众拽进片子。
+
+规则：
+1. 2–4 句，中文 80–120 字（英文 40–70 词），念出来约 20–30 秒。
+2. 第一句就是钩子：反常识结论、具体数字，或把「你」直接丢进现场；不要「很久以前」「今天讲讲」。
+3. 只写大纲 beats 里的事实；不写章节标题、不写「画面：」。
+4. 最后一句留扣子，把听众带进第一章。${hint}
+
+只输出 JSON：
+{"chapters":[{"idx":0,"text":"这一段的旁白","image":"这一段最有代表性的画面"}]}`
+}
+
 export function buildChapterBatchPrompt({ chapters, topic, previousTail, language = 'zh' }) {
   const lines = [language === 'en' ? `Episode topic: ${topic}` : `这一期的题材：${topic}`]
   if (previousTail) lines.push('', `上一章的结尾（这一章要接住它）：${previousTail}`)
   chapters.forEach((chapter, index) => {
-    lines.push('', `【第 ${index} 章】${chapter.title}（约 ${chapter.seconds} 秒，${chapterChars(chapter.seconds, language)} 字）`)
+    const budget = chapterChars(chapter.seconds, language)
+    // 句数跟着预算走，别让系统提示写死的 6–10 句把 90–150 秒的章永远填不满
+    const [longPer, shortPer] = language === 'en' ? [16, 10] : [30, 18]
+    const minSentences = Math.max(2, Math.ceil(budget / longPer))
+    const maxSentences = Math.max(minSentences, Math.ceil(budget / shortPer))
+    const unit = language === 'en' ? '词' : '字'
+    lines.push('', `【第 ${index} 章】${chapter.title}（约 ${chapter.seconds} 秒，约 ${budget} ${unit}，约 ${minSentences}–${maxSentences} 句）`)
     lines.push('必须讲到的：')
     chapter.beats.forEach(beat => lines.push(`- ${beat}`))
   })
@@ -332,12 +357,16 @@ export function packChapterSegments(text, seconds, language = 'zh') {
   const sentences = splitSentences(text)
   if (!sentences.length) return []
   const budget = Math.max(60, chapterChars(seconds, language))
+  // 英文预算按词算，长度也必须按词数比较；中文按字符
+  const lengthOf = language === 'en'
+    ? value => String(value).trim().split(/\s+/).filter(Boolean).length
+    : value => String(value).length
+  const glue = language === 'en' ? ' ' : ''
   const chunks = []
   let current = ''
   for (const sentence of sentences) {
-    const next = current ? `${current}${sentence}` : sentence
-    // 中文句子间不需要空格；英文靠原句里的空格已经带了
-    if (current && next.length > budget * 1.05) {
+    const next = current ? `${current}${glue}${sentence}` : sentence
+    if (current && lengthOf(next) > budget * 1.05) {
       chunks.push(current)
       current = sentence
     } else {
@@ -377,6 +406,41 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
   if (!chapters.length) throw new Error('还没有大纲，先生成大纲')
   const segments = []
   let tail = ''
+  // 冷开场先写：它是独立的一段钩子，不属于正片章节，但排在所有章节前面
+  const cold = outline?.coldOpen
+  if (cold?.beats?.length) {
+    const coldChapter = {
+      title: cold.title || (language === 'en' ? 'Cold Open' : '冷开场'),
+      seconds: cold.seconds || 25,
+      beats: cold.beats,
+    }
+    const call = await callModel(ctx, {
+      system: buildColdOpenSystem(language),
+      user: buildChapterBatchPrompt({ chapters: [coldChapter], topic: outline.title || topic, previousTail: '', language }),
+      maxTokens: 5000,
+      signal,
+      route,
+      onProgress,
+    })
+    const rows = normalizeChapterExpand(extractJson(call.text), [coldChapter])
+    if (!rows.length) throw new Error('冷开场没写出来（模型返回为空），重试一次')
+    const row = rows[0]
+    const chunks = packChapterSegments(row.text, coldChapter.seconds, language)
+    chunks.forEach((text, index) => {
+      segments.push({
+        id: newId('seg'),
+        idx: segments.length,
+        text,
+        imagePrompt: index === 0 ? row.image : '',
+        chapter: coldChapter.title,
+        imagePath: null,
+        audioPath: null,
+        audioSecs: 0,
+        error: null,
+      })
+    })
+    tail = row.text.slice(-80)
+  }
   for (let i = 0; i < chapters.length; i += LONG_FORM.chaptersPerBatch) {
     const batch = chapters.slice(i, i + LONG_FORM.chaptersPerBatch)
     const call = await callModel(ctx, {

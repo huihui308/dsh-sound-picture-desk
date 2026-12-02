@@ -217,6 +217,8 @@ export function validateCopy(platformId, variant = {}, options = {}) {
     }
   } else if (platformId === 'youtube') {
     const title = String(variant.title ?? '').trim()
+    // 「还没填」要看模型写的原始正文：有章节 + AI 披露时拼装结果永远非空
+    const bodyText = String(variant.description ?? '').trim()
     const description = youtubeDescription(variant, options)
     const tags = Array.isArray(variant.tags) ? variant.tags.map(tag => String(tag).trim()).filter(Boolean) : []
     const titleLen = [...title].length
@@ -228,7 +230,7 @@ export function validateCopy(platformId, variant = {}, options = {}) {
       checks.push(row('title', 'YouTube 标题', 'error', `${titleLen}/${platform.title.max} 字符`, `删掉 ${titleLen - platform.title.max} 个字符`))
     } else checks.push(row('title', 'YouTube 标题', 'ok', `${titleLen}/${platform.title.max} 字符`))
 
-    if (!description) checks.push(row('description', 'YouTube 描述', 'error', '还没填', '写 300–800 字描述'))
+    if (!bodyText) checks.push(row('description', 'YouTube 描述', 'error', '还没填', '写 300–800 字描述'))
     else if (descriptionLen > platform.description.max) {
       checks.push(row('description', 'YouTube 描述', 'error', `${descriptionLen}/${platform.description.max} 字符`, `删掉 ${descriptionLen - platform.description.max} 个字符`))
     } else checks.push(row('description', 'YouTube 描述', 'ok', `${descriptionLen}/${platform.description.max} 字符`))
@@ -294,9 +296,14 @@ export function validateVideo(platformId, video = {}) {
     checks.push(row('video-secs', '视频时长', 'warn',
       '读不出时长', '重新合成一次或检查 ffprobe；导出前无法核对平台时长上限'))
   }
-  if (width / height > 1) {
+  // 按平台期望的比例判断：YouTube 要 16:9，小红书/X 要 9:16，不能一律把横屏当问题
+  const expectedPortrait = Number(platform.video.height) > Number(platform.video.width)
+  const isLandscape = width > height
+  const isPortrait = height > width
+  if ((expectedPortrait && isLandscape) || (!expectedPortrait && isPortrait)) {
     checks.push(row('video-ratio', '画面比例', 'warn',
-      width + '×' + height + ' 是横屏', '这两个平台都建议竖屏 9:16'))
+      width + '×' + height + (isLandscape ? ' 是横屏' : ' 是竖屏'),
+      platform.label + ' 建议 ' + platform.video.ratio))
   }
   if (secs > 0 && secs > platform.video.maxSecs) {
     checks.push(row('video-secs', '视频时长', 'warn',

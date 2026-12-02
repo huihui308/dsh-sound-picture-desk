@@ -35,6 +35,53 @@ function item(overrides = {}) {
 
 const codes = result => result.issues.map(row => row.code)
 
+test('长解说大纲没有冷开场：体检给一条建议', () => {
+  const result = runChecks(item({
+    format: 'long',
+    settings: { format: 'long', segmentSeconds: 90 },
+    outline: { chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }] },
+    segments: [],
+  }), { format: 'long', segmentSeconds: 90 })
+  assert.ok(codes(result).includes('cold-open-missing'))
+  assert.equal(result.ok, true)
+})
+
+test('派生项目的 4 镜 TTS 段按镜头预算算，不再每段误报超短', () => {
+  const shots = Array.from({ length: 4 }, (_, i) => ({ id: `shot_${i}`, imagePath: `images/s001-${i + 1}.png` }))
+  const result = runChecks(item({
+    format: 'long',
+    language: 'zh',
+    derivedMode: 'sharedShots',
+    settings: { format: 'long', segmentSeconds: 90 },
+    shotPlan: shots.map(shot => ({ ...shot, targetSeconds: 5 })),
+    outline: { coldOpen: { title: '冷开场', seconds: 25, beats: ['hook'] }, chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }] },
+    segments: [seg(1, '字'.repeat(84), { shots, audioSecs: 20, chapter: '第一章' })],
+  }), { format: 'long', segmentSeconds: 90 })
+  assert.ok(!codes(result).includes('segment-length'), JSON.stringify(result.issues.filter(row => row.code === 'segment-length')))
+})
+
+test('英文短视频体检按词数而不是字符数', () => {
+  const result = runChecks(item({
+    language: 'en',
+    settings: { segmentSeconds: 20 },
+    segments: [seg(1, 'This is a fifty two word English narration segment written for twenty seconds of speech. '.repeat(5).trim(), { audioSecs: 20 })],
+  }), { segmentSeconds: 20 })
+  assert.ok(!codes(result).includes('segment-length'), JSON.stringify(result.issues.filter(row => row.code === 'segment-length')))
+})
+
+test('长解说大纲有冷开场：不再提示', () => {
+  const result = runChecks(item({
+    format: 'long',
+    settings: { format: 'long', segmentSeconds: 90 },
+    outline: {
+      coldOpen: { title: '冷开场', seconds: 25, beats: ['hook'] },
+      chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }],
+    },
+    segments: [],
+  }), { format: 'long', segmentSeconds: 90 })
+  assert.ok(!codes(result).includes('cold-open-missing'))
+})
+
 test('干净的稿子：零问题，ok 为真', () => {
   const result = runChecks(item(), { segmentSeconds: 20 })
   assert.deepEqual(result.issues.map(row => row.code), [])

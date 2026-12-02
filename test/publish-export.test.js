@@ -89,6 +89,13 @@ test('发布包：X thread 分段、置顶评论 comment.md 与发布后清单',
     assert.match(checklist, /置顶/)
     assert.match(checklist, /cards\/01/)   // 图文卡片顺序
     assert.match(checklist, /video-60s/)  // X 主帖切片
+    // 有切片时 README 不能让用户先上传全片：主帖切片步骤必须在全片之前
+    const readme = await readFile(join(result.absDir, 'README.md'), 'utf8')
+    const lines = readme.split('\n')
+    const clipStep = lines.findIndex(line => line.includes('主帖上传 x/video-60s.mp4'))
+    assert.ok(clipStep >= 0, readme)
+    assert.ok(!lines.some(line => /^\d+\. 上传 x\/video\.mp4$/.test(line)), '有切片时不应有独立的先传全片步骤')
+    assert.match(lines[clipStep], /回复 1 上传 x\/video\.mp4（全片）/)
   } finally {
     await rm(baseDir, { recursive: true, force: true })
   }

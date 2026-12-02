@@ -3,11 +3,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { concatShots, renderShot, segmentSpan } from '../src/render.js'
+import { burnSubtitles, concatShots, renderShot, segmentSpan } from '../src/render.js'
 
 const FFPROBE = process.env.PICTURE_DESK_FFPROBE || process.env.STORY_DESK_FFPROBE || 'ffprobe'
 const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
@@ -127,5 +127,27 @@ test('硬切拼接：镜头音轨补齐到视频时长，拼接后 video/audio �
       `第二段旁白起点应在 ${expected.toFixed(2)}s 附近，实际 ${onsets[1].toFixed(3)}s`)
   } finally {
     await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('压字幕：目录名含空格/逗号/方括号/分号/单引号/冒号也能成功', async t => {
+  if (!(await hasTool(FFMPEG))) return t.skip('没有 ffmpeg')
+  const parent = await mkdtemp(join(tmpdir(), 'sd-burn-sub-'))
+  try {
+    for (const name of ["O'Brien, [proj];", 'proj:colon']) {
+      const dir = join(parent, name)
+      await mkdir(dir, { recursive: true })
+      const input = join(dir, 'in.mp4')
+      const srt = join(dir, 'sub.srt')
+      const output = join(dir, 'out.mp4')
+      await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'color=c=black:s=320x180:d=1',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', input])
+      await writeFile(srt, '1\n00:00:00,000 --> 00:00:00,900\nhello\n')
+      await burnSubtitles(input, srt, output)
+      assert.ok((await stat(output)).size > 0, `字幕压制失败：${name}`)
+    }
+  } finally {
+    await rm(parent, { recursive: true, force: true })
   }
 })

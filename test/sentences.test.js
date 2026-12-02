@@ -20,6 +20,13 @@ test('英文句号不切小数，感叹号问号照切', () => {
   assert.deepEqual(splitSentences('It cost 3.5 million.'), ['It cost 3.5 million.'])
 })
 
+test('英文缩写 U.S. / Mr. / Dr. 不当作句末，结尾缩写仍能收句', () => {
+  assert.deepEqual(splitSentences('Mr. Smith saw the U.S. economy change.'), ['Mr. Smith saw the U.S. economy change.'])
+  assert.deepEqual(splitSentences('Dr. Jones arrived at 3.5 p.m. Then he left.'), ['Dr. Jones arrived at 3.5 p.m.', 'Then he left.'])
+  assert.deepEqual(splitSentences('He joined Acme Inc. The next day he quit.'), ['He joined Acme Inc.', 'The next day he quit.'])
+  assert.deepEqual(splitSentences('He joined Acme Inc.'), ['He joined Acme Inc.'])
+})
+
 test('没有标点的长句按逗号兜底，太短的碎片并回去', () => {
   const rows = splitSentences('这是一段没有句号的很长的话，一个逗号接一个逗号，再一个逗号，继续往下说，说到了第七个逗号，还没有停，最后终于到这里结束了')
   assert.ok(rows.length > 1)

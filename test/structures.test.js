@@ -31,6 +31,36 @@ test('normalizeStructuredOutline：ordeal 用 6–10 章、60–120 秒的区间
   assert.ok(outline.chapters.every(row => row.seconds >= 60 && row.seconds <= 120))
 })
 
+test('normalizeStructuredOutline：解析冷开场，秒数夹在 20–30 秒', () => {
+  const outline = normalizeStructuredOutline({
+    title: '日本史',
+    coldOpen: { title: '开场', seconds: 25, beats: ['一个反常识结论', '一个具体数字'] },
+    chapters: chapters(8),
+  }, { structure: 'entireHistory', minutes: 10 })
+  assert.equal(outline.coldOpen.title, '开场')
+  assert.equal(outline.coldOpen.seconds, 25)
+  assert.deepEqual(outline.coldOpen.beats, ['一个反常识结论', '一个具体数字'])
+
+  const short = normalizeStructuredOutline({ coldOpen: { seconds: 5, beats: ['a'] }, chapters: chapters(8) }, { structure: 'entireHistory', minutes: 10 })
+  assert.equal(short.coldOpen.seconds, 20)
+  const long = normalizeStructuredOutline({ coldOpen: { seconds: 99, beats: ['a'] }, chapters: chapters(8) }, { structure: 'entireHistory', minutes: 10 })
+  assert.equal(long.coldOpen.seconds, 30)
+})
+
+test('normalizeStructuredOutline：冷开场不计入正片目标，只加在前面', () => {
+  const outline = normalizeStructuredOutline({
+    coldOpen: { seconds: 25, beats: ['a'] },
+    chapters: chapters(8),
+  }, { structure: 'entireHistory', minutes: 10 })
+  const total = outline.chapters.reduce((sum, row) => sum + row.seconds, 0) + outline.coldOpen.seconds
+  assert.ok(Math.abs(total - 600) <= 20, `冷开场 + 正片应接近 600 秒，实际 ${total}`)
+})
+
+test('normalizeStructuredOutline：没有冷开场时保持 null，老项目不受影响', () => {
+  const outline = normalizeStructuredOutline({ chapters: chapters(8) }, { structure: 'entireHistory', minutes: 10 })
+  assert.equal(outline.coldOpen, null)
+})
+
 test('normalizeStructuredOutline：章太少按结构报错', () => {
   assert.throws(
     () => normalizeStructuredOutline({ chapters: chapters(5) }, { structure: 'ordeal', minutes: 10 }),

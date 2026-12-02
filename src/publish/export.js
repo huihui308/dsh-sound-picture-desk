@@ -60,8 +60,10 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
   lines.push('## 怎么发')
   for (const id of targets) {
     const platform = PLATFORMS[id]
-    const steps = ['打开 ' + platform.composeUrl, '上传 ' + id + '/video.mp4']
+    // 视频上传步骤由各平台自己负责：X 有切片时主帖不能先传全片
+    const steps = ['打开 ' + platform.composeUrl]
     if (id === 'xiaohongshu') {
+      steps.push('上传 ' + id + '/video.mp4')
       if (cover) {
         const size = PLATFORMS.xiaohongshu.cover
         steps.push('上传 ' + id + '/cover-' + size.width + 'x' + size.height + '.png 作为封面')
@@ -77,6 +79,7 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
       steps.push('在「详细信息」里勾选 Altered content（AI 生成内容披露）')
     } else {
       if (hasClip) steps.push('主帖上传 ' + id + '/video-60s.mp4（≤60 秒切片），回复 1 上传 ' + id + '/video.mp4（全片）')
+      else steps.push('上传 ' + id + '/video.mp4')
       steps.push('打开 ' + id + '/copy.md，按主帖、回复 1…的顺序逐条发；主帖先发，回复挂在前一条下')
     }
     lines.push('')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildOutlinePrompt, buildOutlineSystem, chapterChars, expandOutline, generateOutline, normalizeOutline, packChapterSegments, writeLongScript } from '../src/script.js'
+import { buildChapterBatchPrompt, buildOutlinePrompt, buildOutlineSystem, chapterChars, expandOutline, generateOutline, normalizeOutline, packChapterSegments, userPrompt, writeLongScript } from '../src/script.js'
 
 const outlineJson = JSON.stringify({
   title: '整个日本史',
@@ -69,6 +69,42 @@ test('packChapterSegments：没有句号时整段返回', () => {
   assert.deepEqual(packChapterSegments('没有标点的一整段', 90), ['没有标点的一整段'])
 })
 
+test('packChapterSegments：英文按词数预算打包，句子间保留空格', () => {
+  const sentence = 'The river carried coal to the new factories every single morning.'
+  const text = Array.from({ length: 30 }, () => sentence).join(' ')
+  const chunks = packChapterSegments(text, 90, 'en')
+  const budget = chapterChars(90, 'en') * 1.05
+  for (const chunk of chunks) {
+    const words = chunk.trim().split(/\s+/).filter(Boolean).length
+    assert.ok(words <= budget + 2, `英文段超预算：${words} 词 > ${budget}`)
+  }
+  assert.equal(chunks.join(' ').replace(/\s+/g, ' ').trim(), text)
+})
+
+test('英文短视频 prompt 按 segmentSeconds 换算词数，不再写死 90–130 词', () => {
+  const prompt = userPrompt({
+    topic: 'Rome', segmentCount: 15, perSegmentChars: 84, segmentSeconds: 20,
+    style: 'cinematic', tone: 'storyteller', language: 'en',
+  })
+  assert.match(prompt, /37 to 67 words/)
+  assert.match(prompt, /about 20 seconds spoken/)
+  assert.doesNotMatch(prompt, /90 to 130 words/)
+})
+
+test('长章 prompt 给出与字数预算匹配的句数区间，英文用「词」', () => {
+  const zh = buildChapterBatchPrompt({
+    chapters: [{ title: '日常', seconds: 150, beats: ['a'] }], topic: '唐朝', language: 'zh',
+  })
+  assert.match(zh, /约 630 字/)
+  assert.match(zh, /约 21–35 句/)
+
+  const en = buildChapterBatchPrompt({
+    chapters: [{ title: 'Daily', seconds: 90, beats: ['a'] }], topic: 'Rome', language: 'en',
+  })
+  assert.match(en, /约 234 词/)
+  assert.doesNotMatch(en, /234 字/)
+})
+
 test('writeLongScript：大纲 → 分章扩写 → 段，段落带章节与画面', async () => {
   const ctx = fakeCtx([outlineJson, chapterJson])
   const result = await writeLongScript(ctx, {
@@ -108,6 +144,23 @@ test('expandOutline：用现成大纲扩写，保留 structure', async () => {
   assert.equal(result.outline.structure, 'entireHistory')
   assert.ok(result.segments.length >= 4)
   assert.ok(result.segments.every(row => row.text && row.chapter))
+})
+
+test('expandOutline：冷开场先写，段落标冷开场标题并排在正片前', async () => {
+  const coldJson = JSON.stringify({
+    chapters: [{ idx: 0, text: '先说一个反常识的结论。再给一个具体数字。', image: '一个人站在城墙下' }],
+  })
+  const ctx = fakeCtx([coldJson, chapterJson])
+  const outline = normalizeOutline({
+    title: '日本史',
+    coldOpen: { title: '开场', seconds: 25, beats: ['反常识结论', '具体数字'] },
+    chapters: Array.from({ length: 10 }, (_, i) => ({ title: `第 ${i + 1} 章`, seconds: 90, beats: ['事实一', '事实二'] })),
+  }, { minutes: 18 })
+  const result = await expandOutline(ctx, outline, { topic: '日本史', language: 'zh' })
+  assert.equal(result.outline.coldOpen.title, '开场')
+  assert.equal(result.segments[0].chapter, '开场')
+  assert.match(result.segments[0].text, /反常识/)
+  assert.ok(result.segments.slice(1).every(row => row.chapter !== '开场'), '冷开场只应出现在最前面')
 })
 
 test('buildOutlineSystem：可以按结构切换', () => {

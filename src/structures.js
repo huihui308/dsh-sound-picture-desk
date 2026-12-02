@@ -9,10 +9,17 @@ export const LONG_FORM = {
   chaptersPerBatch: 3,
 }
 
-const OUTPUT_JSON = '{"title":"...","angle":"一句话立意","motif":"...","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
+const OUTPUT_JSON = '{"title":"...","angle":"一句话立意","motif":"...","coldOpen":{"title":"...","seconds":25,"beats":["...","..."]},"chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
 
 function langHint(language) {
   return language === 'en' ? '\n语言：全英文，给英语观众听；历史名词用通行英文写法。' : ''
+}
+
+/** 冷开场是独立于正片的 20–30 秒钩子，五种结构都要给。 */
+function coldOpenHint(language) {
+  return language === 'en'
+    ? '\n冷开场（coldOpen）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。'
+    : '\n冷开场（coldOpen）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。'
 }
 
 function entireHistoryOutline(language) {
@@ -27,7 +34,7 @@ function entireHistoryOutline(language) {
 1. 第 1 章在 30 秒内抛出反常识的问题或结论，禁止从「很久以前」开始铺。
 2. 中段按时间或因果推进，每章回答一个「为什么」或「怎么做到」，章与章不许重复同一个论点。
 3. 最后两章收束：先给一个反直觉的结论，再给一个今天还能看到的痕迹。
-4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${OUTPUT_JSON}`
@@ -46,7 +53,7 @@ function ordealOutline(language) {
 2. 每一章推进流程的下一个阶段：你做了什么 → 对方怎么处置 → 你付出什么代价；章与章按流程或因果推进，不按年代。
 3. 全篇第二人称，大纲里要能看出「你」；不要写成第三人称历史综述。
 4. 最后两章收束：先给一个反直觉的结论（这套流程真正维护的是什么），再给一个今天还能看到的痕迹。
-5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${OUTPUT_JSON}`
@@ -64,7 +71,7 @@ function dailyLifeOutline(language) {
 1. 第 1 章直接把人放进一个具体早晨；不要从「很久以前」开始。
 2. 中段按一天的时间或主题推进：起床 → 吃 → 干活 → 娱乐 → 信仰 → 睡觉；每章一个切面，不重复。
 3. 最后 1–2 章收束：这些日常说明了什么（阶层、权力、技术、代价）。
-4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${OUTPUT_JSON}`
@@ -82,7 +89,7 @@ function thesisOutline(language) {
 1. 第 1 章抛出论点 + 一个具体的反常识结论；不要先铺背景。
 2. 中段每章推进一层：证据 → 反方最强反驳 → 转折；章与章不许重复同一个论点。
 3. 最后 1–2 章收束：这个论点成立的条件，以及它不成立的地方。
-4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+4. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${OUTPUT_JSON}`
@@ -101,14 +108,14 @@ function povLadderOutline(language) {
 2. 每章升一个等级/阶段：你多会了什么 → 代价是什么 → 你失去/得到什么；章与章不许重复。
 3. 最后 1–2 章回望：爬到顶之后，最初那个东西还在不在。
 4. motif：给一个贯穿全片的具体物件/地点（例：半空的自动售货机），每个阶段都能出现一次。
-5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${langHint(language)}
+5. 所有数字和专有名词必须真实；不确定就换成确定的说法，绝不编。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${OUTPUT_JSON}`
 }
 
 const CHAPTER_RULES = [
-  '每章 6–10 句，每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。',
+  '句数以 user prompt 给的字数/词数预算为准；每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。',
   '只写这一章 beats 里的具体事实；数字拿不准就写「大约」，不编精确值。',
   '句子之间靠事实推进，禁止「接下来」「让我们看看」「话虽如此」这类过场话。',
   '每章最后一句留扣子，指向下一章要回答的问题。',
@@ -294,9 +301,24 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   if (chapters.length < shape.minChapters) {
     throw new Error(`大纲只给了 ${chapters.length} 章，至少要 ${shape.minChapters} 章才撑得起长解说，重试一次`)
   }
+  // 冷开场独立于正片：2–4 个 beats，20–30 秒；模型没给就保持 null，老项目不受影响
+  const rawCold = parsed?.coldOpen && typeof parsed.coldOpen === 'object' ? parsed.coldOpen : null
+  const coldBeats = (Array.isArray(rawCold?.beats) ? rawCold.beats : [])
+    .map(beat => String(beat ?? '').trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 4)
+  const coldOpen = rawCold && coldBeats.length
+    ? {
+      title: String(rawCold.title ?? '').trim().slice(0, 40) || (language === 'en' ? 'Cold Open' : '冷开场'),
+      seconds: Math.max(20, Math.min(30, Math.round(Number(rawCold.seconds) || 25))),
+      beats: coldBeats,
+    }
+    : null
   const want = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(minutes) || 18)) * 60
+  // 正片只分配「目标 - 冷开场」，整片总长仍接近目标
+  const chapterWant = Math.max(60, want - (coldOpen?.seconds ?? 0))
   const sum = chapters.reduce((total, row) => total + row.seconds, 0)
-  const scale = sum > 0 ? want / sum : 1
+  const scale = sum > 0 ? chapterWant / sum : 1
   for (const row of chapters) {
     row.seconds = Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(row.seconds * scale)))
   }
@@ -305,6 +327,7 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
     title: String(parsed?.title ?? '').trim().slice(0, 60),
     angle: String(parsed?.angle ?? '').trim().slice(0, 200),
     motif,
+    coldOpen,
     structure: shape.id,
     chapters,
     warnings: shape.warnings({ chapters, motif }, { minutes, language }),

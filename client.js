@@ -301,6 +301,26 @@ window.__ModuleLoader__.load({
 .sd-pub-record{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .sd-pub-record .sd-btn{padding:2px 7px;font-size:10px}
 .sd-pub-foot{margin-top:12px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;justify-content:space-between;gap:12px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);flex-wrap:wrap}
+.sd-pub-switch{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);align-self:flex-start;margin-top:10px}
+.sd-pub-switch button{font:inherit;font-size:11.5px;padding:4px 12px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.sd-pub-switch button[data-on="1"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.sd-pub-fcount{margin-left:6px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sd-pub-fcount[data-over="1"]{color:var(--dsw-alias-state-error-primary);font-weight:600}
+.sd-pub-pv-shell{max-width:300px;width:100%;margin:0 auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.sd-pub-pv-cover{width:100%;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;text-align:center;padding:10px;line-height:1.5}
+.sd-pub-pv-cover[data-ratio="16/9"]{aspect-ratio:16/9}
+.sd-pub-pv-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-pub-pv-title{font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word}
+.sd-pub-pv-text{font-size:11px;line-height:1.7;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:hidden}
+.sd-pub-pv-text[data-clip="1"]{mask-image:linear-gradient(#000 84%,transparent)}
+.sd-pub-pv-tags{display:flex;flex-wrap:wrap;gap:5px}
+.sd-pub-pv-tag{font-size:10.5px;color:var(--dsw-alias-link)}
+.sd-pub-pv-foot{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l1);padding-top:7px}
+.sd-pub-xpost{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:7px 8px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.sd-pub-xpost-head{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-pub-lrow{display:grid;grid-template-columns:104px 84px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:11.5px}
+.sd-pub-lrow + .sd-pub-lrow{border-top:1px solid var(--dsw-alias-border-l1);padding-top:9px;margin-top:9px}
+.sd-pub-lpath{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sd-tabnav-sep{width:1px;height:14px;background:var(--dsw-alias-border-l2);margin:0 8px;flex:0 0 auto;align-self:center}
 .sd-pub-error{color:var(--dsw-alias-state-error-primary);font-size:11.5px;line-height:1.6}
 .sd-pub-ok{color:var(--dsw-alias-state-success-primary);font-size:11.5px;line-height:1.6;word-break:break-all}
@@ -647,6 +667,11 @@ window.__ModuleLoader__.load({
       return version ? `${url}?v=${version}` : url
     }
 
+    /** 背景音乐试听地址：文件名在 assets/bgm/ 里，单独走 /bgm/ 路由。 */
+    function bgmUrl(name) {
+      return `${API}/bgm/${encodeURIComponent(name)}`
+    }
+
     /** 成片版本号：重合成后 URL 要变，否则 <video> 会继续放旧片。 */
     function renderStamp(item) {
       return item.render?.at ? Date.parse(item.render.at) : undefined
@@ -868,7 +893,7 @@ window.__ModuleLoader__.load({
                 onUse: idea => { setNotice(null); setNewIdea(idea); setNewTopic(idea?.title ?? ''); setCreating(true) },
               })
               : view === 'anchors' ? h(AnchorLibrary, { items: data.items, onOpen: openItem })
-                : view === 'assets' ? h(AssetLibrary, null)
+                : view === 'assets' ? h(AssetLibrary, { data, onReload: load })
                   : view === 'publish' ? h(PublishOverview, { items: data.items, onOpen: openItem })
                     : view === 'data' ? h(DataOverview, { items: data.items, onOpen: openItem })
                       : current
@@ -1525,18 +1550,34 @@ window.__ModuleLoader__.load({
               h('div', null, '进任意项目 → 参考图，抽一次人物和场景，定稿之后这里就会汇总。'))))
     }
 
-    /** 素材库：还没接后端，说明清楚要做什么，别放个白页。 */
-    function AssetLibrary() {
+    /** 素材库：BGM 已接；音效/片头模板还没接，说明清楚，别放个白页。 */
+    function AssetLibrary({ data, onReload }) {
+      const files = data?.bgmFiles ?? []
+      // 进入素材库时重新拉一次 /state：用户刚按提示把文件放进目录，列表要能立刻看到
+      useEffect(() => { onReload?.() }, [onReload])
       return h('div', { className: 'sd-pane' },
         h('div', { className: 'sd-head' },
           h('h1', { className: 'sd-h1' }, '素材库'),
           h('div', { className: 'sd-sub' }, 'BGM · 音效 · 片头模板')),
         h('div', { className: 'sd-body' },
-          h('div', { className: 'sd-empty' },
-            h('div', null, '这一页还没接。'),
-            h('div', null, '要放的是：按情绪分类的 BGM、转场音效、片头模板。合成时直接挑，BGM 自动压在旁白底下。'),
-            h('div', { className: 'sd-hint', style: { marginTop: 14 } },
-              '现在成片只有旁白，没有背景音。接口做好之后素材从这里进，不用每次翻目录。'))))
+          h('div', { className: 'sd-card-block' },
+            h('div', { className: 'sd-block-title', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              '背景音乐',
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                onClick: () => onReload?.(),
+              }, '刷新')),
+            h('div', { className: 'sd-hint' },
+              `把 mp3 / m4a / wav / ogg / flac 放进 ${data?.bgmDir || 'assets/bgm'}，在「成片」页的下拉里选；混音时旁白会自动把音乐压下去。`),
+            files.length
+              ? h('div', { className: 'sd-rows', style: { marginTop: 10 } }, files.map(row => h('div', { className: 'sd-rowitem', key: row.name },
+                h('span', { className: 'sd-rowitem-t' }, row.name),
+                h('span', { className: 'sd-rowitem-m' }, `${Math.max(1, Math.round(row.size / 1024))} KB`))))
+              : h('div', { className: 'sd-hint', style: { marginTop: 10 } }, '目录里还没有文件。')),
+          h('div', { className: 'sd-card-block', style: { marginTop: 12 } },
+            h('div', { className: 'sd-block-title' }, '音效 / 片头模板'),
+            h('div', { className: 'sd-hint' },
+              '转场音效和更多片头模板还没接；成片页的片头标题卡已经可用。'))))
     }
 
     /** 发布：把所有已成片的项目列出来，点进去到那一条的发布页。 */
@@ -2496,6 +2537,13 @@ window.__ModuleLoader__.load({
         angle: String(outline.angle ?? ''),
         motif: String(outline.motif ?? ''),
         structure: outline.structure ?? 'entireHistory',
+        coldOpen: outline.coldOpen
+          ? {
+            title: String(outline.coldOpen.title ?? ''),
+            seconds: Number(outline.coldOpen.seconds) || 25,
+            beats: Array.isArray(outline.coldOpen.beats) ? [...outline.coldOpen.beats] : [],
+          }
+          : null,
         chapters: (outline.chapters ?? []).map(row => ({
           title: String(row.title ?? ''),
           seconds: Number(row.seconds) || 90,
@@ -2534,14 +2582,26 @@ window.__ModuleLoader__.load({
       if (!draft) return null
 
       const total = draft.chapters.reduce((sum, row) => sum + (Number(row.seconds) || 0), 0)
+        + (Number(draft.coldOpen?.seconds) || 0)
       const patch = (index, next) => setDraft(prev => ({
         ...prev,
         chapters: prev.chapters.map((row, i) => (i === index ? { ...row, ...next } : row)),
+      }))
+      const patchCold = next => setDraft(prev => ({
+        ...prev,
+        coldOpen: { ...(prev.coldOpen ?? { title: '冷开场', seconds: 25, beats: [] }), ...next },
       }))
       const save = () => onAction('outline/save', {
         id: item.id,
         outline: {
           ...draft,
+          coldOpen: draft.coldOpen
+            ? {
+              title: String(draft.coldOpen.title ?? '').trim(),
+              seconds: Number(draft.coldOpen.seconds) || 25,
+              beats: (draft.coldOpen.beats ?? []).map(s => String(s).trim()).filter(Boolean),
+            }
+            : null,
           chapters: draft.chapters.map(row => ({
             title: String(row.title ?? '').trim(),
             seconds: Number(row.seconds) || 90,
@@ -2557,7 +2617,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'sd-card-block' },
         h('div', { className: 'sd-block-title' }, `大纲 · ${structure.label}`),
         h('div', { className: 'sd-hint' },
-          `${draft.chapters.length} 章 · 合计 ${formatSecs(total)} · 目标 ${formatSecs((item.targetMinutes || 0) * 60)}`),
+          `${draft.chapters.length} 章${draft.coldOpen ? ` + 冷开场 ${Number(draft.coldOpen.seconds) || 25} 秒` : ''} · 合计 ${formatSecs(total)} · 目标 ${formatSecs((item.targetMinutes || 0) * 60)}`),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('label', null, '贯穿意象（可选）'),
           h('input', {
@@ -2565,6 +2625,36 @@ window.__ModuleLoader__.load({
             placeholder: '例：半空的自动售货机；每章出现一次',
             onChange: event => setDraft(prev => ({ ...prev, motif: event.target.value })),
           })),
+        draft.coldOpen
+          ? h('div', { className: 'sd-card', style: { marginTop: 8, padding: 10, borderLeft: '3px solid var(--dsw-alias-link)' } },
+            h('div', { className: 'sd-row', style: { gap: 6, alignItems: 'center' } },
+              h('span', { className: 'sd-hint', style: { minWidth: 34 } }, '冷开场'),
+              h('input', {
+                className: 'sd-input', style: { flex: 1 }, value: draft.coldOpen.title,
+                placeholder: '冷开场', disabled: busy,
+                onChange: event => patchCold({ title: event.target.value }),
+              }),
+              h('input', {
+                className: 'sd-input', style: { width: 74 }, type: 'number',
+                min: 20, max: 30, value: draft.coldOpen.seconds, disabled: busy,
+                onChange: event => patchCold({ seconds: Number(event.target.value) || 25 }),
+              }),
+              h('span', { className: 'sd-hint' }, '秒'),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+                onClick: () => setDraft(prev => ({ ...prev, coldOpen: null })),
+              }, '删')),
+            h('textarea', {
+              className: 'sd-input sd-textarea', style: { marginTop: 6, minHeight: 54 },
+              value: draft.coldOpen.beats.join('\n'), disabled: busy,
+              placeholder: '冷开场必须讲到的事实，一行一条（2–4 条）',
+              onChange: event => patchCold({ beats: event.target.value.split('\n') }),
+            }))
+          : h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            style: { marginTop: 8 },
+            onClick: () => setDraft(prev => ({ ...prev, coldOpen: { title: '冷开场', seconds: 25, beats: [] } })),
+          }, '+ 添加冷开场'),
         draft.chapters.map((row, index) => h('div', {
           key: index, className: 'sd-card', style: { marginTop: 8, padding: 10 },
         },
@@ -3344,9 +3434,19 @@ window.__ModuleLoader__.load({
 
           h('div', { className: 'sd-row', style: { marginTop: 12, gap: 8 } },
             h('button', {
-              className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy || Boolean(item.task?.running),
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+              disabled: busy || Boolean(item.task?.running) || missing === 0,
               onClick: () => onAction('image', { id: item.id }, null),
-            }, missing > 0 ? `出图 ${missing} 张` : '全部重出图'),
+            }, missing > 0 ? `补缺图 ${missing} 张` : '没有缺图'),
+            h('button', {
+              className: 'sd-btn', type: 'button',
+              disabled: busy || Boolean(item.task?.running),
+              title: '会覆盖已有的分镜图，重新生成全部',
+              onClick: () => {
+                if (window.confirm && !window.confirm(`会重新生成全部 ${imageTotal} 张分镜图，已有的 ${imageDone} 张也会被覆盖。继续？`)) return
+                onAction('image', { id: item.id, force: true }, null)
+              },
+            }, '全部重出图'),
             shotMode && shotCount
               ? h('button', {
                 className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
@@ -3354,7 +3454,7 @@ window.__ModuleLoader__.load({
                 onClick: () => onAction('shots/plan', { id: item.id, force: true }, null),
               }, '重新切句')
               : null,
-            styleKeys.length ? h('span', { className: 'sd-hint' }, '换风格后如果旧图不满意，点这里全部重出') : null)),
+            styleKeys.length ? h('span', { className: 'sd-hint' }, '补缺图只画没出过的；全部重出才会覆盖已有画面') : null)),
 
         item.segments.map(seg => h(SegmentCard, {
           key: seg.id, item, seg, mode: 'image', disabled: busy, onAction, onReload,
@@ -3371,6 +3471,8 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------ ⑤ 成片
 
     function RenderPage({ item, data, busy, onAction, onReload, onSettings }) {
+      // 进入成片页时刷新 BGM 列表：用户可能刚往 assets/bgm 里放了文件
+      useEffect(() => { onReload?.() }, [onReload])
       const [coverRefValue, setCoverRef] = useState(null)
       const [coverTitle, setCoverTitle] = useState(item.title ?? '')
       const [makingCover, setMakingCover] = useState(false)
@@ -3467,6 +3569,48 @@ window.__ModuleLoader__.load({
               },
                 h('option', { value: 'none' }, '不加'),
                 h('option', { value: 'title' }, '标题卡（HyperFrames 渲染）')))),
+
+          h('div', { className: 'sd-row', style: { gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 } },
+            h('div', { className: 'sd-field', style: { flex: 2, minWidth: 220 } },
+              h('label', null, '背景音乐'),
+              h('select', {
+                className: 'sd-select', value: settings.bgm || '',
+                onChange: event => patch({ bgm: event.target.value }),
+              },
+                h('option', { value: '' }, '不加背景音乐'),
+                settings.bgm && !(data.bgmFiles ?? []).some(row => row.name === settings.bgm)
+                  ? h('option', { value: settings.bgm }, `${settings.bgm}（文件不存在）`)
+                  : null,
+                ...(data.bgmFiles ?? []).map(row => h('option', { key: row.name, value: row.name }, row.name)))),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button', style: { marginBottom: 2 },
+              onClick: () => onReload?.(),
+            }, '刷新列表'),
+            h('div', { className: 'sd-field', style: { flex: 1, minWidth: 120 } },
+              h('label', null, 'BGM 音量'),
+              h('select', {
+                className: 'sd-select', value: String(settings.bgmVolume ?? 0.18),
+                onChange: event => patch({ bgmVolume: Number(event.target.value) }),
+              },
+                [0.1, 0.18, 0.25, 0.35].map(v => h('option', { key: v, value: String(v) }, `${Math.round(v * 100)}%`)))),
+            h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', paddingBottom: 6 } },
+              h('input', {
+                type: 'checkbox', checked: settings.bgmDuck !== false,
+                onChange: event => patch({ bgmDuck: event.target.checked }),
+              }),
+              '旁白一响自动压低音乐'),
+            settings.bgm && (data.bgmFiles ?? []).some(row => row.name === settings.bgm)
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button', style: { marginBottom: 2 },
+                onClick: () => {
+                  if (typeof Audio !== 'function') return
+                  const played = new Audio(bgmUrl(settings.bgm)).play()
+                  if (played?.catch) played.catch(() => {})
+                },
+              }, '试听')
+              : null),
+          h('div', { className: 'sd-hint', style: { marginTop: 6 } },
+            `BGM 从 ${data.bgmDir || 'assets/bgm'} 读取（mp3 / m4a / wav / ogg / flac）。混音在字幕压制之后，改完重新合成。`),
 
           h('div', { className: 'sd-row', style: { gap: 18, flexWrap: 'wrap', marginTop: 10 } },
             h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
@@ -3760,6 +3904,13 @@ window.__ModuleLoader__.load({
       const [coverBusy, setCoverBusy] = useState(false)
       const [coverChoice, setCoverChoice] = useState(0)
       const [historyOpen, setHistoryOpen] = useState(false)
+      // 发布页两个视图：文案（编辑 + 预览 + 检查）和台账（记录 + 导出历史）
+      const [pane, setPane] = useState('copy')
+      // 台账里的链接是本地输入值，点保存才写回；不让刷新把正在编辑的内容冲掉
+      const [links, setLinks] = useState({})
+      const [linkBusy, setLinkBusy] = useState('')
+      // 用户正在输入但还没保存的平台：refresh 不能把输入框冲掉
+      const linksTouchedRef = useRef(new Set())
       const [proposalHidden, setProposalHidden] = useState(false)
       const coverTouchedRef = useRef(false)
       const ytCoverTouchedRef = useRef(false)
@@ -3789,12 +3940,25 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         try {
           const body = await post('publish/read', { id: item.id })
-          setView(body.publish)
+          // 服务端没给快照时先停下：继续读 cover.xxx 只会抛一个看不懂的 TypeError
+          const nextView = body?.publish
+          if (!nextView) throw new Error('服务端没有返回发布数据')
+          setView(nextView)
+          // 台账链接以服务端记录为准初始化；正在编辑、还没保存的平台保留本地输入
+          const nextLinks = {}
+          for (const row of nextView.records ?? []) nextLinks[row.platform] = String(row.url ?? '')
+          setLinks(prev => {
+            const merged = { ...nextLinks }
+            for (const platformId of linksTouchedRef.current) {
+              if (Object.prototype.hasOwnProperty.call(prev, platformId)) merged[platformId] = prev[platformId]
+            }
+            return merged
+          })
           if (!coverTouchedRef.current) {
-            setCoverTitle(body.publish.cover?.title || body.publish.variants?.xiaohongshu?.title || item.title || '')
+            setCoverTitle(nextView.cover?.title || nextView.variants?.xiaohongshu?.title || item.title || '')
           }
           if (!ytCoverTouchedRef.current) {
-            setYtCoverTitle(body.publish.coverYoutube?.title || body.publish.variants?.youtube?.title || item.title || '')
+            setYtCoverTitle(nextView.coverYoutube?.title || nextView.variants?.youtube?.title || item.title || '')
           }
           setLoadError(null)
         } catch (err) {
@@ -3903,6 +4067,10 @@ window.__ModuleLoader__.load({
         const weights = posts.map(post => xWeightedLength(post))
         return { weighted: weights.length ? Math.max(...weights) : 0, posts: weights, count: posts.length }
       }
+      // 字段旁的小计数：超限变红，不用等到卡片头或导出的阻断检查
+      const fieldCount = (count, max) => h('span', {
+        className: 'sd-pub-fcount', 'data-over': count > max ? '1' : '0',
+      }, count + '/' + max)
 
       const scheduleSave = () => {
         if (inputsLocked) return
@@ -4134,26 +4302,55 @@ window.__ModuleLoader__.load({
 
       const markPublished = async platformId => {
         const record = (view?.records ?? []).find(row => row.platform === platformId)
-        const url = window.prompt('作品链接（可留空）：', record?.url ?? '')
-        if (url === null) return
+        // 链接改在台账里填，这里不再弹 prompt；没填就先标状态，之后补链接
+        const url = String(links[platformId] ?? record?.url ?? '').trim()
+        setLinkBusy(platformId)
         try {
           const body = await post('publish/record', {
-            id: item.id, platform: platformId, status: 'published', url: url.trim(),
+            id: item.id, platform: platformId, status: 'published', url,
           })
           setView(body.publish)
-          setNote({ tone: 'ok', text: '已标记发布' })
+          linksTouchedRef.current.delete(platformId)
+          setLinks(prev => ({ ...prev, [platformId]: url }))
+          setNote({ tone: 'ok', text: url ? '已标记发布' : '已标记发布；作品链接可以在「发布记录」里补' })
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
         }
       }
 
       const unmarkPublished = async platformId => {
+        setLinkBusy(platformId)
         try {
           const body = await post('publish/record', { id: item.id, platform: platformId, status: 'pending' })
           setView(body.publish)
-          setNote({ tone: 'ok', text: '已取消标记' })
+          linksTouchedRef.current.delete(platformId)
+          // 服务端会保留链接；从最新 records 回填，避免界面和磁盘分叉
+          const kept = (body.publish?.records ?? []).find(row => row.platform === platformId)
+          setLinks(prev => ({ ...prev, [platformId]: String(kept?.url ?? '') }))
+          setNote({ tone: 'ok', text: '已取消标记，作品链接保留' })
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
+        }
+      }
+
+      // 只写链接，不传 status：服务端保留该平台现有发布状态，避免标记发布的并发请求被回退
+      const saveLink = async platformId => {
+        const url = String(links[platformId] ?? '').trim()
+        setLinkBusy(platformId)
+        try {
+          const body = await post('publish/record', { id: item.id, platform: platformId, url })
+          setView(body.publish)
+          linksTouchedRef.current.delete(platformId)
+          setLinks(prev => ({ ...prev, [platformId]: url }))
+          setNote({ tone: 'ok', text: url ? '作品链接已保存' : '链接已清空' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
         }
       }
 
@@ -4419,22 +4616,18 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-pub-card-head' },
           h('span', { className: 'sd-pub-picon', 'data-platform': 'xiaohongshu', style: { width: 20, height: 20, fontSize: 5.5, borderRadius: 5 } }, '小红书'),
           h('span', { className: 'sd-pub-card-title' }, '小红书文案'),
-          h('span', { className: 'sd-pub-counter' },
-            '标题 ' + xhsCount.title + '/' + (xhsInfo.title?.max ?? 20)
-            + ' · 正文 ' + xhsCount.body + '/' + (xhsInfo.body?.max ?? 1000)
-            + ' · 话题 ' + xhsCount.tags + '/' + (xhsInfo.tags?.max ?? 10)
-            + ' · 评论 ' + xhsCount.comment + '/' + (xhsInfo.comment?.max ?? 1000)),
-          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn', style: { marginLeft: 'auto' } }, '未保存') : null),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('div', { className: 'sd-pub-labelrow' },
             h('label', null, '标题'),
+            fieldCount(xhsCount.title, xhsInfo.title?.max ?? 20),
             h('button', {
               className: 'sd-pub-ask', type: 'button',
               disabled: taskRunning || saving || revising || generating,
               onClick: () => openFeedback('title'),
             }, '提意见')),
           h('input', {
-            className: 'sd-input', value: xhs.title ?? '', maxLength: 120,
+            className: 'sd-input', value: xhs.title ?? '',
             placeholder: '20 字以内，带钩子',
             disabled: inputsLocked,
             style: inputsLocked ? { opacity: .6 } : undefined,
@@ -4444,6 +4637,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('div', { className: 'sd-pub-labelrow' },
             h('label', null, '正文'),
+            fieldCount(xhsCount.body, xhsInfo.body?.max ?? 1000),
             h('button', {
               className: 'sd-pub-ask', type: 'button',
               disabled: taskRunning || saving || revising || generating,
@@ -4458,7 +4652,9 @@ window.__ModuleLoader__.load({
             onBlur: autoSave,
           })),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
-          h('label', null, '话题'),
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '话题'),
+            fieldCount(xhsCount.tags, xhsInfo.tags?.max ?? 10)),
           h('div', { className: 'sd-pub-tags' },
             (Array.isArray(xhs.tags) ? xhs.tags : []).map((tag, index) => h('span', {
               key: String(tag) + index, className: 'sd-tag',
@@ -4540,7 +4736,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-pub-card-head' },
           h('span', { className: 'sd-pub-picon', 'data-platform': 'x', style: { width: 20, height: 20, fontSize: 11, borderRadius: 5 } }, 'X'),
           h('span', { className: 'sd-pub-card-title' }, 'X thread'),
-          h('span', { className: 'sd-pub-counter' }, '主帖 ' + (xWeights[0] ?? 0) + '/' + xMaxWeighted + ' · ' + xPostsSafe.length + ' 条'),
+          h('span', { className: 'sd-pub-counter' }, xPostsSafe.length + ' 条'),
           dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
         h('div', { className: 'sd-hint' }, '主帖先发，回复按顺序挂在前一条下；每条都按 280 加权字符检查。'),
         xPostsSafe.map((post, index) => h('div', { key: 'x-post-' + index, className: 'sd-field', style: { marginTop: 0 } },
@@ -4623,15 +4819,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-pub-card-head' },
           h('span', { className: 'sd-pub-picon', 'data-platform': 'youtube', style: { width: 20, height: 20, fontSize: 9, borderRadius: 5 } }, 'YT'),
           h('span', { className: 'sd-pub-card-title' }, 'YouTube 文案'),
-          h('span', { className: 'sd-pub-counter' },
-            '标题 ' + ytCount.title + '/' + (ytInfo.title?.max ?? 100)
-            + ' · 描述 ' + ytCount.description + '/' + (ytInfo.description?.max ?? 5000)
-            + ' · 标签 ' + ytCount.tags + '/' + (ytInfo.tags?.max ?? 15)),
-          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn', style: { marginLeft: 'auto' } }, '未保存') : null),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
-          h('label', null, '标题'),
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '标题'),
+            fieldCount(ytCount.title, ytInfo.title?.max ?? 100)),
           h('input', {
-            className: 'sd-input', value: yt.title ?? '', maxLength: 120,
+            className: 'sd-input', value: yt.title ?? '',
             placeholder: '100 字符以内，带钩子',
             disabled: inputsLocked,
             style: inputsLocked ? { opacity: .6 } : undefined,
@@ -4640,6 +4834,7 @@ window.__ModuleLoader__.load({
           })),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('label', null, '描述'),
+          fieldCount(ytCount.description, ytInfo.description?.max ?? 5000),
           h('textarea', {
             className: 'sd-text', value: yt.description ?? '', rows: 10,
             style: { minHeight: 220, ...(inputsLocked ? { opacity: .6 } : null) },
@@ -4650,6 +4845,7 @@ window.__ModuleLoader__.load({
           })),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('label', null, '标签（逗号分隔）'),
+          fieldCount(ytCount.tags, ytInfo.tags?.max ?? 15),
           h('input', {
             className: 'sd-input', value: (Array.isArray(yt.tags) ? yt.tags : []).join(', '),
             placeholder: 'history, edo, japan',
@@ -4925,6 +5121,7 @@ window.__ModuleLoader__.load({
                 published ? '已发布' : '待发布'),
               h('button', {
                 className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: linkBusy === platformId,
                 onClick: () => (published ? unmarkPublished(platformId) : markPublished(platformId)),
               }, published ? '取消标记' : '标记已发布'))
           })))
@@ -5027,13 +5224,156 @@ window.__ModuleLoader__.load({
             h('span', { style: { flex: 1 } }),
             h('button', { className: 'sd-btn', type: 'button', onClick: () => setHistoryOpen(false) }, '关闭')))) : null
 
+      // 发布前预览：照平台展示顺序排一份示意，只核对版式，不抓平台真实样式
+      const recordsByPlatform = new Map((view.records ?? []).map(row => [row.platform, row]))
+      const cleanTags = tags => (Array.isArray(tags) ? tags : []).filter(tag => String(tag).trim())
+      const ytComposed = composeVariantText('youtube', yt, { chapters: ytChapters, language: item.language })
+      const previewBody = activePlatform === 'xiaohongshu'
+        ? h('div', { className: 'sd-pub-pv-shell' },
+          h('div', { className: 'sd-pub-pv-cover' },
+            view.cover?.path
+              ? h('img', {
+                src: mediaUrl(item.id, view.cover.path, view.cover.at ? Date.parse(view.cover.at) : undefined),
+                alt: '封面预览',
+              })
+              : h('div', null, '还没有 3:4 封面')),
+          h('div', { className: 'sd-pub-pv-title' }, String(xhs.title ?? '').trim() || '（还没有标题）'),
+          h('div', {
+            className: 'sd-pub-pv-text',
+            'data-clip': [...String(xhs.body ?? '')].length > 180 ? '1' : '0',
+          }, String(xhs.body ?? '').trim() || '（还没有正文）'),
+          cleanTags(xhs.tags).length
+            ? h('div', { className: 'sd-pub-pv-tags' },
+              cleanTags(xhs.tags).map((tag, index) => h('span', {
+                key: String(tag) + index, className: 'sd-pub-pv-tag',
+              }, '#' + tag)))
+            : null,
+          h('div', { className: 'sd-pub-pv-foot' },
+            h('span', null, '小红书 · 3:4 封面 + 正文 + 话题'),
+            h('span', null, '示意')))
+        : activePlatform === 'x'
+          ? h('div', { className: 'sd-pub-pv-shell' },
+            xPostsSafe.map((post, index) => h('div', { key: 'x-preview-' + index, className: 'sd-pub-xpost' },
+              h('div', { className: 'sd-pub-xpost-head' },
+                h('b', null, index === 0 ? '主帖' : '回复 ' + index),
+                h('span', { style: { marginLeft: 'auto' } }, (xWeights[index] ?? 0) + '/' + xMaxWeighted)),
+              h('div', { className: 'sd-pub-pv-text' }, String(post).trim() || '（这条还没写）'))),
+            h('div', { className: 'sd-pub-pv-foot' },
+              h('span', null, 'X · 主帖 + ' + Math.max(0, xPostsSafe.length - 1) + ' 条回复'),
+              h('span', null, '示意')))
+          : h('div', { className: 'sd-pub-pv-shell' },
+            h('div', { className: 'sd-pub-pv-cover', 'data-ratio': '16/9' },
+              view.coverYoutube?.path
+                ? h('img', {
+                  src: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                  alt: '缩略图预览',
+                })
+                : h('div', null, '还没有 16:9 缩略图')),
+            h('div', { className: 'sd-pub-pv-title' }, String(yt.title ?? '').trim() || '（还没有标题）'),
+            h('div', { className: 'sd-pub-pv-text', style: { maxHeight: 168 } },
+              String(ytComposed ?? '').trim() || '（还没有描述）'),
+            h('div', { className: 'sd-pub-pv-foot' },
+              h('span', null, 'YouTube · 16:9 缩略图 + 描述'),
+              h('span', null, '示意')))
+
+      const previewCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, '发布前预览'),
+          h('span', { className: 'sd-pub-counter' }, platformLabel(activePlatform) + ' · 只核对版式')),
+        h('div', { className: 'sd-hint' }, '按各平台的展示顺序排的示意，不抓平台真实样式；超限在字段旁就标红。'),
+        previewBody)
+
+      // 发布记录 + 导出历史：把 exports[] / records[] 从只读后端字段变成能对账的界面
+      const recordsCount = (view.records ?? []).filter(row => row.status === 'published' || row.url || row.note).length
+      const ledgerPanel = h('div', {
+        className: 'sd-pub-grid', role: 'tabpanel', id: 'sd-pub-panel', 'aria-label': '发布记录',
+        style: { gridTemplateColumns: 'minmax(0,1fr)' },
+      },
+        h('div', { className: 'sd-pub-col' },
+          h('div', { className: 'sd-pub-card' },
+            h('div', { className: 'sd-pub-card-head' },
+              h('span', { className: 'sd-pub-card-title' }, '发布记录'),
+              h('span', { className: 'sd-pub-counter' }, recordsCount ? recordsCount + ' 条' : '还没有记录')),
+            h('div', { className: 'sd-hint' }, '一个平台只留一条，重复保存会覆盖；链接只记在这台机器上。'),
+            targets.length
+              ? h('div', { style: { maxWidth: 860 } },
+                targets.map(platformId => {
+                  const record = recordsByPlatform.get(platformId)
+                  const published = record?.status === 'published'
+                  const busy = linkBusy === platformId
+                  return h('div', { key: 'ledger-' + platformId, className: 'sd-pub-lrow' },
+                    h('span', null, platformLabel(platformId)),
+                    h('span', { className: 'sd-pub-chip', 'data-tone': published ? 'ok' : undefined },
+                      published ? '已发布' : '待发布'),
+                    h('input', {
+                      className: 'sd-input', value: links[platformId] ?? '', spellCheck: false,
+                      placeholder: '作品链接（可留空，发布后再补）',
+                      disabled: saving || busy,
+                      onChange: event => {
+                        linksTouchedRef.current.add(platformId)
+                        setLinks(prev => ({ ...prev, [platformId]: event.target.value }))
+                      },
+                    }),
+                    h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
+                      h('button', {
+                        className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                        disabled: saving || busy, onClick: () => saveLink(platformId),
+                      }, busy ? '保存中…' : '保存链接'),
+                      h('button', {
+                        className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                        disabled: saving || busy,
+                        onClick: () => (published ? unmarkPublished(platformId) : markPublished(platformId)),
+                      }, published ? '取消标记' : '标记已发布')))
+                }))
+              : h('div', { className: 'sd-hint' }, '这个体裁没有发布平台。'),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 } },
+              targets.map(platformId => h('button', {
+                key: 'ledger-copy-' + platformId, className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: saving, onClick: () => doCopy(platformId),
+              }, '复制 ' + platformLabel(platformId) + ' 文案'))),
+            (view.records ?? []).some(row => row.metrics && Object.keys(row.metrics).length)
+              ? h('div', { className: 'sd-hint' }, '记录里已经带了指标字段，但工作台没有平台数据回流；要看数据得自己导 records.json。')
+              : null),
+          h('div', { className: 'sd-pub-card' },
+            h('div', { className: 'sd-pub-card-head' },
+              h('span', { className: 'sd-pub-card-title' }, '导出历史'),
+              h('span', { className: 'sd-pub-counter' }, (view.exports ?? []).length
+                ? '共 ' + (view.exports ?? []).length + ' 次'
+                : '还没导出过')),
+            (view.exports ?? []).length
+              ? h('div', { style: { display: 'flex', flexDirection: 'column' } },
+                (view.exports ?? []).slice().reverse().map((row, index, all) => h('div', {
+                  key: String(row.stamp) + index, className: 'sd-pub-lrow',
+                  style: { gridTemplateColumns: 'minmax(0,1fr) auto' },
+                },
+                  h('div', { style: { minWidth: 0 } },
+                    h('div', { className: 'sd-pub-lpath', title: row.dir }, row.dir),
+                    h('div', { className: 'sd-hint' },
+                      new Date(row.at).toLocaleString('zh-CN', { hour12: false })
+                      + ' · ' + ((row.targets ?? []).map(platformLabel).join(' / ') || '未记录平台'))),
+                  h('span', { className: 'sd-pub-chip' }, '第 ' + (all.length - index) + ' 次'))))
+              : h('div', { className: 'sd-hint' }, '导出发布包后，这里会记下目录、时间和平台；导出包可以随时删，记录留着对账。'))))
+
+      // 台账和文案页都会写 note（保存链接、标记发布），所以提示要放在切页之外
+      const noteNode = note ? h('div', {
+        className: note.tone === 'error' ? 'sd-pub-error' : note.tone === 'warn' ? 'sd-pub-note' : 'sd-pub-ok',
+        style: { marginTop: 8, ...(note.tone === 'warn' ? { color: 'var(--dsw-alias-state-warn-primary)' } : null) },
+      }, note.text) : null
+
+      const paneSwitch = h('div', { className: 'sd-pub-switch', role: 'tablist', 'aria-label': '发布页视图' },
+        [['copy', '文案与预览'], ['ledger', '发布记录' + (recordsCount ? ' · ' + recordsCount : '')]].map(([id, label]) => h('button', {
+          key: id, type: 'button', role: 'tab',
+          'aria-selected': pane === id ? 'true' : 'false',
+          'data-on': pane === id ? '1' : '0',
+          onClick: () => setPane(id),
+        }, label)))
+
       return h(React.Fragment, null,
         head,
-        platformTabs,
-        note ? h('div', {
-          className: note.tone === 'error' ? 'sd-pub-error' : note.tone === 'warn' ? 'sd-pub-note' : 'sd-pub-ok',
-          style: { marginTop: 8, ...(note.tone === 'warn' ? { color: 'var(--dsw-alias-state-warn-primary)' } : null) },
-        }, note.text) : null,
+        paneSwitch,
+        pane === 'ledger' ? h(React.Fragment, null, noteNode, ledgerPanel) : h(React.Fragment, null,
+          platformTabs,
+        noteNode,
         (generating || revising) && task ? h('div', { className: 'sd-pub-note', style: { marginTop: 6 } },
           (task.message || '正在处理…') + (task.total > 1 ? '（' + task.done + '/' + task.total + '）' : '')) : null,
         generating ? h('div', { className: 'sd-pub-note', style: { marginTop: 4, color: 'var(--dsw-alias-state-warn-primary)' } },
@@ -5056,10 +5396,11 @@ window.__ModuleLoader__.load({
             activePlatform === 'xiaohongshu' ? xhsCard : activePlatform === 'x' ? xCard : ytCard,
             guideCard),
           h('div', { className: 'sd-pub-col' },
+            previewCard,
             activePlatform === 'xiaohongshu' ? coverCard : activePlatform === 'youtube' ? youtubeCoverCard : null,
             activePlatform === 'xiaohongshu' ? cardsCard : null,
             checksCard,
-            exportCard)),
+            exportCard))),
         proposalModal,
         feedbackModal,
         historyModal,
@@ -5139,7 +5480,8 @@ window.__ModuleLoader__.load({
       }, [dirty, item, seg.id, text, prompt, onReload])
 
       const toggleImageLock = async () => {
-        if (!seg.imagePath || disabled) return
+        // 无图但锁定了的历史脏状态也要允许解锁，否则这段永远补不出图
+        if (disabled || (!seg.imagePath && !seg.imageLocked)) return
         try {
           await post('segments', {
             id: item.id,
@@ -5283,7 +5625,7 @@ window.__ModuleLoader__.load({
               }),
               h('button', {
                 className: 'sd-btn', 'data-kind': seg.imagePath ? undefined : 'primary', type: 'button',
-                disabled: disabled || seg.imageLocked || (!seg.imagePrompt && !seg.text),
+                disabled: disabled || (seg.imageLocked && Boolean(seg.imagePath)) || (!seg.imagePrompt && !seg.text),
                 onClick: () => {
                   onAction('image', { id: item.id, only: [seg.id], note }, null)
                   setNote('')
@@ -5319,7 +5661,7 @@ window.__ModuleLoader__.load({
               }, seg.audioPath ? '重配音' : '配音')
               : h('button', {
                 className: 'sd-btn', 'data-kind': 'ghost',
-                disabled: disabled || !seg.imagePath,
+                disabled: disabled || (!seg.imagePath && !seg.imageLocked),
                 onClick: toggleImageLock,
               }, seg.imageLocked ? '解锁这张' : '锁定这张'),
             null)))
@@ -5987,7 +6329,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView },
+      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

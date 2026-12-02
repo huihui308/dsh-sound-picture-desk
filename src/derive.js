@@ -10,14 +10,19 @@ export function buildTranslateSystem(language) {
 硬要求：
 1. 保持章节数量、顺序、每章秒数、每条 beat 的数量完全不变；只翻译，不增删事实。
 2. 章节名保持「具体事件/阶段」，不要翻译成空泛的「背景介绍」。
-3. 只输出 JSON，不要解释：
-{"title":"...","angle":"...","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}`
+3. 如果源大纲有 coldOpen，也要翻译它；秒数与 beat 数量保持不变。没有就不要凭空加。
+4. 只输出 JSON，不要解释：
+{"title":"...","angle":"...","coldOpen":{"title":"...","seconds":25,"beats":["...","..."]},"chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}`
 }
 
 export function buildTranslatePrompt({ outline }) {
+  const cold = outline?.coldOpen
   return JSON.stringify({
     title: outline?.title ?? '',
     angle: outline?.angle ?? '',
+    ...(cold
+      ? { coldOpen: { title: cold.title ?? '', seconds: cold.seconds ?? 25, beats: cold.beats ?? [] } }
+      : {}),
     chapters: (outline?.chapters ?? []).map(row => ({
       title: row.title,
       seconds: row.seconds,
@@ -41,9 +46,23 @@ export function normalizeTranslatedOutline(parsed, source, language = 'zh') {
       beats: beats.length === (src.beats ?? []).length ? beats : src.beats,
     }
   })
+  const srcCold = source?.coldOpen && typeof source.coldOpen === 'object' ? source.coldOpen : null
+  let coldOpen = null
+  if (srcCold) {
+    const got = parsed?.coldOpen && typeof parsed.coldOpen === 'object' ? parsed.coldOpen : {}
+    const beats = (Array.isArray(got.beats) ? got.beats : [])
+      .map(beat => String(beat ?? '').trim().slice(0, 80))
+      .filter(Boolean)
+    coldOpen = {
+      title: String(got.title ?? '').trim().slice(0, 40) || srcCold.title,
+      seconds: srcCold.seconds,
+      beats: beats.length === (srcCold.beats ?? []).length ? beats : srcCold.beats,
+    }
+  }
   return {
     title: String(parsed?.title ?? '').trim().slice(0, 60) || source?.title || '',
     angle: String(parsed?.angle ?? '').trim().slice(0, 200) || source?.angle || '',
+    ...(coldOpen ? { coldOpen } : { coldOpen: null }),
     structure: source?.structure ?? 'entireHistory',
     chapters,
     warnings: source?.warnings ?? [],
