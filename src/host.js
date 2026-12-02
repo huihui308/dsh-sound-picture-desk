@@ -22,7 +22,7 @@ import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, fallbackSentencePrompt, normalizeBatchShots, normalizeSentencePrompts, normalizeShots } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, visualAnchorDesc } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
@@ -1454,6 +1454,8 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   const sentenceSystem = buildSentenceShotSystem({
     horizontal: Number(settings.width) > Number(settings.height),
     character: settings.character,
+    // 生图模型没有记忆：把定稿人物交给分镜师，每条提示词都重新写一遍外貌速写
+    anchors: item.anchors,
   })
   const only = new Set(Array.isArray(onlyIds) ? onlyIds : [])
   const requested = []
@@ -1472,31 +1474,74 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   const batches = []
   for (let i = 0; i < requested.length; i += BATCH) batches.push(requested.slice(i, i + BATCH))
   let done = 0
+
+  const logProblem = async text => {
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      target.log.push({ at: new Date().toISOString(), text })
+      return null
+    }).catch(() => {})
+  }
+
+  // 一次模型调用；失败返回错误而不是抛出，方便补问时继续处理其他段
+  const askBatch = async batch => {
+    const sentenceCount = batch.reduce((sum, row) => sum + row.sentences.length, 0)
+    const { text } = await callModel(ctx, {
+      system: sentenceSystem,
+      user: buildSentenceBatchPrompt(batch.map(row => ({ text: row.seg.text, sentences: row.sentences }))),
+      // 结构化字段比原来的单段描述费 token：按每句 420 留预算，避免输出被截断
+      maxTokens: 2400 + sentenceCount * 420,
+      signal,
+      route: item.model ?? null,
+    })
+    const got = normalizeSentencePrompts(extractJson(text), batch.map(row => ({ sentences: row.sentences })))
+    for (const [index, prompts] of got) {
+      const segId = batch[index].seg.id
+      collected.set(segId, mergeSentencePrompts(collected.get(segId), prompts))
+    }
+  }
+
+  const runBatch = async batch => {
+    try {
+      await askBatch(batch)
+      return null
+    } catch (err) {
+      if (signal?.aborted) throw err
+      return err
+    }
+  }
+
   for (const batch of batches) {
     if (signal?.aborted) throw new Error('已停止')
     report(offset + done, `正在按句切分 ${done + 1}-${Math.min(requested.length, done + batch.length)} 段`)
-    try {
-      const sentenceCount = batch.reduce((sum, row) => sum + row.sentences.length, 0)
-      const { text } = await callModel(ctx, {
-        system: sentenceSystem,
-        user: buildSentenceBatchPrompt(batch.map(row => ({ text: row.seg.text, sentences: row.sentences }))),
-        maxTokens: 1600 + sentenceCount * 260,
-        signal,
-        route: item.model ?? null,
-      })
-      const got = normalizeSentencePrompts(extractJson(text), batch.map(row => ({ sentences: row.sentences })))
-      for (const [index, prompts] of got) collected.set(batch[index].seg.id, prompts)
-    } catch (err) {
-      // 模型不给就退回段提示词：句子还是按句切，画面只能先用原来的描述
-      if (signal?.aborted) throw err
-      await store.mutate(draft => {
-        const target = findItem(draft, itemId)
-        target.log.push({ at: new Date().toISOString(), text: `按句切分失败，用段提示词兜底：${String(err?.message ?? err).slice(0, 80)}` })
-        return null
-      })
-    }
+    const err = await runBatch(batch)
+    if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 80)}`)
     done += batch.length
     report(offset + done, `已切 ${done}/${requested.length} 段`)
+  }
+
+  // 模型偶尔会漏段/漏句：只重问缺的那几段，别让旁白原文直接顶上去
+  const missingRows = requested.filter(row =>
+    missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length)
+  if (missingRows.length) {
+    report(offset + done, `正在补 ${missingRows.length} 段的提示词…`)
+    const RETRY_BATCH = 2
+    for (let i = 0; i < missingRows.length; i += RETRY_BATCH) {
+      if (signal?.aborted) throw new Error('已停止')
+      const batch = missingRows.slice(i, i + RETRY_BATCH)
+      const err = await runBatch(batch)
+      if (err) await logProblem(`补切提示词失败：${String(err?.message ?? err).slice(0, 80)}`)
+    }
+  }
+
+  // 补问后仍缺的才退回旁白兜底，但必须留日志，不能再静默
+  const stillMissing = requested
+    .map(row => ({ row, indexes: missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length) }))
+    .filter(entry => entry.indexes.length)
+  if (stillMissing.length) {
+    const count = stillMissing.reduce((sum, entry) => sum + entry.indexes.length, 0)
+    const segs = stillMissing.map(entry => entry.row.seg.idx + 1).join('、')
+    await logProblem(`按句切分缺 ${count} 句（第 ${segs} 段），已用旁白兜底`)
   }
 
   const { state: next } = await store.mutate(draft => {
@@ -1634,7 +1679,9 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
 
     const drawOne = async ({ seg, shot }) => {
       const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
-      const content = fix ? `画面要求：${fix}。${base}${anchorHint(item, base)}` : `${base}${anchorHint(item, base)}`
+      // 一句一镜的新提示词已经自包含人物外貌，别再追加整段设定；段图仍靠 anchorHint
+      const hint = shot && STRUCTURED_SENTENCE_PROMPT.test(base) ? '' : anchorHint(item, base)
+      const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
       const norm = await withTransientRetry(async () => {
         const raw = await generateImage(settings, secrets, {
           content, width, height, references: referenceImages(item, base, dirs), signal: inner.signal,
@@ -1751,7 +1798,8 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
     const override = String(promptOverride ?? '').trim().slice(0, 1200)
     const base = override || String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
-    const content = fix ? `画面要求：${fix}。${base}${anchorHint(item, base)}` : `${base}${anchorHint(item, base)}`
+    const hint = STRUCTURED_SENTENCE_PROMPT.test(base) ? '' : anchorHint(item, base)
+    const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
     const norm = await withTransientRetry(async () => {
       const raw = await generateImage(settings, secrets, {
         content, width, height, references: referenceImages(item, base, dirs), signal,
@@ -1930,6 +1978,13 @@ function mentionsAnchor(row, prompt) {
 }
 
 /**
+ * 结构化逐句提示词自带人物外貌速写（Frame/Subject/Environment/Foreground/Light），
+ * 出图时不能再追加整段人物设定，否则两百字设定会盖过画面本身。
+ * 老提示词没有这些字段，仍走 anchorHint 锁形象。
+ */
+const STRUCTURED_SENTENCE_PROMPT = /(^|\n)(Frame|Subject|Environment|Foreground|Light):/i
+
+/**
  * 拼进 prompt 的形象约束。
  *
  * 只拼 prompt 点名的参考（人物名字/关键词、场景名或别名）。
@@ -1940,7 +1995,10 @@ function mentionsAnchor(row, prompt) {
  * 镜头里，画面和旁白自然对不上。人物的长相约束宁缺毋滥：没点名就不拼。
  */
 function anchorHint(item, prompt = '') {
-  const approved = (item.anchors ?? []).filter(row => row.approved && row.desc)
+  const approved = (item.anchors ?? [])
+    .filter(row => row.approved && row.desc)
+    .map(row => ({ ...row, desc: visualAnchorDesc(row.desc) }))
+    .filter(row => row.desc)
   if (!approved.length) return ''
   const body = String(prompt || '').trim()
   if (!body) return ''

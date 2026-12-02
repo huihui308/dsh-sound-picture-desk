@@ -109,3 +109,58 @@ test('模型漏给某句时只用这一句旁白兜底，不复制整段描述',
   assert.equal(fallbackSentencePrompt('', base), base)
   assert.equal(fallbackSentencePrompt('   ', '  一句话  '), '一句话')
 })
+
+test('逐句提示词支持结构化字段，拼成带标签的自包含生图指令', async () => {
+  const { normalizeSentencePrompts } = await import('../src/shots.js')
+  const requested = [{ text: 'A。B。', sentences: ['A。', 'B。'] }]
+  const got = normalizeSentencePrompts({
+    segments: [{
+      idx: 0,
+      prompts: [
+        {
+          frame: '横屏中景，机位齐胸，主体占画面三分之一',
+          subject: '班超，四十岁上下，瘦长脸、短硬络腮胡，黑帻束发，靛青长袍外披赭褐短襦，右手攥住侍者手腕',
+          environment: '昏暗土屋，土墙、木柱',
+          foreground: '土墙与木柱分列两侧',
+          light: '窗洞日光从左侧射入，暖白',
+        },
+        // 老格式纯字符串仍然兼容
+        '一名侍者端着食盘，胡饼倾斜欲落',
+      ],
+    }],
+  }, requested)
+  const [first, second] = got.get(0)
+  assert.match(first, /^Frame: 横屏中景/)
+  assert.match(first, /Subject: 班超/)
+  assert.match(first, /Environment: 昏暗土屋/)
+  assert.match(first, /Foreground: 土墙与木柱/)
+  assert.match(first, /Light: 窗洞日光/)
+  assert.equal(second, '一名侍者端着食盘，胡饼倾斜欲落')
+})
+
+test('结构化字段缺项时不产生空标签，超长字段按上限截断', async () => {
+  const { normalizeSentencePrompts } = await import('../src/shots.js')
+  const got = normalizeSentencePrompts({
+    segments: [{ idx: 0, prompts: [{ subject: '主'.repeat(400) }] }],
+  }, [{ sentences: ['A。'] }])
+  const out = got.get(0)[0]
+  assert.match(out, /^Subject: /)
+  assert.doesNotMatch(out, /Frame:|Environment:|Foreground:|Light:/)
+  assert.ok(out.length <= 500, `长度 ${out.length}`)
+})
+
+test('漏句检测与补问合并：新给的优先，没给的保留旧值', async () => {
+  const { missingSentenceIndexes, mergeSentencePrompts } = await import('../src/shots.js')
+  assert.deepEqual(missingSentenceIndexes(['a', '', '  ', 'd'], 5), [1, 2, 4])
+  assert.deepEqual(mergeSentencePrompts(['a', '', 'c'], ['', 'b']), ['a', 'b', 'c'])
+  assert.deepEqual(mergeSentencePrompts(undefined, ['x']), ['x'])
+})
+
+test('参考图描述里的「调整：」指令剥掉，不把修改意见当画面内容', async () => {
+  const { visualAnchorDesc } = await import('../src/shots.js')
+  assert.equal(visualAnchorDesc('洛阳城，夯土城墙。。调整：不够繁华，不像一个都城。'), '洛阳城，夯土城墙。')
+  assert.equal(visualAnchorDesc('疏勒城，土坯城墙。调整：没有见到绿洲'), '疏勒城，土坯城墙。')
+  assert.equal(visualAnchorDesc('疏勒城，土坯城墙'), '疏勒城，土坯城墙')
+  assert.equal(visualAnchorDesc('调整：全是修改意见'), '')
+  assert.equal(visualAnchorDesc(''), '')
+})

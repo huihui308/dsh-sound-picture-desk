@@ -13,14 +13,29 @@ test('横屏时换掉竖屏构图那条，保留一句一镜的硬规则', () =>
   assert.match(text, /数量必须和这一段的句子数完全一致/)
 })
 
-test('逐句提示词要求足够长且元素写全，避免画面漂成通用场景', () => {
+test('逐句提示词是自包含的生图指令，不是旁白扩写', () => {
   const text = SENTENCE_SHOT_SYSTEM
-  assert.match(text, /60–110 个汉字/)
-  assert.match(text, /主体是谁、几个人、正在做什么/)
-  assert.match(text, /前景遮挡或两三件关键陈设/)
-  assert.match(text, /光源方向与色温/)
-  // 以前的 25–60 字上限会让复杂句子被迫丢掉动作或环境
-  assert.doesNotMatch(text, /25–60/)
+  assert.match(text, /生图模型没有记忆/)
+  assert.match(text, /每条提示词都必须自包含/)
+  assert.match(text, /只写这一句对应的一个定格瞬间/)
+  assert.match(text, /不要写连续动作/)
+})
+
+test('每条提示词必须给全 frame/subject/environment/foreground/light', () => {
+  const text = SENTENCE_SHOT_SYSTEM
+  for (const label of ['frame', 'subject', 'environment', 'foreground', 'light']) {
+    assert.match(text, new RegExp(`${label}：`))
+  }
+  assert.match(text, /景别（全景\/中景\/近景\/特写）\+ 机位高低 \+ 主体占画面多少/)
+  assert.match(text, /"frame":"景别\+机位\+主体占比"/)
+})
+
+test('人物每出现一次就要写一次外貌速写，每人 40–60 字', () => {
+  assert.match(SENTENCE_SHOT_SYSTEM, /人物每出现一次就要写一次外貌/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /每人 40–60 字/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /不要照抄整段设定/)
+  // 以前的 25–60 字总长上限会让复杂句子被迫丢掉动作或环境
+  assert.doesNotMatch(SENTENCE_SHOT_SYSTEM, /25–60/)
 })
 
 test('点名的人物与地点要沿用原名，才能锁住形象', () => {
@@ -37,4 +52,28 @@ test('有角色锁时要求每一句同一个主角，且不许换装', () => {
 
 test('角色锁留空不追加段落', () => {
   assert.equal(buildSentenceShotSystem({ character: '   ' }), SENTENCE_SHOT_SYSTEM)
+})
+
+test('定稿人物带进分镜系统提示：要求压缩速写并保持每句一致', () => {
+  const text = buildSentenceShotSystem({
+    horizontal: true,
+    anchors: [
+      { name: '班超', kind: 'person', desc: '四十岁上下的中原男子，靛青长袍，腰佩环首刀', approved: 'anchors/ban.png' },
+      { name: '窦固', kind: 'person', desc: '五十岁上下的将领，黑色鱼鳞札甲', approved: '' },
+      { name: '洛阳', kind: 'scene', desc: '中原都城，夯土城墙', approved: 'anchors/luoyang.png' },
+    ],
+  })
+  assert.match(text, /本片固定形象/)
+  assert.match(text, /班超：四十岁上下的中原男子/)
+  assert.match(text, /洛阳：中原都城/)
+  assert.match(text, /压缩成 40–60 字写进对应字段/)
+  assert.match(text, /人物写 subject，地点写 environment/)
+  assert.match(text, /同一个人的写法每句保持一致/)
+  // 没有定稿的参考不能进提示词
+  assert.doesNotMatch(text, /窦固/)
+})
+
+test('没有定稿的参考不进固定形象清单', () => {
+  const text = buildSentenceShotSystem({ anchors: [{ name: '班超', desc: 'x' }] })
+  assert.doesNotMatch(text, /- 班超：x/)
 })

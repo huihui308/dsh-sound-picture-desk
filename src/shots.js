@@ -115,27 +115,48 @@ export function normalizeShots(parsed, limit = 4) {
 }
 
 /** 一句一镜：一句话配一张图。旁白不按句重配，图按句出。 */
-export const SENTENCE_SHOT_SYSTEM = `你是纪录片分镜师。给你几段旁白，每段已经按句号切好句子。请给每一句写一条画面提示词，一句一张，不许合并、不许改句子。
+export const SENTENCE_SHOT_SYSTEM = `你是纪录片分镜师，也是生图提示词工程师。给你几段旁白，每段已经按句号切好句子。请给每一句写一条生图提示词，一句一张，不许合并、不许改句子。
+
+生图模型没有记忆：每条提示词都必须自包含——人物长什么样、在哪、在做什么、光从哪来，全部写在这一条里，不能假设模型看过上一张图或上一段旁白。
 
 规则：
 1. 一句一条提示词，数量必须和这一段的句子数完全一致；顺序与句子顺序一致。
-2. 画这一句自己的内容：把这一句里的事件、动作、对象和结果写进画面，不要只画一个通用环境；相邻两句不要用同一个构图、机位或景别，避免连着几张长得一样。
-3. 只写看得见的画面，每句 60–110 个汉字，尽量写全：主体是谁、几个人、正在做什么、所在环境与时间、前景遮挡或两三件关键陈设、光源方向与色温。漏掉的元素只能由模型自己补，画面就会和旁白越差越远。
+2. 只写这一句对应的一个定格瞬间，不要写连续动作（「拽过来又低头问」要拆成当前那一帧）；相邻两句不要用同一个构图、机位或景别。
+3. 每条提示词必须给全 5 个字段，只写看得见的东西：
+   - frame：景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少
+   - subject：画面里每个人物的外貌与定格姿态。人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；本片固定形象按文末给定写法压缩，不要照抄整段设定。
+   - environment：地点、时间、两三件关键陈设
+   - foreground：前景遮挡或压边（没有就留空）
+   - light：光源方向与色温
 4. 竖屏构图，主体偏中上，画面下部留给字幕；不要写任何文字、招牌、印章、字幕。
 5. 不写风格词（电影感、胶片、画风），风格由程序追加；不写"氛围紧张"这类情绪词，写让人感到紧张的具体东西。
 6. 评论句、判断句没有可拍的东西时，画它指向的事实或后果，不要硬堆空镜。
 7. 时代细节用形状写：军装形制、帽型、绑腿、武器形制；不要用朝代名代替。
 8. 人数与动作要写具体："只有一人"、"共三人"；不要用否定句去消除人。
-9. 旁白里点名的人、地点、物件，画面描述沿用原名（班超、鄯善王、洛阳），不要改写成"一名男子""某个王城"。
+9. 旁白里点名的人、地点、物件，提示词沿用原名（班超、鄯善王、洛阳），不要改写成"一名男子""某个王城"。
 
 只输出 JSON，不要解释：
-{"segments":[{"idx":0,"prompts":["第 1 句的画面","第 2 句的画面"]}]}`
+{"segments":[{"idx":0,"prompts":[{"frame":"景别+机位+主体占比","subject":"人物外貌与定格姿态","environment":"地点、时间、陈设","foreground":"前景遮挡","light":"光源方向与色温"}]}]}`
 
 /**
- * 一句一镜的系统提示按画幅和角色锁改写。
- * 长解说默认横屏：原文那条「画面下部留给字幕」是竖屏规矩，横屏照抄会把主体顶到上半屏。
+ * 参考图重画时写进 desc 的「调整：…」是给画师的修改指令，不是可画的外观。
+ * 拼进生图提示词前要剥掉，否则模型会把「不够繁华」当成画面内容。
  */
-export function buildSentenceShotSystem({ horizontal = false, character = '' } = {}) {
+export function visualAnchorDesc(desc) {
+  const text = String(desc ?? '')
+  const at = text.search(/\s*。{0,2}\s*调整：/)
+  if (at < 0) return text.trim()
+  const head = text.slice(0, at).trim().replace(/[。；;，,\s]+$/, '')
+  return head ? `${head}。` : ''
+}
+
+/**
+ * 一句一镜的系统提示按画幅、角色锁和固定形象改写。
+ * 长解说默认横屏：原文那条「画面下部留给字幕」是竖屏规矩，横屏照抄会把主体顶到上半屏。
+ * 参考图页定稿的人物/场景也要交给分镜师：生图模型没有记忆，每条提示词都得把
+ * 在场人物的外貌重新写一遍，但只写可画的速写，不能把两百字设定整段抄进去。
+ */
+export function buildSentenceShotSystem({ horizontal = false, character = '', anchors = [] } = {}) {
   let text = SENTENCE_SHOT_SYSTEM
   if (horizontal) {
     text = text.replace(
@@ -146,6 +167,15 @@ export function buildSentenceShotSystem({ horizontal = false, character = '' } =
   const lock = String(character ?? '').trim().slice(0, 400)
   if (lock) {
     text += `\n\n角色锁：每一句都画同一个主角——${lock}。主角的形制、比例、配色一律不许变，只改动作、朝向和所在场景；相邻两句不要给主角换装。`
+  }
+  const looks = (Array.isArray(anchors) ? anchors : [])
+    .filter(row => row && row.approved && row.name && row.desc)
+    .map(row => ({ name: row.name, desc: visualAnchorDesc(row.desc) }))
+    .filter(row => row.desc)
+  if (looks.length) {
+    text += `\n\n本片固定形象（画面里出现谁/哪个地点，就把这一条压缩成 40–60 字写进对应字段：人物写 subject，地点写 environment。人物只留可画的特征：年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物；同一个人的写法每句保持一致，服装和随身物不能漏；不要照抄整段设定）：\n${
+      looks.map(row => `- ${row.name}：${row.desc}`).join('\n')
+    }`
   }
   return text
 }
@@ -171,6 +201,56 @@ export function fallbackSentencePrompt(sentence, base = '') {
   return text.slice(0, 300)
 }
 
+/** 逐句提示词上限：5 个字段都写全后的总长度。 */
+export const SENTENCE_PROMPT_MAX = 500
+
+/** 单字段清洗：压成一行、去掉首尾空白。 */
+function promptField(value, max) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ').slice(0, max)
+}
+
+/**
+ * 把模型给的一条逐句提示词拼成一段可读文本。
+ *
+ * 新格式是 { frame, subject, environment, foreground, light }；老格式是纯字符串。
+ * 两种都收，因为重跑历史项目时可能命中旧数据或模型偶发退回纯文本。
+ */
+export function composeSentencePrompt(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const parts = []
+    const push = (label, value, max) => {
+      const text = promptField(value, max)
+      if (text) parts.push(`${label}: ${text}`)
+    }
+    push('Frame', raw.frame, 120)
+    push('Subject', raw.subject, 320)
+    push('Environment', raw.environment, 140)
+    push('Foreground', raw.foreground, 100)
+    push('Light', raw.light, 100)
+    return parts.join('\n').slice(0, SENTENCE_PROMPT_MAX)
+  }
+  return promptField(raw, SENTENCE_PROMPT_MAX)
+}
+
+/** 一串里哪几句还没有提示词。自动补问和日志都靠它。 */
+export function missingSentenceIndexes(prompts, count) {
+  const list = Array.isArray(prompts) ? prompts : []
+  const missing = []
+  for (let i = 0; i < count; i += 1) {
+    if (!String(list[i] ?? '').trim()) missing.push(i)
+  }
+  return missing
+}
+
+/** 补问结果并回已有结果：新给的优先，没给的保留旧值，避免越补越少。 */
+export function mergeSentencePrompts(previous, next) {
+  const before = Array.isArray(previous) ? previous : []
+  const after = Array.isArray(next) ? next : []
+  const length = Math.max(before.length, after.length)
+  return Array.from({ length }, (_, i) =>
+    String(after[i] ?? '').trim() || String(before[i] ?? '').trim())
+}
+
 /** 清洗模型给的逐句提示词：按 idx 对上，缺的留空由调用方兜底。 */
 export function normalizeSentencePrompts(parsed, requested) {
   const rows = Array.isArray(parsed?.segments) ? parsed.segments : []
@@ -182,7 +262,7 @@ export function normalizeSentencePrompts(parsed, requested) {
     const prompts = Array.isArray(row?.prompts) ? row.prompts : []
     const clean = []
     for (let i = 0; i < want; i += 1) {
-      clean.push(String(prompts[i] ?? '').trim().replace(/\s+/g, ' ').slice(0, 300))
+      clean.push(composeSentencePrompt(prompts[i]))
     }
     if (clean.some(Boolean)) out.set(idx, clean)
   }
