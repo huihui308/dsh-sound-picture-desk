@@ -1469,9 +1469,24 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 项目卡缩略图：取第一张真实存在的分镜图。
+     * 不能写死 images/s001.png——一句一镜的图叫 s001-1.png / s001-2.png，
+     * 写死会 404，卡片就成空白。没有分镜图才退回成片封面。
+     */
+    function projectThumb(item) {
+      for (const seg of item.segments ?? []) {
+        for (const shot of seg.shots ?? []) {
+          if (shot.imagePath) return { src: shot.imagePath, at: shot.imageAt }
+        }
+        if (seg.imagePath) return { src: seg.imagePath, at: seg.imageAt }
+      }
+      return item.cover?.path ? { src: item.cover.path, at: item.cover.at } : null
+    }
+
     function ProjectCard({ item, onOpen, onDelete }) {
       // 用第一张分镜图做封面：成片封面自带标题大字，压到卡片上会和卡片标题打架
-      const cover = item.counts.imaged ? 'images/s001.png' : (item.cover?.path ?? '')
+      const cover = projectThumb(item)
       const done = Boolean(item.render)
       const pct = done
         ? 100
@@ -1489,7 +1504,14 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'sd-pcard-wrap' },
         h('button', { className: 'sd-pcard', type: 'button', onClick: () => onOpen(item.id) },
         h('span', { className: 'sd-ph' },
-          cover ? h('img', { src: mediaUrl(item.id, cover, item.counts.imaged || 1), alt: '', loading: 'lazy' }) : null,
+          cover
+            ? h('img', {
+              // 分镜图的 imageAt 是毫秒数，成片封面是 ISO 字符串，两种都要能当版本号
+              src: mediaUrl(item.id, cover.src,
+                typeof cover.at === 'number' ? cover.at : (cover.at ? Date.parse(cover.at) : undefined)),
+              alt: '', loading: 'lazy',
+            })
+            : null,
           h('span', { className: 'sd-tag', 'data-k': item.task?.running ? 'run' : done ? 'done' : '' }, tag),
           h('span', { className: 'sd-pt' },
             h('b', null, item.title || '未命名',
@@ -6410,7 +6432,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage },
+      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage, projectThumb },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))
