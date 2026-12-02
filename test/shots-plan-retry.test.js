@@ -10,7 +10,7 @@ const ITEM_ID = 'bk_shot_plan_retry'
 const TEXTS = ['第一段第一句。第一段第二句。', '第二段第一句。第二段第二句。']
 
 /** 起一个带假模型的 Host；respond(callIndex) 返回这一轮模型输出的 JSON 对象。 */
-async function mountHost(respond) {
+async function mountHost(respond, texts = TEXTS) {
   const home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-shots-retry-'))
   const saved = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME }
   process.env.HOME = home
@@ -29,7 +29,7 @@ async function mountHost(respond) {
       updatedAt: now,
       log: [],
       settings: { shotMode: 'sentence' },
-      segments: TEXTS.map((text, idx) => ({ id: `seg_${idx + 1}`, idx, text, imagePrompt: '' })),
+      segments: texts.map((text, idx) => ({ id: `seg_${idx + 1}`, idx, text, imagePrompt: '' })),
     }],
   }))
 
@@ -144,6 +144,23 @@ test('补问仍失败时退回旁白兜底，并写日志不再静默', { timeou
     assert.deepEqual(item.segments[1].shots.map(shot => shot.prompt), ['第二段第一句。', '第二段第二句。'])
     const log = item.log.map(row => row.text).join('\n')
     assert.match(log, /按句切分缺 4 句（第 1、2 段），已用旁白兜底/)
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('模型连续三批不给可用提示词时停止切句，不再空转十几分钟', { timeout: 30_000 }, async () => {
+  // 12 段 = 3 批；模型全程返回空 JSON，第三批后必须收手
+  const texts = Array.from({ length: 12 }, (_, i) => `第${i + 1}段第一句。第${i + 1}段第二句。`)
+  const host = await mountHost(() => ({ segments: [] }), texts)
+  try {
+    await plan(host)
+    assert.equal(host.calls(), 3, '连续三批就停，不该把 12 段全跑完再逐段补问')
+    const item = (await host.state()).items[0]
+    assert.deepEqual(item.segments[0].shots.map(shot => shot.prompt), ['第1段第一句。', '第1段第二句。'])
+    const log = item.log.map(row => row.text).join('\n')
+    assert.match(log, /连续 3 批没有返回可用提示词/)
+    assert.match(log, /已用旁白兜底/)
   } finally {
     await host.cleanup()
   }

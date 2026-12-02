@@ -1511,26 +1511,49 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     }
   }
 
+  const hasAnyPrompt = row => (collected.get(row.seg.id) ?? []).some(text => String(text ?? '').trim())
+
+  // 模型坏了（持续不给 JSON）时别把每一批都重试一遍：连续三批没有可用结果就收手，
+  // 否则 40 段能空转十几分钟，用户只会看到进度条不动。
+  let consecutiveEmpty = 0
+  let modelUnfit = false
   for (const batch of batches) {
     if (signal?.aborted) throw new Error('已停止')
     report(offset + done, `正在按句切分 ${done + 1}-${Math.min(requested.length, done + batch.length)} 段`)
     const err = await runBatch(batch)
     if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 80)}`)
+    consecutiveEmpty = batch.some(hasAnyPrompt) ? 0 : consecutiveEmpty + 1
     done += batch.length
     report(offset + done, `已切 ${done}/${requested.length} 段`)
+    if (consecutiveEmpty >= 3) {
+      modelUnfit = true
+      await logProblem(`模型连续 ${consecutiveEmpty} 批没有返回可用提示词，已停止切句，剩余段落用旁白兜底`)
+      break
+    }
   }
 
   // 模型偶尔会漏段/漏句：只重问缺的那几段，别让旁白原文直接顶上去
   const missingRows = requested.filter(row =>
     missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length)
-  if (missingRows.length) {
+  if (missingRows.length && !modelUnfit) {
     report(offset + done, `正在补 ${missingRows.length} 段的提示词…`)
     const RETRY_BATCH = 2
+    let retryStall = 0
     for (let i = 0; i < missingRows.length; i += RETRY_BATCH) {
       if (signal?.aborted) throw new Error('已停止')
       const batch = missingRows.slice(i, i + RETRY_BATCH)
+      const before = batch.reduce((sum, row) =>
+        sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
       const err = await runBatch(batch)
       if (err) await logProblem(`补切提示词失败：${String(err?.message ?? err).slice(0, 80)}`)
+      const after = batch.reduce((sum, row) =>
+        sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
+      retryStall = (err || after >= before) ? retryStall + 1 : 0
+      report(offset + done, `已补问 ${Math.min(i + RETRY_BATCH, missingRows.length)}/${missingRows.length} 段`)
+      if (retryStall >= 3) {
+        await logProblem(`模型连续 ${retryStall} 次补问没有进展，停止补问，剩余用旁白兜底`)
+        break
+      }
     }
   }
 
