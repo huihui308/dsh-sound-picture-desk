@@ -122,16 +122,19 @@ export async function renderIntroCard({ title, subtitle, workDir, output, width,
   html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
   #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:radial-gradient(circle at 50% 42%, #1b2430 0%, #0a0e14 68%);font-family:"Noto Serif CJK SC",serif}
-  h1{color:#e9d6a9;font-size:${Math.round(w * 0.098)}px;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
+  #card{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  h1{color:#e9d6a9;font-size:${Math.round(w * 0.096)}px;line-height:1.16;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
     text-shadow:0 0 34px rgba(233,214,169,.28);opacity:0}
-  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.028)}px 0}
-  p{color:#8b97a5;font-size:${Math.round(w * 0.026)}px;margin:0;letter-spacing:${Math.round(w * 0.004)}px;opacity:0}
+  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.03)}px 0}
+  p{color:#8b97a5;font-size:${Math.round(w * 0.023)}px;line-height:1.7;margin:0;padding:0 ${Math.round(w * 0.12)}px;letter-spacing:${Math.round(w * 0.004)}px;opacity:0}
 </style></head>
 <body>
 <div id="stage" data-composition-id="intro" data-start="0" data-width="${w}" data-height="${h}">
-  <h1 id="t" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">${safeTitle}</h1>
-  <div id="r" data-start="0" data-duration="${seconds}" data-track-index="1" class="rule"></div>
-  <p id="s" class="clip" data-start="0" data-duration="${seconds}" data-track-index="2">${safeSub}</p>
+  <div id="card" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">
+    <h1 id="t">${safeTitle}</h1>
+    <div id="r" class="rule"></div>
+    <p id="s">${safeSub}</p>
+  </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
 <script>

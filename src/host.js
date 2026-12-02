@@ -1326,6 +1326,14 @@ const COVER_FONT = process.env.PICTURE_DESK_FONT || process.env.STORY_DESK_FONT 
 
 /** 片头标题卡时长，渲染和字幕时间轴共用同一个值。 */
 const INTRO_SECONDS = 3
+
+/** 片头副标题：angle 取第一个短句，宁可短也不要在半句上切断（「…靠一场」这种）。 */
+function introSubtitle(angle, max = 26) {
+  const text = String(angle ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  const first = text.split(/[，。；！？,;!?]/)[0].trim() || text
+  return first.length > max ? `${first.slice(0, max - 1)}…` : first
+}
 /** 封面作为成片第一帧的时长，发布章节时间轴也要算进去。 */
 const COVER_SECONDS = 0.8
 
@@ -2374,7 +2382,7 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
     try {
       await renderIntroCard({
         title: item.title,
-        subtitle: item.angle ? String(item.angle).slice(0, 24) : '',
+        subtitle: introSubtitle(item.angle),
         workDir: dirs.work,
         output: introFile,
         width: settings.width,
