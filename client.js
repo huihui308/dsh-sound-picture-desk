@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'sound-picture-desk'
 
     const STYLE = `
-.sd-root{display:flex;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px}
+.sd-root{position:relative;display:flex;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px}
 .sd-rail{width:228px;flex:0 0 228px;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-layer-1))}
 .sd-rail-head{display:flex;align-items:center;gap:8px;padding:14px 12px 10px}
 .sd-rail-title{flex:1;font-weight:600;font-size:13px;letter-spacing:.01em}
@@ -48,6 +48,16 @@ window.__ModuleLoader__.load({
 .sd-card{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:11px;display:flex;gap:12px;margin-bottom:9px}
 .sd-thumb{width:84px;height:147px;flex:0 0 84px;border-radius:7px;background:var(--dsw-alias-bg-layer-2);object-fit:cover;display:block}
 .sd-thumb-empty{width:84px;height:147px;flex:0 0 84px;border-radius:7px;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:11px}
+.sd-card[data-mode="image"]{flex-wrap:wrap}
+.sd-shotstrip{flex:1 1 100%;display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px}
+.sd-shotcard{flex:0 0 100px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.sd-shotimg{width:100px;height:178px;border-radius:6px;object-fit:cover;background:var(--dsw-alias-bg-layer-2);display:block;cursor:zoom-in}
+.sd-shotempty{width:100px;height:178px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;border:1px dashed var(--dsw-alias-border-l1)}
+.sd-shottext{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.sd-shotbtn{font-size:10px;padding:1px 5px;align-self:flex-start}
+.sd-shotbtns{display:flex;gap:4px;flex-wrap:wrap}
+.sd-shotprompt{flex:1 1 100%;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:9px 10px;margin-top:2px}
+.sd-shotmeta{display:flex;gap:4px;align-items:center;font-size:10px;color:var(--dsw-alias-label-tertiary)}
 .sd-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .sd-card-top{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .sd-idx{font-variant-numeric:tabular-nums;font-weight:600;color:var(--dsw-alias-label-secondary)}
@@ -69,6 +79,19 @@ window.__ModuleLoader__.load({
 .sd-mask{position:fixed;inset:0;background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;z-index:60}
 .sd-dialog{width:min(560px,92vw);max-height:86vh;overflow:auto;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.28)}
 .sd-dialog h3{margin:0 0 4px;font-size:14px;font-weight:650}
+/* 体检：错误/提醒/建议三档只靠小圆点区分，正文不上色，避免整屏报警 */
+.sd-audit-list{display:flex;flex-direction:column;margin-top:10px;max-height:56vh;overflow:auto}
+.sd-audit-row{display:flex;gap:9px;align-items:flex-start;padding:9px 2px;border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-audit-row:first-child{border-top:none}
+.sd-audit-dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--dsw-alias-label-tertiary)}
+.sd-audit-dot[data-level="error"]{background:var(--dsw-alias-state-error-primary,#c0392b)}
+.sd-audit-dot[data-level="warn"]{background:var(--dsw-alias-state-warning-primary,#d29a2b)}
+.sd-audit-main{flex:1;min-width:0}
+.sd-audit-title{font-size:12.5px;font-weight:600}
+.sd-audit-detail{font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.sd-audit-hint{font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary);margin-top:3px}
+/* 从体检跳过去时闪一下，几十段里也能一眼找到 */
+.sd-card[data-flash="1"]{outline:2px solid var(--dsw-alias-state-warning-primary,#d29a2b);outline-offset:2px}
 .sd-field{display:flex;flex-direction:column;gap:5px;margin-top:12px}
 .sd-field label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .sd-input,.sd-select{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border-radius:6px;padding:7px 8px;font:inherit;font-size:12.5px}
@@ -125,9 +148,32 @@ window.__ModuleLoader__.load({
 .sd-voice-pick{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
 .sd-voice-name{font-size:13px;font-weight:600;flex:0 0 auto}
 .sd-voice-note{font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- 试切镜头 ---- */
+
+/* ---- 切镜预览 ---- */
+.sd-shot-preview{margin-top:12px;display:flex;flex-direction:column;gap:10px;max-height:520px;overflow:auto;padding-right:4px}
+.sd-shot-row{display:flex;gap:12px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:9px}
+.sd-shot-src{flex:0 0 210px;font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary);display:flex;gap:6px}
+.sd-shot-idx{flex:0 0 auto;color:var(--dsw-alias-brand-primary);font-variant-numeric:tabular-nums}
+.sd-shot-list{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
+.sd-shot-item{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.55}
+.sd-shot-desc{color:var(--dsw-alias-label-secondary)}
+.sd-tag[data-shot="wide"]{color:#8fb08a}
+.sd-tag[data-shot="medium"]{color:#c9a978}
+.sd-tag[data-shot="close"]{color:#8fa8c8}
+.sd-tag[data-shot="detail"]{color:#c78f8f}
+.sd-trial-row{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px}
+.sd-trial-card{flex:0 0 210px;display:flex;flex-direction:column;gap:6px}
+.sd-trial-shot{width:210px;height:368px;border-radius:7px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.sd-trial-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-trial-reuse{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:11.5px;border:1px dashed var(--dsw-alias-border-l1);border-radius:7px}
+.sd-trial-meta{display:flex;gap:5px;align-items:center}
+.sd-trial-desc{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary);max-height:96px;overflow:hidden}
 .sd-voice-audio{width:220px;height:30px;flex:0 0 220px}
 .sd-anchor{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:12px 13px;margin-bottom:12px}
 .sd-anchor[data-approved="1"]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 42%,transparent)}
+.sd-anchor-add{margin-top:10px;padding:10px;border:1px dashed var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}
 .sd-anchor-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .sd-anchor-name{font-weight:600;font-size:13px}
 .sd-anchor-body{display:flex;gap:14px;align-items:flex-start}
@@ -257,6 +303,26 @@ window.__ModuleLoader__.load({
 .sd-pub-record{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .sd-pub-record .sd-btn{padding:2px 7px;font-size:10px}
 .sd-pub-foot{margin-top:12px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;justify-content:space-between;gap:12px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);flex-wrap:wrap}
+.sd-pub-switch{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);align-self:flex-start;margin-top:10px}
+.sd-pub-switch button{font:inherit;font-size:11.5px;padding:4px 12px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.sd-pub-switch button[data-on="1"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.sd-pub-fcount{margin-left:6px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sd-pub-fcount[data-over="1"]{color:var(--dsw-alias-state-error-primary);font-weight:600}
+.sd-pub-pv-shell{max-width:300px;width:100%;margin:0 auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.sd-pub-pv-cover{width:100%;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;text-align:center;padding:10px;line-height:1.5}
+.sd-pub-pv-cover[data-ratio="16/9"]{aspect-ratio:16/9}
+.sd-pub-pv-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-pub-pv-title{font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word}
+.sd-pub-pv-text{font-size:11px;line-height:1.7;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:hidden}
+.sd-pub-pv-text[data-clip="1"]{mask-image:linear-gradient(#000 84%,transparent)}
+.sd-pub-pv-tags{display:flex;flex-wrap:wrap;gap:5px}
+.sd-pub-pv-tag{font-size:10.5px;color:var(--dsw-alias-link)}
+.sd-pub-pv-foot{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l1);padding-top:7px}
+.sd-pub-xpost{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:7px 8px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.sd-pub-xpost-head{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-pub-lrow{display:grid;grid-template-columns:104px 84px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:11.5px}
+.sd-pub-lrow + .sd-pub-lrow{border-top:1px solid var(--dsw-alias-border-l1);padding-top:9px;margin-top:9px}
+.sd-pub-lpath{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sd-tabnav-sep{width:1px;height:14px;background:var(--dsw-alias-border-l2);margin:0 8px;flex:0 0 auto;align-self:center}
 .sd-pub-error{color:var(--dsw-alias-state-error-primary);font-size:11.5px;line-height:1.6}
 .sd-pub-ok{color:var(--dsw-alias-state-success-primary);font-size:11.5px;line-height:1.6;word-break:break-all}
@@ -297,15 +363,306 @@ window.__ModuleLoader__.load({
 .sd-rev-tab{border:none;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;padding:4px 9px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .sd-rev-tab[data-on="1"]{color:var(--dsw-alias-brand-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
 
+/* ---- 工作台导航（左栏） ---- */
+.sd-rail{width:258px;flex:0 0 258px;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;min-height:0;padding:0 12px 10px}
+.sd-brand{display:flex;align-items:center;gap:10px;padding:16px 6px 12px}
+.sd-brand-t{display:flex;flex-direction:column;gap:3px}
+.sd-brand-t b{font-size:14px;font-weight:600;letter-spacing:.02em}
+.sd-brand-t s{font-size:10px;color:var(--dsw-alias-label-tertiary);text-decoration:none;letter-spacing:.16em}
+.sd-group{font-size:10px;color:var(--dsw-alias-label-tertiary);letter-spacing:.16em;padding:10px 8px 6px}
+.sd-navrow{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.sd-navrow[data-on="1"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.sd-navrow em{font-style:normal;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-nav-add{margin-left:auto;border:none;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:13px;cursor:pointer;padding:0 2px;line-height:1}
+.sd-nav-add:hover{color:var(--dsw-alias-brand-primary)}
+.sd-projlist{overflow:auto;padding:2px 0 4px;display:flex;flex-direction:column;gap:1px;min-height:0}
+.sd-proj{display:flex;gap:9px;padding:6px 8px;border-radius:8px;cursor:pointer;position:relative;align-items:flex-start}
+.sd-proj:hover{background:var(--dsw-alias-bg-layer-2)}
+.sd-proj[data-on="1"]{background:var(--dsw-alias-bg-layer-2)}
+.sd-proj[data-on="1"]::before{content:'';position:absolute;left:-12px;top:9px;bottom:9px;width:2px;border-radius:0 2px 2px 0;background:var(--dsw-alias-brand-primary)}
+.sd-proj-thumb{width:30px;height:52px;flex:0 0 30px;border-radius:3px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary)}
+.sd-proj-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-proj-x{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sd-proj-x b{font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-proj[data-on="1"] .sd-proj-x b{color:var(--dsw-alias-label-primary);font-weight:600}
+.sd-proj-x s{font-size:9.5px;color:var(--dsw-alias-label-tertiary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-proj-x em{font-style:normal;font-size:9.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-proj-x em[data-kind="run"]{color:var(--dsw-alias-brand-primary)}
+.sd-proj-del{position:absolute;right:3px;top:3px;border:none;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:12px;line-height:1;padding:2px 5px;opacity:0;border-radius:4px}
+.sd-proj:hover .sd-proj-del{opacity:1}
+.sd-proj-del:hover{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-3)}
+.sd-side-foot{margin-top:auto;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;display:flex;flex-direction:column;gap:1px}
+
+/* ---- 左栏：品牌 + 分组 + 图标行 ---- */
+.sd-brand{display:flex;align-items:center;gap:10px;padding:16px 14px 14px}
+.sd-blogo{width:34px;height:34px;flex:0 0 34px;border-radius:9px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-brand-primary)}
+.sd-brandtext b{display:block;font-size:14px;letter-spacing:.04em}
+.sd-brandtext s{display:block;font-size:9.5px;color:var(--dsw-alias-label-tertiary);text-decoration:none;letter-spacing:.18em;margin-top:3px}
+.sd-group{font-size:10px;color:var(--dsw-alias-label-tertiary);letter-spacing:.16em;padding:14px 14px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-nav{display:flex;align-items:center;gap:10px;height:34px;margin:0 8px;padding:0 9px;border-radius:7px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.sd-nav i{display:flex;color:var(--dsw-alias-label-tertiary)}
+.sd-nav[data-on="1"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.sd-nav[data-on="1"] i{color:var(--dsw-alias-brand-primary)}
+.sd-nav em{font-style:normal;margin-left:auto;font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92px}
+.sd-nav b{font-weight:400;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-nav .sd-step{width:16px;height:16px;flex:0 0 16px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:8.5px;line-height:1;border:1.2px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);margin-left:1px}
+.sd-nav .sd-step[data-state="done"]{background:var(--dsw-alias-brand-primary);border:1.2px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-weight:700}
+.sd-nav .sd-step[data-state="now"]{border:1.2px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);background:transparent}
+.sd-nav[data-state="now"] b{font-weight:600;color:var(--dsw-alias-label-primary)}
+
+
+/* ---- 选题池 ---- */
+.sd-ideaform{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sd-ideaform .sd-input{flex:1;min-width:180px}
+.sd-ideas{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.sd-idea{display:flex;align-items:center;gap:14px;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1)}
+.sd-idea-x{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.sd-idea-x b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-idea-x s{font-size:11px;color:var(--dsw-alias-label-secondary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-idea-x em{font-size:10px;color:var(--dsw-alias-label-tertiary);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-idea-ops{display:flex;gap:6px;flex:0 0 auto}
+
+
+/* ---- 选题池：矩阵 + 抽屉 ---- */
+.sd-idea-pane{position:relative}
+.sd-idea-pane:has(.sd-drawer) .sd-body{padding-right:446px}
+.sd-quick{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.sd-quick .sd-input{flex:1}
+.sd-mx{display:grid;grid-template-columns:64px repeat(6,1fr);gap:6px}
+.sd-mx-colf{text-align:center;font-size:10px;color:var(--dsw-alias-label-tertiary);padding-bottom:2px}
+.sd-mx-row{display:flex;align-items:center;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.sd-mx-cell{height:46px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer}
+.sd-mx-cell:hover{border-color:var(--dsw-alias-brand-primary)}
+.sd-mx-cell[data-empty="1"]{background:transparent;border:1px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);font-size:12px}
+.sd-mx-cell[data-hot="1"]{color:var(--dsw-alias-brand-primary)}
+.sd-mx-cell[data-on="1"]{border:1.5px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}
+.sd-thin{display:flex;gap:8px;flex-wrap:wrap}
+.sd-thin-item{display:flex;align-items:center;gap:7px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);padding:7px 11px;font:inherit;font-size:11px;color:var(--dsw-alias-label-primary);cursor:pointer}
+.sd-thin-item span{color:var(--dsw-alias-label-tertiary)}
+.sd-thin-item em{font-style:normal;color:var(--dsw-alias-label-tertiary);font-size:10px}
+.sd-thin-item b{color:var(--dsw-alias-brand-primary);font-weight:400;font-size:10.5px}
+.sd-drawer{position:absolute;top:0;right:0;bottom:0;width:430px;background:var(--dsw-alias-bg-layer-1);border-left:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;z-index:5;box-shadow:-16px 0 32px rgba(0,0,0,.28)}
+.sd-dw-head{display:flex;align-items:flex-start;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.sd-dw-head b{font-size:14px}
+.sd-dw-head p{font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-top:4px;line-height:1.6}
+.sd-dw-head .sd-btn{margin-left:auto}
+.sd-dw-body{padding:12px 16px;overflow:auto;flex:1}
+.sd-dw-label{font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-bottom:8px}
+.sd-hooks{display:flex;flex-wrap:wrap;gap:6px}
+.sd-hook{height:27px;padding:0 11px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer}
+.sd-hook[data-on="1"]{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary)}
+.sd-modecards{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+.sd-modecard{flex:1 1 180px;min-width:170px;display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.sd-modecard:hover{border-color:var(--dsw-alias-border-l2)}
+.sd-modecard[data-on="1"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent)}
+.sd-modecard b{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.sd-modecard[data-on="1"] b{color:var(--dsw-alias-brand-primary)}
+.sd-modecard s{font-size:11px;text-decoration:none;color:var(--dsw-alias-label-secondary)}
+.sd-modecard em{font-size:10.5px;font-style:normal;color:var(--dsw-alias-label-tertiary)}
+.sd-cands{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.sd-cand{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.sd-cand b{font-size:12.5px;font-weight:600;line-height:1.5}
+.sd-cand s{font-size:10.5px;color:var(--dsw-alias-label-tertiary);text-decoration:none;line-height:1.6}
+.sd-cand-row{display:flex;gap:5px;align-items:center;margin-top:3px;flex-wrap:wrap}
+.sd-cand-row .sd-tag[data-src="1"]{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-cand-row .sd-tag[data-warn="1"]{color:var(--dsw-alias-state-warning-primary)}
+.sd-dw-tip{font-size:10px;color:var(--dsw-alias-label-tertiary);line-height:1.7;margin-top:10px}
+
+
+
+
+.sd-stage-i[data-optional="1"] .sd-stage-dot{border-style:dotted;color:var(--dsw-alias-label-tertiary);opacity:.72}
+.sd-stage-i[data-optional="1"] .sd-stage-x s{opacity:.72}
+
+/* ---- 新建弹窗：时长档位 ---- */
+.sd-dur{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sd-dur-chip{height:30px;padding:0 11px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.sd-dur-chip[data-on="1"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary)}
+.sd-dur-input{width:74px;height:30px}
+.sd-dur-tip{font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-top:7px;line-height:1.7}
+.sd-dur-redo{margin-left:8px;border:none;background:none;color:var(--dsw-alias-brand-primary);font:inherit;font-size:10.5px;cursor:pointer;padding:0;text-decoration:underline}
+
+/* ---- 选题池：下拉找题 ---- */
+.sd-find{border:1px dashed var(--dsw-alias-border-l2);border-radius:10px;padding:12px 14px;margin-bottom:4px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 3%,transparent)}
+.sd-find-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.sd-find-lb{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-find-hint{font-size:10px;color:var(--dsw-alias-label-tertiary);margin-left:auto}
+.sd-select{height:30px;padding:0 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;flex:0 0 auto;width:138px}
+.sd-pick-chips{display:flex;gap:6px;flex-wrap:wrap}
+.sd-pick-chip{height:27px;padding:0 10px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer}
+.sd-pick-chip[data-on="1"]{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary)}
+.sd-sec-title{font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin:16px 0 9px}
+.sd-idea-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.sd-icard{border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1);padding:11px 12px;display:flex;flex-direction:column;gap:5px}
+.sd-icard[data-used="1"]{opacity:.62}
+.sd-icard b{font-size:12.5px;font-weight:600;line-height:1.5}
+.sd-icard s{font-size:10.5px;color:var(--dsw-alias-label-tertiary);text-decoration:none;line-height:1.6}
+.sd-icard-ops{display:flex;gap:6px;margin-top:3px}
+
+
+/* ---- 主页卡片：删除 ---- */
+.sd-pcard-wrap{position:relative;display:flex}
+.sd-pcard-wrap .sd-pcard{flex:1}
+.sd-pcard-del{position:absolute;right:9px;top:9px;z-index:3;width:26px;height:26px;border-radius:6px;border:1px solid rgba(255,255,255,.16);background:rgba(12,9,7,.62);color:rgba(241,230,211,.72);font:inherit;font-size:15px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.sd-pcard-wrap:hover .sd-pcard-del{opacity:1}
+.sd-pcard-del:hover{background:rgba(201,68,45,.82);color:#fff;border-color:transparent}
+
+/* ---- 主页项目墙 ---- */
+.sd-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:18px}
+.sd-pcard{display:flex;flex-direction:column;padding:0;border-radius:10px;overflow:hidden;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);font:inherit;color:inherit;text-align:left;cursor:pointer}
+.sd-pcard:hover{border-color:var(--dsw-alias-brand-primary)}
+.sd-ph{position:relative;display:block;aspect-ratio:9/16;overflow:hidden;background:var(--dsw-alias-bg-layer-2)}
+.sd-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-ph::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,5,3,0) 45%,rgba(8,5,3,.92) 100%)}
+.sd-tag{position:absolute;left:9px;top:9px;z-index:2;font-size:9.5px;padding:2px 7px;border-radius:5px;background:rgba(12,9,7,.72);color:var(--dsw-alias-label-secondary)}
+.sd-tag[data-k="done"]{color:var(--dsw-alias-brand-primary);background:rgba(12,9,7,.66)}
+.sd-tag[data-k="run"]{color:#e9c98d}
+.sd-pt{position:absolute;left:13px;right:13px;bottom:12px;z-index:2}
+.sd-pt b{display:block;font-size:15px;font-weight:600;color:#f4ead9}
+.sd-pt s{display:block;font-size:10.5px;color:rgba(241,230,211,.72);text-decoration:none;margin-top:4px}
+.sd-bar{display:block;height:3px;background:rgba(255,255,255,.14);margin-top:9px;border-radius:2px;overflow:hidden}
+.sd-bar i{display:block;height:100%;background:var(--dsw-alias-brand-primary)}
+.sd-pn{padding:9px 13px 11px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- 全局页：人物库 / 发布 / 数据 ---- */
+.sd-facegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
+.sd-facecard{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1);font:inherit;color:inherit;cursor:pointer;text-align:left}
+.sd-facecard:hover{border-color:var(--dsw-alias-brand-primary)}
+.sd-faceimg{width:100%;aspect-ratio:1;border-radius:7px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;margin-bottom:5px;color:var(--dsw-alias-label-tertiary)}
+.sd-faceimg img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-facecard b{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sd-facecard s{font-size:10.5px;color:var(--dsw-alias-label-tertiary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sd-facecard em{font-style:normal;font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-rows{display:flex;flex-direction:column;gap:6px}
+.sd-rowitem{display:flex;align-items:center;gap:12px;padding:9px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.sd-rowitem-t{flex:1;font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-rowitem-m{font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.sd-statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.sd-stat{padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1)}
+.sd-stat b{display:block;font-size:10px;font-weight:400;color:var(--dsw-alias-label-tertiary);letter-spacing:.1em;margin-bottom:6px}
+.sd-stat s{font-size:18px;text-decoration:none;font-variant-numeric:tabular-nums}
+
+/* ---- 阶段轨道 ---- */
+.sd-stage{display:flex;align-items:flex-start;padding:2px 0 0;border-bottom:1px solid var(--dsw-alias-border-l1);margin-top:2px}
+.sd-stage-i{display:flex;align-items:flex-start;gap:9px;border:none;background:transparent;font:inherit;cursor:pointer;padding:6px 0 10px;width:126px;flex:0 0 auto;text-align:left}
+.sd-stage-i:disabled{cursor:not-allowed;opacity:.5}
+.sd-stage-i:hover .sd-stage-x b{color:var(--dsw-alias-label-secondary)}
+.sd-stage-dot{width:22px;height:22px;border-radius:50%;flex:0 0 22px;display:flex;align-items:center;justify-content:center;font-size:11px;border:1.5px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);line-height:1}
+.sd-stage-i[data-done="1"] .sd-stage-dot{background:var(--dsw-alias-brand-primary);border:1.5px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-weight:700}
+.sd-stage-i[data-on="1"] .sd-stage-dot{border-style:solid;border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.sd-stage-i[data-on="1"][data-done="1"] .sd-stage-dot{color:var(--dsw-alias-bg-base)}
+.sd-stage-x{display:flex;flex-direction:column;gap:2px;padding-top:1px;min-width:0}
+.sd-stage-x b{font-size:12.5px;font-weight:400;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.sd-stage-i[data-done="1"] .sd-stage-x b{color:var(--dsw-alias-label-secondary)}
+.sd-stage-i[data-on="1"] .sd-stage-x b{color:var(--dsw-alias-label-primary);font-weight:600}
+.sd-stage-x s{font-size:10px;color:var(--dsw-alias-label-tertiary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px}
+.sd-stage-l{flex:1;height:1px;background:var(--dsw-alias-border-l2);margin:17px 4px 0 0;min-width:10px}
+
+/* ---- 悬浮任务卡：浮在右下角，切页、滚动都不丢 ---- */
+.sd-job{position:absolute;right:18px;bottom:16px;z-index:40;width:300px;max-width:calc(100vw - 24px);box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent);box-shadow:0 14px 36px rgba(0,0,0,.36);backdrop-filter:blur(10px);font-size:12px;animation:sd-job-in .18s ease-out}
+@keyframes sd-job-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.sd-job[data-kind="error"]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,var(--dsw-alias-bg-layer-2))}
+.sd-job-head{display:flex;align-items:center;gap:8px;min-width:0}
+.sd-job-spin{width:14px;height:14px;flex:0 0 14px;border-radius:50%;border:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,transparent);border-top-color:var(--dsw-alias-brand-primary);animation:sd-spin .8s linear infinite}
+.sd-job-spin[data-kind="error"]{display:flex;align-items:center;justify-content:center;border:none;animation:none;color:var(--dsw-alias-state-error-primary);font-weight:700;font-size:13px;line-height:1}
+.sd-job-spin[data-kind="error"]::before{content:'!'}
+@keyframes sd-spin{to{transform:rotate(360deg)}}
+.sd-job-t{flex:1;min-width:0;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.sd-job-bar{position:relative;height:6px;border-radius:3px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.sd-job-bar i{display:block;height:100%;border-radius:3px;background:var(--dsw-alias-brand-primary);transition:width .3s ease}
+.sd-job-bar[data-run="1"]::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.35) 50%,transparent 80%);transform:translateX(-100%);animation:sd-shimmer 1.6s ease-in-out infinite}
+@keyframes sd-shimmer{to{transform:translateX(100%)}}
+.sd-job-err{color:var(--dsw-alias-state-error-primary);white-space:normal;line-height:1.4;font-size:11.5px;word-break:break-word}
+.sd-job-foot{display:flex;align-items:center;gap:8px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:11.5px;white-space:nowrap}
+.sd-job-m{color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.sd-job-pct{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);font-weight:600}
+.sd-job .sd-stop{margin-left:0}
+/* 单件任务的往返进度条：没有分母，只表示「还在跑」 */
+.sd-job-bar[data-indet="1"] i{width:32%;animation:sd-indet 1.15s ease-in-out infinite}
+@keyframes sd-indet{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
+
+
+/* ---- 界面配色：工作台暖调（墨褐 + 暖金） ---- */
+.sd-root[data-theme="warm"]{
+  --dsw-alias-bg-base:#16110d;
+  --dsw-alias-bg-layer-1:#1c1611;
+  --dsw-alias-bg-layer-2:#261e16;
+  --dsw-alias-bg-layer-3:#31271c;
+  --dsw-alias-bg-overlay:#1f1813;
+  --dsw-alias-label-primary:#f1e6d3;
+  --dsw-alias-label-secondary:#b6a48c;
+  --dsw-alias-label-tertiary:#82725f;
+  --dsw-alias-border-l1:#3a2d22;
+  --dsw-alias-border-l2:#2b2219;
+  --dsw-alias-brand-primary:#d9a441;
+  --dsw-alias-link:#d9a441;
+  --dsw-alias-button-primary-fill:#d9a441;
+  --dsw-alias-button-primary-hover:#e3b357;
+  --dsw-alias-interactive-bg-hover:#2d241a;
+  --dsw-alias-state-success-primary:#7fa46f;
+  --dsw-alias-state-error-primary:#d4614a;
+  --dsw-alias-state-error-base:#c9442d;
+  --dsw-alias-state-warn-primary:#d9a441;
+  --dsw-alias-state-idle-primary:#82725f;
+  --dsw-specific-sidebar-fill:#1c1611;
+  --dsw-specific-menu:#251e17
+}
+.sd-root[data-theme="warm"] .sd-btn[data-kind="primary"]{color:#1a130c}
+.sd-root[data-theme="warm"] .sd-danger,
+.sd-root[data-theme="warm"] .sd-error{color:#e0836b}
+
+/* ---- 界面配色：跟随 DSH（宿主变量没传进插件，这里按 DSH 深色中性配色给一套） ---- */
+.sd-root[data-theme="dsh"]{
+  --dsw-alias-bg-base:#1b1c20;
+  --dsw-alias-bg-layer-1:#202227;
+  --dsw-alias-bg-layer-2:#262a31;
+  --dsw-alias-bg-layer-3:#2e333b;
+  --dsw-alias-bg-overlay:#202227;
+  --dsw-alias-label-primary:#e9eaee;
+  --dsw-alias-label-secondary:#a9aeb7;
+  --dsw-alias-label-tertiary:#7b818b;
+  --dsw-alias-border-l1:#343941;
+  --dsw-alias-border-l2:#2a2f36;
+  --dsw-alias-brand-primary:#6c9dff;
+  --dsw-alias-link:#6c9dff;
+  --dsw-alias-button-primary-fill:#4f8bf5;
+  --dsw-alias-button-primary-hover:#6299f7;
+  --dsw-alias-interactive-bg-hover:#2b3038;
+  --dsw-alias-state-success-primary:#63bf85;
+  --dsw-alias-state-error-primary:#e0725f;
+  --dsw-alias-state-error-base:#d4553f;
+  --dsw-alias-state-warn-primary:#d9a441;
+  --dsw-alias-state-idle-primary:#7b818b;
+  --dsw-specific-sidebar-fill:#202227;
+  --dsw-specific-menu:#262a31
+}
+.sd-root[data-theme="dsh"] .sd-btn[data-kind="primary"]{color:#fff}
+.sd-root[data-theme="dsh"] .sd-danger,
+.sd-root[data-theme="dsh"] .sd-error{color:#ef8a76}
+
+
 `
 
     // ------------------------------------------------------------------ 工具
 
     async function api(path, options) {
-      const response = await fetch(`${API}/${path}`, {
-        headers: { 'content-type': 'application/json' },
-        ...options,
-      })
+      // 必须有超时：服务重启或网络挂起时 fetch 会永远 pending，
+      // 而 saveInfo 里 await 一个永不返回的 promise，界面就彻底没反应了。
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 60_000)
+      let response
+      try {
+        response = await fetch(`${API}/${path}`, {
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          ...options,
+        })
+      } catch (err) {
+        clearTimeout(timer)
+        if (err?.name === 'AbortError') throw new Error('请求超时（60 秒）：服务可能正在重启，稍后再试')
+        throw err
+      }
+      clearTimeout(timer)
       let body = null
       try {
         body = await response.json()
@@ -324,9 +681,22 @@ window.__ModuleLoader__.load({
       return version ? `${url}?v=${version}` : url
     }
 
+    /** 背景音乐试听地址：文件名在 assets/bgm/ 里，单独走 /bgm/ 路由。 */
+    function bgmUrl(name) {
+      return `${API}/bgm/${encodeURIComponent(name)}`
+    }
+
     /** 成片版本号：重合成后 URL 要变，否则 <video> 会继续放旧片。 */
     function renderStamp(item) {
       return item.render?.at ? Date.parse(item.render.at) : undefined
+    }
+
+    function formatTimestamp(value) {
+      const total = Math.max(0, Math.round(Number(value) || 0))
+      const h = Math.floor(total / 3600)
+      const m = Math.floor((total % 3600) / 60)
+      const s = total % 60
+      return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
     }
 
     function formatSecs(value) {
@@ -356,6 +726,11 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    /** 底部两个入口的图标：回收站复用 NAV_ICONS，齿轮复用设置页那个。 */
+    function DeskIcon2({ name }) {
+      return h('span', { className: 'sd-foot-ico' }, name === 'gear' ? h(GearIcon) : h(NavIcon, { name }))
+    }
+
     function GearIcon() {
       return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true, style: { display: 'block' } },
         h('circle', { cx: 12, cy: 12, r: 3 }),
@@ -375,6 +750,10 @@ window.__ModuleLoader__.load({
       const [pendingDelete, setPendingDelete] = useState(null)
       const [deletingBusy, setDeletingBusy] = useState(false)
       const [trashOpen, setTrashOpen] = useState(false)
+      const [view, setView] = useState('home')
+      // 从选题池点「用它开项目」时，把标题带进新建弹窗
+      const [newTopic, setNewTopic] = useState('')
+      const [newIdea, setNewIdea] = useState(null)
       const [chatOpen, setChatOpen] = useState(true)
       const [chatInput, setChatInput] = useState('')
       const [sending, setSending] = useState(false)
@@ -416,6 +795,21 @@ window.__ModuleLoader__.load({
         }
       }, [anyRunning, load])
 
+      // 界面配色：点一下立即生效。localStorage 优先——host 没重启时不认这个键，写进 state 也被过滤
+      const [theme, setTheme] = useState('warm')
+      const chooseTheme = useCallback(value => {
+        const next = value === 'dsh' ? 'dsh' : 'warm'
+        setTheme(next)
+        try { window.localStorage.setItem('spd-theme', next) } catch { /* 存不进也不影响本次 */ }
+      }, [])
+      useEffect(() => {
+        let stored = null
+        try { stored = window.localStorage.getItem('spd-theme') } catch { stored = null }
+        if (stored === 'warm' || stored === 'dsh') { setTheme(stored); return }
+        const fromSettings = data?.settings?.theme
+        if (fromSettings === 'warm' || fromSettings === 'dsh') setTheme(fromSettings)
+      }, [data?.settings?.theme])
+
       const current = useMemo(
         () => data?.items?.find(row => row.id === currentId) ?? null,
         [data, currentId],
@@ -425,8 +819,9 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setNotice(null)
         try {
-          await post(path, payload)
-          if (label) setNotice(label)
+          const result = await post(path, payload)
+          if (result?.skipped) setNotice(result.message || '本次没有需要执行的项目')
+          else if (label) setNotice(label)
           await load()
         } catch (err) {
           setNotice({ tone: 'error', text: err.message })
@@ -457,6 +852,13 @@ window.__ModuleLoader__.load({
         }
       }, [chatInput, sending, currentId, load])
 
+      // 从主页/人物库/发布/数据点回某个项目：切到它并回到项目视图
+      const openItem = useCallback(id => {
+        setNotice(null)
+        setCurrentId(id)
+        setView('project')
+      }, [])
+
       const clearChat = useCallback(async () => {
         try {
           await post('chat/clear', {})
@@ -467,7 +869,7 @@ window.__ModuleLoader__.load({
       }, [load])
 
       if (error) {
-        return h('div', { className: 'sd-root' },
+        return h('div', { className: 'sd-root', 'data-theme': theme },
           h('div', { className: 'sd-pane' },
             h('div', { className: 'sd-head' }, h('div', { className: 'sd-h1' }, '声画工作台')),
             h('div', { className: 'sd-body' },
@@ -478,29 +880,44 @@ window.__ModuleLoader__.load({
       }
 
       if (!data) {
-        return h('div', { className: 'sd-root' },
+        return h('div', { className: 'sd-root', 'data-theme': theme },
           h('div', { className: 'sd-pane' },
             h('div', { className: 'sd-body', style: { paddingTop: 48, color: 'var(--dsw-alias-label-tertiary)' } }, '正在打开工作台…')))
       }
 
       return h(React.Fragment, null,
         h('style', null, STYLE),
-        h('div', { className: 'sd-root' },
+        h('div', { className: 'sd-root', 'data-theme': theme },
           h(Rail, {
-            items: data.items, currentId, onPick: id => { setNotice(null); setCurrentId(id) },
-            onCreate: () => { setNotice(null); setCreating(true) },
-            onDelete: item => { setNotice(null); setPendingDelete(item) },
+            items: data.items, view, onView: setView,
+            onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
             trashCount: data.trashCount ?? 0,
             onOpenTrash: () => setTrashOpen(true),
+            onSettings: () => setSettingsOpen(true),
           }),
           h('div', { className: 'sd-pane' },
-            current
-              ? h(Project, {
-                  // key 用项目 id：切项目时整棵子树重挂，各页本地状态（草稿/封面大字/大图）不残留
-                  key: current.id, item: current, data, busy, notice,
-                  onAction: run, onReload: load, onSettings: () => setSettingsOpen(true),
-                })
-              : h(EmptyState, { onCreate: () => setCreating(true), model: data.model })),
+            view === 'home'
+              ? h(HomeView, {
+                items: data.items, onOpen: openItem,
+                onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
+                onDelete: item => { setNotice(null); setPendingDelete(item) },
+              })
+              : view === 'ideas' ? h(IdeasView, {
+                data,
+                onUse: idea => { setNotice(null); setNewIdea(idea); setNewTopic(idea?.title ?? ''); setCreating(true) },
+              })
+              : view === 'anchors' ? h(AnchorLibrary, { items: data.items, onOpen: openItem })
+                : view === 'assets' ? h(AssetLibrary, { data, onReload: load })
+                  : view === 'publish' ? h(PublishOverview, { items: data.items, onOpen: openItem })
+                    : view === 'data' ? h(DataOverview, { items: data.items, onOpen: openItem })
+                      : current
+                        ? h(Project, {
+                          // key 用项目 id：切项目时整棵子树重挂，各页本地状态（草稿/封面大字/大图）不残留
+                          key: current.id, item: current, data, busy, notice,
+                          onAction: run, onReload: load, onSettings: () => setSettingsOpen(true),
+                          onOpenItem: openItem,
+                        })
+                        : h(EmptyState, { onCreate: () => { setNewIdea(null); setCreating(true) }, model: data.model })),
           // 助手栏已按需求移除：chat 相关逻辑保留，界面不再渲染
           pendingDelete ? h(ConfirmDelete, {
             item: pendingDelete,
@@ -530,20 +947,31 @@ window.__ModuleLoader__.load({
             onChanged: load,
           }) : null,
           settingsOpen ? h(SettingsDialog, {
-            data, onClose: () => setSettingsOpen(false),
+            data, theme, onTheme: chooseTheme,
+            onClose: () => setSettingsOpen(false),
             onSaved: async () => { await load(); setSettingsOpen(false) },
           }) : null,
           creating ? h(NewDialog, {
             // 创建失败时就地提示，不用去头部找被遮罩盖住的 notice
             error: notice?.tone === 'error' ? notice.text : null,
-            onClose: () => setCreating(false),
+            initialTopic: newTopic,
+            initialIdea: newIdea,
+            styles: data.styles ?? [],
+            structures: data.structures ?? [],
+            onClose: () => { setCreating(false); setNewTopic(''); setNewIdea(null) },
             onCreate: async payload => {
               try {
                 const result = await post('create', payload)
                 setCreating(false)
+                setNewTopic('')
+                setNewIdea(null)
                 await load()
-                if (result?.id) setCurrentId(result.id)
-                setNotice('项目建好了，点「写稿」开始')
+                if (result?.id) {
+                  // 建完直接进去，别让人在主页上再找一遍
+                  setCurrentId(result.id)
+                  setView('project')
+                  setNotice('项目建好了，点「写稿」开始')
+                }
               } catch (err) {
                 setNotice({ tone: 'error', text: err.message })
               }
@@ -615,41 +1043,632 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ 左栏
 
-    function Rail({ items, currentId, onPick, onCreate, onDelete, trashCount, onOpenTrash }) {
-      return h('div', { className: 'sd-rail' },
-        h('div', { className: 'sd-rail-head' },
-          h(DeskIcon, { size: 17 }),
-          h('span', { className: 'sd-rail-title' }, '声画工作台'),
-          h('button', { className: 'sd-btn', 'data-kind': 'ghost', onClick: onCreate, title: '新建一个项目' }, '＋')),
-        h('div', { className: 'sd-rail-list' },
-          items.length
-            ? items.map(item => h('div', {
-                key: item.id, className: 'sd-item',
-                'data-on': item.id === currentId ? '1' : '0',
-                role: 'button', tabIndex: 0,
-                onClick: () => onPick(item.id),
-                onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') onPick(item.id) },
-              },
-              h('span', { className: 'sd-item-title' }, item.title || '未命名'),
-              h('span', { className: 'sd-item-meta' },
-                h('span', { className: 'sd-dot', 'data-on': item.stage === 'rendered' ? '1' : '0' }),
-                h('span', null, item.stageLabel),
-                item.counts.segments ? h('span', null, `· ${item.counts.segments} 段`) : null),
-              // 删除入口：平时藏着，鼠标移到这一行才出现
-              h('button', {
-                className: 'sd-item-del', type: 'button', title: '删除这个项目',
-                onClick: event => { event.stopPropagation(); onDelete(item) },
-              }, '×')))
-            : h('div', { className: 'sd-hint', style: { padding: '10px 6px' } }, '还没有项目。点上面的 ＋ 建一个。')),
-        h('div', { className: 'sd-rail-foot' },
-          h('button', {
-            className: 'sd-trash-link', type: 'button', onClick: onOpenTrash,
-          },
-            '回收站',
-            trashCount ? h('span', { className: 'sd-trash-count' }, String(trashCount)) : null)))
+    const NAV_ICONS = {
+      home: ['M3 3.5h5.5v5.5H3z', 'M11.5 3.5H17v5.5h-5.5z', 'M3 13h5.5v5.5H3z', 'M11.5 13H17v5.5h-5.5z'],
+      people: ['M7.5 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 1 0 0-5.6', 'M2.5 16.6c0-2.8 2.2-4.8 5-4.8s5 2 5 4.8', 'M14.6 6.1a2 2 0 1 0 0 4 2 2 0 1 0 0-4', 'M13.3 12.4c2.1.3 3.8 2 3.8 4.2'],
+      audio: ['M6 11.9a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 1 0 0-4.4', 'M8.2 16.3V6.3l8.4-1.6v8', 'M14.6 10.3a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 1 0 0-4.4'],
+      send: ['M10 16.5V4', 'M5.2 8.8 10 4l4.8 4.8'],
+      chart: ['M3 16.5V9', 'M8 16.5V4', 'M13 16.5v-6', 'M18 16.5H2'],
+      trash: ['M3.5 5.5h13', 'M8 5.5V3.8h4v1.7', 'M5.5 5.5l.8 11h7.4l.8-11'],
+      idea: ['M4.5 3.5h11v13l-5.5-3.6-5.5 3.6z'],
     }
 
-    // ------------------------------------------------------------------ 空状态
+    function NavIcon({ name }) {
+      const paths = NAV_ICONS[name]
+      if (!paths) return null
+      return h('svg', {
+        width: 17, height: 17, viewBox: '0 0 20 20', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true,
+        style: { display: 'block' },
+      }, paths.map(d => h('path', { key: d, d })))
+    }
+
+    // ------------------------------------------------------------------ 左栏
+
+    function Rail({ items, view, onView, onCreate, trashCount, onOpenTrash, onSettings }) {
+      const navRow = (key, label, count, icon) => h('div', {
+        key, className: 'sd-nav', 'data-on': view === key ? '1' : '0',
+        role: 'button', tabIndex: 0,
+        onClick: () => onView(key),
+        onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') onView(key) },
+      },
+      icon ? h('i', null, h(NavIcon, { name: icon })) : null,
+      h('b', null, label),
+      count === null || count === undefined ? null : h('em', null, String(count)))
+
+      const anchors = items.reduce((n, item) => n + ((item.anchors ?? []).length), 0)
+
+      return h('div', { className: 'sd-rail' },
+        h('div', { className: 'sd-brand' },
+          h('span', { className: 'sd-blogo' }, h(DeskIcon, { size: 18 })),
+          h('div', { className: 'sd-brandtext' },
+            h('b', null, '声画工作台'),
+            h('s', null, '发现 · 讲述 · 成片'))),
+
+        h('div', { className: 'sd-group' }, '管理工作台'),
+        navRow('home', '主页', null, 'home'),
+        navRow('ideas', '选题池', null, 'idea'),
+        navRow('anchors', '人物库', anchors, 'people'),
+        navRow('assets', '素材库', null, 'audio'),
+
+        h('div', { className: 'sd-group' }, '产出'),
+        navRow('publish', '发布', null, 'send'),
+        navRow('data', '数据', null, 'chart'),
+
+        // 底部固定区：回收站是「我的东西」，设置是「系统」，中间拉一条线分开
+        h('div', { className: 'sd-side-foot' },
+          h('button', { className: 'sd-trash-link', type: 'button', onClick: onOpenTrash },
+            h(NavIcon, { name: 'trash' }),
+            '回收站',
+            trashCount ? h('span', { className: 'sd-trash-count' }, String(trashCount)) : null),
+          h('div', { className: 'sd-foot-sep' }),
+          h('button', { className: 'sd-trash-link', type: 'button', onClick: onSettings },
+            h(DeskIcon2, { name: 'gear' }),
+            '设置')))
+    }
+
+    // ------------------------------------------------------------------ 选题池
+
+    // ------------------------------------------------------------------ 选题池（下拉找题 + 生成）
+
+    const IDEA_REGIONS = {
+      中国: ['先秦', '秦汉', '魏晋', '隋唐', '宋', '元', '明', '清', '近代'],
+      日本: ['绳文·弥生', '古坟·飞鸟', '奈良·平安', '镰仓·室町', '战国·江户', '明治·昭和'],
+      欧洲: ['古希腊', '古罗马', '中世纪', '文艺复兴', '大航海', '近代'],
+      中东: ['古埃及', '两河', '波斯', '阿拉伯', '奥斯曼'],
+      美洲: ['玛雅', '阿兹特克', '印加', '殖民期'],
+      全球: ['古代', '中世纪', '近代', '现代'],
+    }
+    const IDEA_FIELDS = ['军事', '政治', '经济', '制度', '人物', '科技']
+    const IDEA_HOOKS = ['反常', '因果', '数字', '消失', '对照', '逆袭']
+
+    /** 选题池：选地域/时代/领域，让模型按范围补题；候选带出处才收。 */
+    function IdeasView({ onUse, data }) {
+      const [ideas, setIdeas] = useState(null)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [region, setRegion] = useState('中国')
+      const [era, setEra] = useState('')
+      const [field, setField] = useState('')
+      // 体裁：短视频 / 长解说 / 系列，顶部三张卡
+      const [mode, setMode] = useState('short')
+      const longMode = mode === 'long'
+      const seriesMode = mode === 'series'
+      const longForm = mode !== 'short'
+      const [series, setSeries] = useState(null)
+      // 结构：通史 / 第二人称 / 日常史 / 论点 / POV 阶梯
+      const [structure, setStructure] = useState('')
+      // 对标视频：学格式，不照搬内容
+      const [references, setReferences] = useState('')
+      // 长解说的输出语言：英文频道就整条题都用英文，别中英混排
+      const [ideaLang, setIdeaLang] = useState('zh')
+      // 钩子可多选：选了几个就让模型按这几个角度分着出
+      const [hooks, setHooks] = useState([])
+      const hookStr = hooks.join('/')
+      const toggleHook = name => setHooks(prev => (prev.includes(name) ? prev.filter(x => x !== name) : [...prev, name]))
+      const [cands, setCands] = useState(null)
+      const structures = data?.structures?.length ? data.structures : DEFAULT_STRUCTURES
+      const structureLabel = id => structures.find(row => row.id === id)?.label ?? id
+      const [quick, setQuick] = useState('')
+      const [quickOpen, setQuickOpen] = useState(false)
+      // 一次要几条：记住上次选的，省得每次重设
+      const [count, setCount] = useState(() => {
+        try {
+          const saved = Number(localStorage.getItem('spd-idea-count'))
+          return [3, 5, 8, 10].includes(saved) ? saved : 5
+        } catch {
+          return 5
+        }
+      })
+      const pickCount = next => {
+        setCount(next)
+        try { localStorage.setItem('spd-idea-count', String(next)) } catch { /* 隐私模式下存不了，算了 */ }
+      }
+
+      const load = useCallback(async () => {
+        try {
+          const out = await post('ideas', { op: 'list' })
+          setIdeas(out.ideas ?? [])
+          setError(null)
+        } catch (err) {
+          setIdeas([])
+          setError(/接口不存在|404/.test(err.message)
+            ? '选题池要重启 dsh-web 之后才启用：systemctl --user restart dsh-web.service'
+            : err.message)
+        }
+      }, [])
+      useEffect(() => { load() }, [load])
+
+      const act = async (op, payload) => {
+        setBusy(true)
+        try {
+          const out = await post('ideas', { op, ...payload })
+          if (Array.isArray(out.ideas)) setIdeas(out.ideas)
+          setError(null)
+          return out
+        } catch (err) {
+          setError(err.message)
+          return null
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const eras = IDEA_REGIONS[region] ?? []
+      const all = ideas ?? []
+      const used = all.filter(row => row.status === 'used').length
+      const pending = all.filter(row => row.status !== 'used').length
+
+      const generate = async () => {
+        if (busy) return
+        setBusy(true)
+        setCands(null)
+        setSeries(null)
+        try {
+          const refs = references.split('\n').map(text => text.trim()).filter(Boolean).slice(0, 3)
+          const out = await post('ideas', {
+            op: 'generate', region, era, field, hook: hookStr,
+            count: seriesMode ? 1 : longMode ? Math.min(count, 4) : count,
+            mode: seriesMode ? 'series' : longMode ? 'long' : 'short',
+            structure: longMode || seriesMode ? structure : '',
+            references: refs,
+            language: ideaLang,
+          })
+          if (out.series) setSeries(out.series)
+          else setCands(out.candidates ?? [])
+          setError(null)
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const take = async cand => {
+        const out = await act('add', {
+          title: cand.title, angle: cand.angle, source: cand.source,
+          chapters: cand.chapters, minutes: cand.minutes, thumbnail: cand.thumbnail,
+          format: cand.format ?? (cand.chapters?.length ? 'long' : 'short'),
+          structure: cand.structure,
+          language: ideaLang,
+          region, era, field, hook: hookStr,
+        })
+        if (out) setNotice(`收进池子：${cand.title}`)
+      }
+
+      const takeSeries = async () => {
+        if (!series || busy) return
+        const out = await act('add-series', { series, region, era, field, language: ideaLang })
+        if (out) setNotice(`收进池子：${series.name}（${out.added ?? series.episodes.length} 集）`)
+      }
+
+      const quickAdd = async () => {
+        const title = quick.trim()
+        if (!title || busy) return
+        const out = await act('add', { title, region, era, field, hook: hookStr })
+        if (out) { setQuick(''); setQuickOpen(false); setNotice('记下了') }
+      }
+
+      const chip = (list, value, onPick) => list.map(name => {
+        const on = Array.isArray(value) ? value.includes(name) : value === name
+        return h('button', {
+          key: name, className: 'sd-pick-chip', type: 'button',
+          'data-on': on ? '1' : '0',
+          onClick: () => (Array.isArray(value) ? onPick(name) : onPick(on ? '' : name)),
+        }, name)
+      })
+
+      // 存的是 "反常/因果" 这种，展示时拆成多个标签
+      const tags = (value, extra = {}) => (Array.isArray(value) ? value : String(value ?? '').split('/'))
+        .map(name => String(name).trim())
+        .filter(Boolean)
+        .map(name => h('span', Object.assign({ key: name, className: 'sd-tag' }, extra), name))
+
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('div', { className: 'sd-head-row' },
+            h('div', { className: 'sd-head-title' },
+              h('h1', { className: 'sd-h1' }, '选题池'),
+              h('div', { className: 'sd-sub' }, `${all.length} 条 · 待用 ${pending} · 已用 ${used}`)),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+              onClick: () => setQuickOpen(v => !v),
+            }, quickOpen ? '收起' : '＋ 记一条'))),
+
+        h('div', { className: 'sd-body' },
+          quickOpen ? h('div', { className: 'sd-quick' },
+            h('input', {
+              className: 'sd-input', autoFocus: true,
+              placeholder: '想到什么就写一句，回车进池子',
+              value: quick,
+              onChange: event => setQuick(event.target.value),
+              onKeyDown: event => { if (event.key === 'Enter') quickAdd() },
+            }),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+              disabled: busy || !quick.trim(), onClick: quickAdd,
+            }, '加进池子')) : null,
+
+          error ? h('div', { className: 'sd-error', style: { marginBottom: 10 } }, error) : null,
+          notice ? h('div', { className: 'sd-sub', style: { marginBottom: 8 } }, notice) : null,
+
+          // 体裁先选清楚：三张卡，不再混在筛选 chip 里
+          h('div', { className: 'sd-modecards', role: 'radiogroup', 'aria-label': '体裁' },
+            [
+              { id: 'short', title: '短视频', line1: '1–10 分钟 · 竖屏单条', line2: '一次写完，适合小红书 / X' },
+              { id: 'long', title: '长解说', line1: '12–22 分钟 · 带章节骨架', line2: '先搭大纲再逐章扩写' },
+              { id: 'series', title: '系列', line1: '8–10 集 · 同一格式', line2: '一个可重复的系列选题' },
+            ].map(card => h('button', {
+              key: card.id, type: 'button', role: 'radio', className: 'sd-modecard',
+              'aria-checked': mode === card.id ? 'true' : 'false',
+              'aria-label': card.title,
+              'data-on': mode === card.id ? '1' : '0',
+              onClick: () => setMode(card.id),
+            },
+              h('b', null, card.title),
+              h('s', null, card.line1),
+              h('em', null, card.line2)))),
+
+          h('div', { className: 'sd-find' },
+            h('div', { className: 'sd-find-row' },
+              h('span', { className: 'sd-find-lb' }, '地域'),
+              h('select', {
+                className: 'sd-select', value: region,
+                onChange: event => { setRegion(event.target.value); setEra('') },
+              }, Object.keys(IDEA_REGIONS).map(name => h('option', { key: name, value: name }, name))),
+              h('span', { className: 'sd-find-lb' }, '时代'),
+              h('select', {
+                className: 'sd-select', value: era,
+                onChange: event => setEra(event.target.value),
+              },
+              h('option', { value: '' }, '不限'),
+              eras.map(name => h('option', { key: name, value: name }, name))),
+              h('span', { className: 'sd-find-lb' }, '领域'),
+              h('div', { className: 'sd-pick-chips' }, chip(IDEA_FIELDS, field, setField)),
+              h('span', { key: 'lang-label', className: 'sd-find-lb' }, '语言'),
+              h('select', {
+                key: 'lang-select', className: 'sd-select', value: ideaLang,
+                title: '选题、稿子、配音用哪种语言写',
+                onChange: event => setIdeaLang(event.target.value),
+              },
+                h('option', { value: 'zh' }, '中文'),
+                h('option', { value: 'en' }, 'English')),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                style: { marginLeft: 'auto' },
+                disabled: busy, onClick: generate,
+              }, busy ? '生成中…' : seriesMode ? '生成系列' : longMode ? `给我 ${Math.min(count, 4)} 条长解说` : `给我 ${count} 个`)),
+            longForm ? h('div', { className: 'sd-find-row', style: { marginTop: 10 } },
+              h('span', { className: 'sd-find-lb' }, '结构'),
+              h('div', { className: 'sd-pick-chips' },
+                [{ id: '', label: '不限' }, ...structures].map(row => h('button', {
+                  key: row.id || 'auto', className: 'sd-pick-chip', type: 'button',
+                  'data-on': structure === row.id ? '1' : '0',
+                  title: row.note ?? '',
+                  onClick: () => setStructure(row.id),
+                }, row.label))),
+              h('span', { className: 'sd-find-hint' }, seriesMode ? '系列用同一个结构' : '长解说按这个结构出章节')) : null,
+            longForm ? h('div', { className: 'sd-field', style: { marginTop: 10 } },
+              h('label', null, '对标视频（可选，一行一条）'),
+              h('textarea', {
+                className: 'sd-input sd-textarea', rows: 2, value: references,
+                placeholder: '粘贴你点赞过的同类视频标题或链接；学格式，不照搬内容',
+                onChange: event => setReferences(event.target.value),
+              })) : null,
+            seriesMode ? null : h('div', { className: 'sd-find-row', style: { marginTop: 10 } },
+              h('span', { className: 'sd-find-lb' }, '钩子'),
+              h('div', { className: 'sd-pick-chips' }, chip(IDEA_HOOKS, hooks, toggleHook)),
+              h('span', { className: 'sd-find-hint' },
+                hooks.length > 1 ? `已选 ${hooks.length} 种角度，平分这 ${count} 条` : '可多选'),
+              h('span', { className: 'sd-find-lb', style: { marginLeft: 'auto' } }, '数量'),
+              h('div', { className: 'sd-pick-chips' },
+                [3, 5, 8, 10].map(n => h('button', {
+                  key: n, className: 'sd-pick-chip', type: 'button',
+                  'data-on': count === n ? '1' : '0',
+                  onClick: () => pickCount(n),
+                }, String(n)))))),
+
+          series
+            ? h('div', { className: 'sd-cand', style: { marginTop: 12 } },
+              h('b', null, series.name),
+              series.format ? h('s', null, series.format) : null,
+              series.motif ? h('s', { style: { opacity: .8 } }, `贯穿意象：${series.motif}`) : null,
+              h('div', { style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 } },
+                series.episodes.map((ep, index) => h('div', { key: `${ep.title}-${index}`, className: 'sd-cand-row' },
+                  h('span', { className: 'sd-idx' }, String(index + 1).padStart(2, '0')),
+                  h('b', { style: { fontSize: 12, flex: 1 } }, ep.title),
+                  h('span', { className: 'sd-tag' }, structureLabel(ep.structure)),
+                  h('span', { className: 'sd-hint' }, `${ep.minutes} 分钟`),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    style: { height: 22, padding: '0 8px' },
+                    onClick: () => onUse({ ...ep, format: 'long', language: ideaLang }),
+                  }, '开工')))),
+              h('div', { className: 'sd-cand-row', style: { marginTop: 8 } },
+                h('span', { className: 'sd-hint', style: { flex: 1 } }, `${series.episodes.length} 集 · 同一系列`),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: takeSeries,
+                }, `收进池子（${series.episodes.length} 集）`)))
+            : null,
+
+          cands && cands.length
+            ? [
+              h('div', { className: 'sd-sec-title', key: 't' },
+                `${seriesMode ? '系列' : longMode ? '长解说' : '短视频'}推荐 · 已避开池子里已有的题`),
+              h('div', { className: 'sd-cands', key: 'c' },
+                cands.map((cand, index) => h('div', { className: 'sd-cand', key: `${cand.title}-${index}` },
+                  h('b', null, cand.title),
+                  cand.angle ? h('s', null, cand.angle) : null,
+                  cand.chapters?.length
+                    ? h('s', { style: { opacity: 0.8 } },
+                      `${cand.minutes} 分钟 · ${cand.chapters.length} 章：${cand.chapters.slice(0, 3).join(' / ')}${cand.chapters.length > 3 ? ' …' : ''}`)
+                    : null,
+                  h('div', { className: 'sd-cand-row' },
+                    h('span', { className: 'sd-tag' }, cand.format === 'long' || cand.structure ? '长解说' : '短视频'),
+                    h('span', { className: 'sd-tag' }, ideaLang === 'en' ? 'EN' : '中文'),
+                    region ? h('span', { className: 'sd-tag' }, region) : null,
+                    era ? h('span', { className: 'sd-tag' }, era) : null,
+                    field ? h('span', { className: 'sd-tag' }, field) : null,
+                    cand.structure ? h('span', { className: 'sd-tag' }, structureLabel(cand.structure)) : null,
+                    ...tags(hookStr),
+                    cand.source
+                      ? h('span', { className: 'sd-tag', 'data-src': '1' }, cand.source)
+                      : h('span', { className: 'sd-tag', 'data-warn': '1' }, '无出处'),
+                    h('button', {
+                      className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                      style: { marginLeft: 'auto', height: 24, padding: '0 9px' },
+                      disabled: busy, onClick: () => take(cand),
+                    }, '收进池子'),
+                    h('button', {
+                      className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                      style: { height: 24, padding: '0 9px' },
+                      onClick: () => onUse({ ...cand, language: ideaLang }),
+                    }, '直接开工'))))),
+            ]
+            : null,
+
+          h('div', { className: 'sd-sec-title' }, `池子里 · ${all.length} 条`),
+          all.length
+            ? h('div', { className: 'sd-idea-grid' },
+              all.map(row => h('div', { className: 'sd-icard', key: row.id, 'data-used': row.status === 'used' ? '1' : '0' },
+                h('b', null, row.title),
+                row.angle ? h('s', null, row.angle) : null,
+                h('div', { className: 'sd-cand-row' },
+                  h('span', { className: 'sd-tag', 'data-tone': 'ok' },
+                    row.seriesName ? '系列' : (row.format === 'long' || row.chapters?.length ? '长解说' : '短视频')),
+                  row.region ? h('span', { className: 'sd-tag' }, row.region) : null,
+                  row.era ? h('span', { className: 'sd-tag' }, row.era) : null,
+                  row.field ? h('span', { className: 'sd-tag' }, row.field) : null,
+                  row.structure ? h('span', { className: 'sd-tag' }, structureLabel(row.structure)) : null,
+                  row.seriesName ? h('span', { className: 'sd-tag' }, row.seriesName) : null,
+                  row.language === 'en' ? h('span', { className: 'sd-tag' }, 'EN')
+                    : row.language === 'zh' ? h('span', { className: 'sd-tag' }, '中文') : null,
+                  ...tags(row.hook),
+                  row.source ? h('span', { className: 'sd-tag', 'data-src': '1' }, row.source) : null),
+                h('div', { className: 'sd-icard-ops' },
+                  row.status !== 'used'
+                    ? h('button', {
+                      className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                      style: { height: 24, padding: '0 9px' },
+                      onClick: () => onUse(row),
+                    }, '用它开项目')
+                    : null,
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    style: { height: 24, padding: '0 9px' },
+                    disabled: busy,
+                    onClick: () => act('update', { id: row.id, patch: { status: row.status === 'used' ? 'new' : 'used' } }),
+                  }, row.status === 'used' ? '放回待用' : '标为已用'),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    style: { height: 24, padding: '0 9px' },
+                    disabled: busy, onClick: () => act('remove', { id: row.id }),
+                  }, '删')))))
+            : h('div', { className: 'sd-empty' }, '池子是空的。上面选个范围，让模型出几条；或者点「＋ 记一条」自己写。'))
+      )
+    }
+
+    /**
+     * 项目卡缩略图：取第一张真实存在的分镜图。
+     * 不能写死 images/s001.png——一句一镜的图叫 s001-1.png / s001-2.png，
+     * 写死会 404，卡片就成空白。没有分镜图才退回成片封面。
+     */
+    function projectThumb(item) {
+      for (const seg of item.segments ?? []) {
+        for (const shot of seg.shots ?? []) {
+          if (shot.imagePath) return { src: shot.imagePath, at: shot.imageAt }
+        }
+        if (seg.imagePath) return { src: seg.imagePath, at: seg.imageAt }
+      }
+      return item.cover?.path ? { src: item.cover.path, at: item.cover.at } : null
+    }
+
+    function ProjectCard({ item, onOpen, onDelete }) {
+      // 用第一张分镜图做封面：成片封面自带标题大字，压到卡片上会和卡片标题打架
+      const cover = projectThumb(item)
+      const done = Boolean(item.render)
+      const pct = done
+        ? 100
+        : item.counts.segments
+          ? Math.round(((item.counts.voiced + item.counts.imaged) / (item.counts.segments * 2)) * 100)
+          : 0
+      const tag = item.task?.running ? '进行中' : done ? '已成片' : item.counts.segments ? item.stageLabel : '草稿'
+      const note = item.task?.running
+        ? (item.task.message || '处理中…')
+        : done
+          ? `成片 ${formatSecs(item.render.secs || item.totalSecs || 0)}`
+          : item.counts.segments
+            ? `${item.counts.imaged}/${item.counts.segments} 张图`
+            : '还没写稿'
+      return h('div', { className: 'sd-pcard-wrap' },
+        h('button', { className: 'sd-pcard', type: 'button', onClick: () => onOpen(item.id) },
+        h('span', { className: 'sd-ph' },
+          cover
+            ? h('img', {
+              // 分镜图的 imageAt 是毫秒数，成片封面是 ISO 字符串，两种都要能当版本号
+              src: mediaUrl(item.id, cover.src,
+                typeof cover.at === 'number' ? cover.at : (cover.at ? Date.parse(cover.at) : undefined)),
+              alt: '', loading: 'lazy',
+            })
+            : null,
+          h('span', { className: 'sd-tag', 'data-k': item.task?.running ? 'run' : done ? 'done' : '' }, tag),
+          h('span', { className: 'sd-pt' },
+            h('b', null, item.title || '未命名',
+              item.language === 'en' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, 'EN')
+                : item.language === 'zh' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, '中') : null),
+            h('s', null, item.counts.segments ? `${item.counts.segments} 段 · ${formatSecs(item.totalSecs || 0)}` : '草稿'),
+            h('span', { className: 'sd-bar' }, h('i', { style: { width: `${pct}%` } })))),
+        h('span', { className: 'sd-pn' }, note)),
+        onDelete
+          ? h('button', {
+            className: 'sd-pcard-del', type: 'button', title: '删除这个项目',
+            onClick: event => { event.stopPropagation(); onDelete(item) },
+          }, '⋯')
+          : null)
+    }
+
+    function HomeView({ items, onOpen, onCreate, onDelete }) {
+      const done = items.filter(item => item.render).length
+      const secs = items.reduce((n, item) => n + (item.totalSecs || 0), 0)
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('div', { className: 'sd-head-row' },
+            h('div', { className: 'sd-head-title' },
+              h('h1', { className: 'sd-h1' }, '我的项目'),
+              h('div', { className: 'sd-sub' },
+                `${items.length} 个项目 · ${done} 条已成片 · 总旁白 ${formatSecs(secs)}`)),
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreate }, '新建项目'))),
+        h('div', { className: 'sd-body' },
+          items.length
+            ? h('div', { className: 'sd-wall' }, items.map(item => h(ProjectCard, { key: item.id, item, onOpen, onDelete })))
+            : h('div', { className: 'sd-empty' },
+              h('div', null, '还没有项目。'),
+              h('div', null, '给它一个主题（比如「九子夺嫡」「安史之乱怎么爆的」），剩下的它自己往下做。'))))
+    }
+
+    // ------------------------------------------------------------------ 全局页（人物 / 素材 / 发布 / 数据）
+
+    /** 人物库：跨项目聚合定稿锚点。锚点本身属于项目，点一个回到那个项目去改。 */
+    function AnchorLibrary({ items, onOpen }) {
+      const rows = []
+      for (const item of items) {
+        for (const row of (item.anchors ?? [])) rows.push({ ...row, itemId: item.id, itemTitle: item.title })
+      }
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('h1', { className: 'sd-h1' }, '人物库'),
+          h('div', { className: 'sd-sub' },
+            rows.length
+              ? `${items.length} 个项目共 ${rows.length} 条锚点 · 点一个回到它所在的项目去改`
+              : '还没有人物锚点')),
+        h('div', { className: 'sd-body' },
+          rows.length
+            ? h('div', { className: 'sd-facegrid' }, rows.map(row => {
+              // 锚点的图在候选列表里，定稿的优先；没有候选就是还没画过
+              const pic = row.approved || (row.candidates ?? []).slice(-1)[0] || ''
+              return h('button', {
+                key: `${row.itemId}-${row.id ?? row.name}`,
+                className: 'sd-facecard', type: 'button',
+                title: row.desc || '',
+                onClick: () => onOpen(row.itemId),
+              },
+              h('span', { className: 'sd-faceimg' },
+                pic
+                  ? h('img', { src: mediaUrl(row.itemId, pic), alt: '', loading: 'lazy' })
+                  : h(DeskIcon, { size: 18 })),
+              h('b', null, row.name || '未命名'),
+              h('s', null, row.itemTitle || ''),
+              h('em', null, row.approved ? '已定稿' : pic ? '待确认' : '未画'))
+            }))
+            : h('div', { className: 'sd-empty' },
+              h('div', null, '还没有人物锚点。'),
+              h('div', null, '进任意项目 → 参考图，抽一次人物和场景，定稿之后这里就会汇总。'))))
+    }
+
+    /** 素材库：BGM 已接；音效/片头模板还没接，说明清楚，别放个白页。 */
+    function AssetLibrary({ data, onReload }) {
+      const files = data?.bgmFiles ?? []
+      // 进入素材库时重新拉一次 /state：用户刚按提示把文件放进目录，列表要能立刻看到
+      useEffect(() => { onReload?.() }, [onReload])
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('h1', { className: 'sd-h1' }, '素材库'),
+          h('div', { className: 'sd-sub' }, 'BGM · 音效 · 片头模板')),
+        h('div', { className: 'sd-body' },
+          h('div', { className: 'sd-card-block' },
+            h('div', { className: 'sd-block-title', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              '背景音乐',
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                onClick: () => onReload?.(),
+              }, '刷新')),
+            h('div', { className: 'sd-hint' },
+              `把 mp3 / m4a / wav / ogg / flac 放进 ${data?.bgmDir || 'assets/bgm'}，在「成片」页的下拉里选；混音时旁白会自动把音乐压下去。`),
+            files.length
+              ? h('div', { className: 'sd-rows', style: { marginTop: 10 } }, files.map(row => h('div', { className: 'sd-rowitem', key: row.name },
+                h('span', { className: 'sd-rowitem-t' }, row.name),
+                h('span', { className: 'sd-rowitem-m' }, `${Math.max(1, Math.round(row.size / 1024))} KB`))))
+              : h('div', { className: 'sd-hint', style: { marginTop: 10 } }, '目录里还没有文件。')),
+          h('div', { className: 'sd-card-block', style: { marginTop: 12 } },
+            h('div', { className: 'sd-block-title' }, '音效 / 片头模板'),
+            h('div', { className: 'sd-hint' },
+              '转场音效和更多片头模板还没接；成片页的片头标题卡已经可用。'))))
+    }
+
+    /** 发布：把所有已成片的项目列出来，点进去到那一条的发布页。 */
+    function PublishOverview({ items, onOpen }) {
+      const ready = items.filter(item => item.render)
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('h1', { className: 'sd-h1' }, '发布'),
+          h('div', { className: 'sd-sub' },
+            ready.length ? `${ready.length} 条已成片，可以生成发布包` : '还没有成片')),
+        h('div', { className: 'sd-body' },
+          ready.length
+            ? h('div', { className: 'sd-rows' }, ready.map(item => h('div', { className: 'sd-rowitem', key: item.id },
+              h('span', { className: 'sd-rowitem-t' }, item.title || '未命名'),
+              h('span', { className: 'sd-rowitem-m' }, `${item.counts.segments} 段 · ${formatSecs(item.render.secs || item.totalSecs || 0)}`),
+              h('span', { className: 'sd-rowitem-m' }, item.cover?.path ? '有封面' : '无封面'),
+              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: () => onOpen(item.id) }, '去发布'))))
+            : h('div', { className: 'sd-empty' },
+              h('div', null, '还没有成片。'),
+              h('div', null, '先去项目里合成一条，这里才会出现可发布的东西。'))))
+    }
+
+    /** 数据：本地账本。播放量还没有回流通道，这里只算它真能算的。 */
+    function DataOverview({ items, onOpen }) {
+      const segs = items.reduce((n, item) => n + (item.counts.segments || 0), 0)
+      const secs = items.reduce((n, item) => n + (item.totalSecs || 0), 0)
+      const done = items.filter(item => item.render).length
+      const imaged = items.reduce((n, item) => n + (item.counts.imaged || 0), 0)
+      const voiced = items.reduce((n, item) => n + (item.counts.voiced || 0), 0)
+      const people = items.reduce((n, item) => n + ((item.anchors ?? []).length), 0)
+      const cards = [
+        ['项目', String(items.length)],
+        ['已成片', String(done)],
+        ['旁白总长', formatSecs(secs)],
+        ['段落', String(segs)],
+        ['已配音', `${voiced}/${segs}`],
+        ['已出图', `${imaged}/${segs}`],
+        ['人物锚点', String(people)],
+        ['出图成本', '¥0.00'],
+      ]
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('h1', { className: 'sd-h1' }, '数据'),
+          h('div', { className: 'sd-sub' }, '本地账本 · 播放数据还没有回流通道，这一页只算工作台自己的账')),
+        h('div', { className: 'sd-body' },
+          h('div', { className: 'sd-statgrid' }, cards.map(([label, value]) => h('div', { className: 'sd-stat', key: label },
+            h('b', null, label), h('s', null, value)))),
+          h('div', { className: 'sd-rows' }, items.map(item => h('div', { className: 'sd-rowitem', key: item.id },
+            h('span', { className: 'sd-rowitem-t' }, item.title || '未命名'),
+            h('span', { className: 'sd-rowitem-m' }, `${item.counts.segments} 段`),
+            h('span', { className: 'sd-rowitem-m' }, formatSecs(item.totalSecs || 0)),
+            h('span', { className: 'sd-rowitem-m' }, `配音 ${item.counts.voiced}/${item.counts.segments}`),
+            h('span', { className: 'sd-rowitem-m' }, item.render ? '已成片' : item.stageLabel),
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: () => onOpen(item.id) }, '打开'))))))
+    }
 
     function EmptyState({ onCreate, model }) {
       return h('div', { className: 'sd-pane' },
@@ -735,6 +1754,13 @@ window.__ModuleLoader__.load({
 
     const TAB_MARK = { idea: '①', scripted: '②', anchors: '③', voiced: '④', imaged: '⑤', rendered: '⑥' }
     const TAB_KEYS = ['idea', 'scripted', 'anchors', 'voiced', 'imaged', 'rendered']
+    const DEFAULT_STRUCTURES = [
+      { id: 'entireHistory', label: '通史压缩', note: '一条时间线讲完，开场抛反常问题' },
+      { id: 'ordeal', label: '第二人称流程', note: '跟着「你」走完一场流程，章节是阶段不是年代' },
+      { id: 'dailyLife', label: '日常史', note: '某群人一天怎么过，章节是切面不是年代' },
+      { id: 'thesis', label: '论点驱动', note: '先立论，再给证据、反驳与转折' },
+      { id: 'povLadder', label: 'POV 阶梯', note: '同一个「你」的等级阶梯，一条贯穿意象' },
+    ]
 
     /** 这一页做完了没有。判定只认产物，不认用户点过什么。 */
     function tabDone(item, key) {
@@ -742,35 +1768,70 @@ window.__ModuleLoader__.load({
       if (key === 'idea') return segments.length > 0
       if (key === 'scripted') return segments.length > 0 && segments.every(row => String(row.text ?? '').trim())
       if (key === 'voiced') return segments.length > 0 && segments.every(row => row.audioPath)
-      // 参考图是可选的：没建过就算完成，建了但没全定稿才拦
+      // 参考图是可选的：没抽过不算完成（不能打勾），但也不挡后续 —— 「可选」由 tabOptional 表达
       if (key === 'anchors') {
         const list = item.anchors ?? []
-        return list.length === 0 ? true : list.every(row => row.approved)
+        return list.length > 0 && list.every(row => row.approved)
       }
       if (key === 'imaged') return segments.length > 0 && segments.every(row => row.imagePath)
       return Boolean(item.render)
     }
 
-    /** 打开项目时落在第一个没做完的页，而不是永远从①开始。 */
-    function defaultTab(item) {
-      return TAB_KEYS.find(key => !tabDone(item, key)) ?? 'rendered'
+    /** 可选阶段：没做过就当它不存在，既不打勾也不算欠账。 */
+    function tabOptional(item, key) {
+      return key === 'anchors' && !(item.anchors ?? []).length
     }
 
-    function Project({ item, data, busy, notice, onAction, onReload, onSettings }) {
+    /** 打开项目时落在第一个没做完的页，而不是永远从①开始。 */
+    function defaultTab(item) {
+      // 长解说已经有骨架但还没扩写时，直接落在稿子页改大纲，不要停在选题页
+      if (item.format === 'long' && item.outline && !(item.segments ?? []).length) return 'scripted'
+      return TAB_KEYS.find(key => !tabDone(item, key) && !tabOptional(item, key)) ?? 'rendered'
+    }
+
+    function Project({ item, data, busy, notice, onAction, onReload, onSettings, onOpenItem }) {
       const [stopping, setStopping] = useState(false)
       const [picked, setPicked] = useState(null)
+      // 体检结果：只在点「体检」时拉一次，不跟着轮询重算
+      const [audit, setAudit] = useState(null)
+      const [auditBusy, setAuditBusy] = useState(false)
+      const [auditError, setAuditError] = useState(null)
+      const [deriving, setDeriving] = useState(false)
+      const [deriveError, setDeriveError] = useState(null)
+      const targetLanguage = item.language === 'en' ? 'zh' : 'en'
+      const canDerive = item.format === 'long' && item.outline && !item.derivedMode
+        && item.counts.imageTotal > 0 && item.counts.imageDone >= item.counts.imageTotal
+      const derive = async () => {
+        setDeriving(true)
+        setDeriveError(null)
+        try {
+          const result = await post('derive', { id: item.id, language: targetLanguage })
+          await onReload()
+          if (result?.id) onOpenItem?.(result.id)
+        } catch (err) {
+          setDeriveError(err.message)
+        } finally {
+          setDeriving(false)
+        }
+      }
       // 换项目时回到自动落页
-      useEffect(() => { setPicked(null) }, [item.id])
+      useEffect(() => {
+        setPicked(null)
+        setAudit(null)
+        setAuditError(null)
+      }, [item.id])
 
-      // 稿件生成完就带用户去看稿子，不用自己再点一下页签
+      // 稿件生成完就带用户去看稿子，不用自己再点一下阶段
       const wasRunning = useRef(false)
       useEffect(() => {
         const running = Boolean(item.task?.running)
-      const segSeconds = item.settings?.segmentSeconds ?? data.settings.segmentSeconds ?? 40
         const had = wasRunning.current
         wasRunning.current = running
         // 只有「生成稿件」跑完才该带用户去看稿子；出图、配音、合成都在当前页继续看结果
         if (had && !running && item.task?.kind === 'script' && !item.task?.error && item.segments.length) {
+          setPicked('scripted')
+        }
+        if (had && !running && item.task?.kind === 'outline' && !item.task?.error && item.outline) {
           setPicked('scripted')
         }
       }, [item.task?.running, item.task?.error, item.task?.kind, item.segments.length])
@@ -780,6 +1841,57 @@ window.__ModuleLoader__.load({
       const pct = task && task.total ? Math.min(100, Math.round((task.done / task.total) * 100)) : 0
       const pages = { item, data, busy, notice, onAction, onReload, onSettings, onGoTab: setPicked }
 
+      /** 体检：只读一次，不花钱也不调模型。 */
+      const runAudit = async () => {
+        setAuditBusy(true)
+        setAuditError(null)
+        try {
+          setAudit(await api(`checks?id=${encodeURIComponent(item.id)}`))
+        } catch (err) {
+          setAuditError(err?.message || '体检失败')
+        } finally {
+          setAuditBusy(false)
+        }
+      }
+
+      /** 从体检结果跳回稿子页，滚到那一段并闪一下，省得自己在几十段里找。 */
+      const jumpToIssue = issue => {
+        setAudit(null)
+        setAuditError(null)
+        setPicked('scripted')
+        if (!issue?.segmentId) return
+        // 下一帧 DOM 才换成稿子页，所以延后一点再滚
+        setTimeout(() => {
+          const node = document.querySelector(`[data-seg="${issue.segmentId}"]`)
+          if (!node) return
+          node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          node.setAttribute('data-flash', '1')
+          setTimeout(() => node.removeAttribute('data-flash'), 1600)
+        }, 80)
+      }
+
+      // 阶段轨道：圆点表示完成/当前，下面那行小字只写这一阶段真实的产物
+      const stageNodes = []
+      TAB_KEYS.forEach((key, index) => {
+        const stage = data.stages.find(row => row.id === key)
+        const done = tabDone(item, key)
+        const optional = tabOptional(item, key)
+        const on = active === key
+        stageNodes.push(h('button', {
+          key, type: 'button', className: 'sd-stage-i',
+          'data-on': on ? '1' : '0', 'data-done': done ? '1' : '0',
+          'data-optional': optional ? '1' : '0',
+          onClick: () => setPicked(key),
+        },
+          h('span', { className: 'sd-stage-dot' }, done ? '✓' : on ? '●' : optional ? '·' : ''),
+          h('span', { className: 'sd-stage-x' },
+            h('b', null, stage?.label ?? key),
+            h('s', null, stageHint(item, key)))))
+        if (index < TAB_KEYS.length - 1) {
+          stageNodes.push(h('span', { key: `${key}-l`, className: 'sd-stage-l' }))
+        }
+      })
+
       return h('div', { className: 'sd-pane' },
         h('div', { className: 'sd-head' },
           h('div', { className: 'sd-head-row' },
@@ -788,46 +1900,79 @@ window.__ModuleLoader__.load({
               h('div', { className: 'sd-sub' },
                 item.angle || `主题：${item.topic}`,
                 item.counts.segments ? ` · ${item.counts.segments} 段 · 约 ${formatSecs(item.totalSecs || 0)}` : '')),
-            h('button', { className: 'sd-btn', 'data-kind': 'ghost', onClick: onSettings, title: '设置' }, h(GearIcon))),
-
-          // 阶段导航（发布是独立入口，不进六阶段派生；没成片时置灰）
-          h('div', { className: 'sd-tabnav' },
-            TAB_KEYS.map((key, index) => {
-              const stage = data.stages.find(row => row.id === key)
-              const done = tabDone(item, key)
-              return h('button', {
-                key, type: 'button', className: 'sd-tabnav-btn',
-                'data-on': active === key ? '1' : '0',
-                'data-done': done ? '1' : '0',
-                onClick: () => setPicked(key),
-              },
-                h('span', { className: 'sd-tabnav-mark' }, TabMark({ key, done, index, active })),
-                h('span', null, stage?.label ?? key))
-            }),
-            h('span', { className: 'sd-tabnav-sep' }),
+            // 体检是本地判据，不花钱：稿子写完先过一遍，再决定配不配音
             h('button', {
-              key: 'publish', type: 'button', className: 'sd-tabnav-btn',
-              'data-on': active === 'publish' ? '1' : '0',
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              disabled: auditBusy || !item.counts.segments,
+              title: item.counts.segments ? '检查稿子里的硬伤（不调模型，不花钱）' : '先写稿',
+              onClick: runAudit,
+            }, auditBusy ? '体检中…' : '体检'),
+            item.format === 'long' && !item.derivedMode
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: !canDerive || busy || running || deriving,
+                title: canDerive ? '复制共用分镜和图片，派生另一语言版本' : '长解说出完图后才能派生',
+                onClick: derive,
+              }, deriving ? '派生中…' : targetLanguage === 'en' ? '派生英文版' : '派生中文版')
+              : null,
+            // 发布是独立入口，不进六阶段派生；没成片时置灰
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
               disabled: !item.render,
+              'data-on': active === 'publish' ? '1' : '0',
               title: item.render ? '生成发布包' : '先合成成片',
               onClick: () => setPicked('publish'),
-            },
-              h('span', { className: 'sd-tabnav-mark' }, active === 'publish' ? '●' : '⑦'),
-              h('span', null, '发布'))),
+            }, '发布')),
 
-          // 只在跑着或出错时占位：跑完就把进度条撤掉，免得停在一句中间文案上像没结束
-          task && (task.running || task.error) ? h('div', null,
-            h('div', { className: 'sd-progress' },
-              h('div', { className: 'sd-progress-bar', style: { width: `${pct}%` } })),
-            h('div', { className: 'sd-taskline' },
-              h('span', null, task.message || '处理中…'),
-              task.total > 1 ? h('span', null, `${task.done}/${task.total}`) : null,
+          h('div', { className: 'sd-stage' }, stageNodes),
+
+          notice ? h('div', {
+            className: 'sd-error',
+            style: notice.tone === 'error' ? undefined : { color: 'var(--dsw-alias-state-success-primary)' },
+          }, typeof notice === 'string' ? notice : notice.text) : null,
+          deriveError ? h('div', { className: 'sd-error' }, deriveError) : null),
+
+        h('div', { className: 'sd-body' },
+          // key 用当前阶段：切页时重建边界，一页崩了不影响别的页
+          h(PageBoundary, { key: active },
+            active === 'idea' ? h(IdeaPage, pages)
+              : active === 'scripted' ? h(ScriptPage, pages)
+                : active === 'voiced' ? h(VoicePage, pages)
+                  : active === 'anchors' ? h(AnchorPage, pages)
+                    : active === 'imaged' ? h(ImagePage, pages)
+                    : active === 'publish' ? h(PublishPage, pages)
+                      : h(RenderPage, pages))),
+
+        // 任务卡浮在右下角：切阶段、滚页面都不丢进度
+        task && (task.running || task.error)
+          ? h('div', {
+            className: 'sd-job',
+            'data-kind': task.error ? 'error' : 'idle',
+          },
+            h('div', { className: 'sd-job-head' },
+              h('span', {
+                className: 'sd-job-spin',
+                'data-kind': task.error ? 'error' : 'run',
+                'aria-hidden': 'true',
+              }),
+              h('span', {
+                className: 'sd-job-t',
+                role: 'status',
+                'aria-live': 'polite',
+              }, task.message || (task.error ? '任务出错' : '处理中…'))),
+            // 单件任务（画一张图、写一次稿）没有分母，用往返滚动的条表示「还在跑」
+            task.total > 1
+              ? h('div', { className: 'sd-job-bar', 'data-run': task.running ? '1' : '0' },
+                h('i', { style: { width: `${pct}%` } }))
+              : h('div', { className: 'sd-job-bar', 'data-indet': '1', 'data-run': task.running ? '1' : '0' },
+                h('i')),
+            task.error ? h('div', { className: 'sd-job-err' }, task.error) : null,
+            task.running || task.total > 1
+              ? h('div', { className: 'sd-job-foot' },
+              task.total > 1 ? h('span', { className: 'sd-job-m' }, `${task.done}/${task.total}`) : null,
               // 慢模型写稿可能好几分钟，让用户看见它还在动
-              task.running && task.startedAt
-                ? h('span', { style: { opacity: .7 } }, `${elapsedLabel(task.startedAt)}`)
-                : null,
-              task.error ? h('span', { style: { color: 'var(--dsw-alias-state-error-primary)' } }, task.error) : null,
-              // 跑着的时候给一个出口，不然只能干等
+              task.running && task.startedAt ? h('span', { className: 'sd-job-m' }, `已用 ${elapsedLabel(task.startedAt)}`) : null,
+              task.total > 1 ? h('span', { className: 'sd-job-pct' }, `${pct}%`) : null,
               task.running
                 ? h('button', {
                   className: 'sd-stop', type: 'button',
@@ -843,22 +1988,32 @@ window.__ModuleLoader__.load({
                     }
                   },
                 }, stopping ? '正在停止…' : '停止')
-              : null))
-            : null,
+                : null)
+              : null)
+          : null,
 
-          notice ? h('div', {
-            className: 'sd-error',
-            style: notice.tone === 'error' ? undefined : { color: 'var(--dsw-alias-state-success-primary)' },
-          }, typeof notice === 'string' ? notice : notice.text) : null),
+        audit || auditError
+          ? h(AuditDialog, {
+            result: audit,
+            error: auditError,
+            onClose: () => { setAudit(null); setAuditError(null) },
+            onJump: jumpToIssue,
+          })
+          : null)
+    }
 
-        h('div', { className: 'sd-body' },
-          active === 'idea' ? h(IdeaPage, pages)
-            : active === 'scripted' ? h(ScriptPage, pages)
-              : active === 'voiced' ? h(VoicePage, pages)
-                : active === 'anchors' ? h(AnchorPage, pages)
-                  : active === 'imaged' ? h(ImagePage, pages)
-                  : active === 'publish' ? h(PublishPage, pages)
-                  : h(RenderPage, pages)))
+    /** 轨道节点下面那行小字：只写这一阶段真实的产物量，不写文案。 */
+    function stageHint(item, key) {
+      const n = item.counts.segments
+      if (key === 'idea') return item.topic ? String(item.topic).slice(0, 9) : '未定'
+      if (key === 'scripted') {
+        if (!n && item.format === 'long' && item.outline) return `大纲 ${item.outline.chapters?.length ?? 0} 章 · 待扩写`
+        return n ? `${n} 段 · ${formatSecs(item.totalSecs || 0)}` : '待写稿'
+      }
+      if (key === 'anchors') return item.anchors?.length ? `${item.anchors.length} 条` : '未抽'
+      if (key === 'voiced') return n ? `${item.counts.voiced}/${n}` : '—'
+      if (key === 'imaged') return n ? `${item.counts.imaged}/${n}` : '—'
+      return item.render ? formatSecs(item.render.secs || 0) : '待合成'
     }
 
     function TabMark({ key, done, index, active }) {
@@ -969,6 +2124,40 @@ window.__ModuleLoader__.load({
      * 分组标题压成三级文字色，键盘上下、回车、Esc 都能走。
      * rows = [{ kind: 'group', key, label } | { kind: 'option', value, label }]，由上层拼好。
      */
+    /**
+     * 渲染兜底：任何一个页面里抛错，React 会卸载整棵树，用户看到的是「整个工作台不见了」。
+     * 之前稿子页引用了一个在别的函数里定义的变量，就是这个下场。
+     * 边界把崩溃限制在当前页面，并把它显示出来，而不是白屏。
+     */
+    class PageBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      componentDidCatch(error, info) {
+        // 控制台留完整栈，界面只给一句话
+        console.error('[sound-picture-desk] 页面渲染出错', error, info)
+      }
+
+      render() {
+        const { error } = this.state
+        if (!error) return this.props.children
+        return h('div', { className: 'sd-card', style: { padding: 16 } },
+          h('div', { className: 'sd-block-title' }, '这个页面渲染出错了'),
+          h('div', { className: 'sd-hint', style: { marginTop: 6 } },
+            String(error?.message ?? error)),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button', style: { marginTop: 10 },
+            onClick: () => this.setState({ error: null }),
+          }, '重新加载这一页'))
+      }
+    }
+
     function DropSelect({ value, rows, label, onChange, disabled }) {
       const [open, setOpen] = useState(false)
       const [active, setActive] = useState(-1)
@@ -1090,10 +2279,11 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ① 选题
 
-    function IdeaPage({ item, data, busy, onAction, onReload }) {
+    function IdeaPage({ item, data, busy, onAction, onReload, onGoTab }) {
       // 这个组件的父级是 Project，拿不到它的局部变量，设置要自己算一份
       const settings = { ...data.settings, ...(item.settings ?? {}) }
-      const segSeconds = Math.max(12, Math.min(90, Number(settings.segmentSeconds) || 40))
+      const long = item.format === 'long'
+      const segSeconds = Math.max(12, Math.min(90, Number(settings.segmentSeconds) || 20))
       const [topic, setTopic] = useState(item.topic ?? '')
       const [minutes, setMinutes] = useState(item.targetMinutes ?? 5)
       const [raw, setRaw] = useState(item.rawText ?? '')
@@ -1158,11 +2348,18 @@ window.__ModuleLoader__.load({
         // 同一时刻只留一个保存请求：输入框失焦和点「生成稿件」会连着触发，后者等前者回来再按最新输入存一次
         if (savePromiseRef.current) {
           try {
-            await savePromiseRef.current
+            // 上一次请求可能已经挂死：等它有上限，否则点「生成稿件」永远不往下走
+            await Promise.race([
+              savePromiseRef.current,
+              new Promise((_, reject) => setTimeout(() => reject(new Error('上一次保存超时')), 65_000)),
+            ])
           } catch {
             // 上一次失败也继续按最新输入重试
           }
-          if (savePromiseRef.current) return false
+          if (savePromiseRef.current) {
+            savePromiseRef.current = null
+            setSaving(false)
+          }
         }
         const run = (async () => {
           setSaving(true)
@@ -1216,6 +2413,7 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 切镜预览放在稿子页：它验证的是稿子能不能拆成一镜一画面
       const dirty = topic !== (item.topic ?? '')
         || Number(minutes) !== (item.targetMinutes ?? 5)
         || (rawLoaded && raw !== rawBase) // 材料没拉到时不计入，免得把空串当成改动
@@ -1230,6 +2428,7 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '这一期讲什么'),
+        null,
           h('div', { className: 'sd-field' },
             h('label', null, '主题 / 书名'),
             h('input', {
@@ -1340,9 +2539,12 @@ window.__ModuleLoader__.load({
               onClick: async () => {
                 // 保存失败就别往下跑，否则会拿服务端的旧材料写稿
                 if (dirty && !(await saveInfo())) return
-                onAction('script', { id: item.id }, null)
+                if (!long) { onAction('script', { id: item.id }, null); return }
+                // 长解说先出大纲，再回稿子页改；已经有大纲就直接去改/扩写
+                if (item.outline) { onGoTab('scripted'); return }
+                onAction('outline', { id: item.id }, '正在搭大纲…')
               },
-            }, '生成稿件'))),
+            }, long ? (item.outline ? '去稿子页扩写' : '生成大纲') : '生成稿件'))),
 
         running
           ? h('div', { className: 'sd-card-block' },
@@ -1358,9 +2560,19 @@ window.__ModuleLoader__.load({
     }
 
         /** 按阶段 id 跳到对应页签，顺序改了也不会指错地方。 */
-    function goTab(key) {
+    /**
+     * 阶段跳转。pages 里的 onGoTab 是正路（PublishPage 一直这么用）；
+     * 早期版本靠查 .sd-tabnav-btn 再 click，但阶段条按钮的类名是 sd-stage-i，
+     * 查不到就静默什么都不做——「去分镜图出画面」点了没反应就是这个。
+     */
+    function goTab(key, onGoTab) {
+      if (typeof onGoTab === 'function') {
+        onGoTab(key)
+        return
+      }
       const index = TAB_KEYS.indexOf(key)
-      document.querySelectorAll('.sd-tabnav-btn')[index]?.click()
+      if (index < 0) return
+      document.querySelectorAll('.sd-stage-i')[index]?.click()
     }
 
     /** 任务进度百分比，没有任务就是 0。 */
@@ -1371,57 +2583,365 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ② 稿子
 
-    function ScriptPage({ item, data, busy, onAction, onReload }) {
-      const settings = { ...data.settings, ...(item.settings ?? {}) }
+    const SHOT_LABEL = { wide: '全景', medium: '中景', close: '特写', detail: '细节' }
+
+    function cloneOutline(outline) {
+      if (!outline) return null
+      return {
+        title: String(outline.title ?? ''),
+        angle: String(outline.angle ?? ''),
+        motif: String(outline.motif ?? ''),
+        structure: outline.structure ?? 'entireHistory',
+        coldOpen: outline.coldOpen
+          ? {
+            title: String(outline.coldOpen.title ?? ''),
+            seconds: Number(outline.coldOpen.seconds) || 25,
+            beats: Array.isArray(outline.coldOpen.beats) ? [...outline.coldOpen.beats] : [],
+          }
+          : null,
+        chapters: (outline.chapters ?? []).map(row => ({
+          title: String(row.title ?? ''),
+          seconds: Number(row.seconds) || 90,
+          beats: Array.isArray(row.beats) ? [...row.beats] : [],
+        })),
+      }
+    }
+
+    function OutlineCard({ item, data, disabled, onAction, derived = false }) {
+      const task = item.task
+      const busy = disabled || Boolean(task?.running)
+      const outline = item.outline
+      const structures = data.structures?.length ? data.structures : DEFAULT_STRUCTURES
+      const structure = structures.find(row => row.id === (outline?.structure ?? item.settings?.structure)) ?? structures[0]
+      const [draft, setDraft] = useState(() => cloneOutline(outline))
+      const [confirmReplace, setConfirmReplace] = useState(false)
+      const [confirmRegenerate, setConfirmRegenerate] = useState(false)
+      // 只在「生成了新大纲」或「换项目」时重置草稿；轮询返回同一个对象不打断编辑
+      useEffect(() => { setDraft(cloneOutline(outline)) }, [item.id, outline?.generatedAt])
+
+      if (!outline) {
+        return h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-block-title' }, '大纲'),
+          h('div', { className: 'sd-hint' },
+            derived ? '派生任务还没写出目标语言大纲。等任务完成，或回源项目重新派生。'
+              : `结构：${structure.label} · ${structure.note ?? ''}`),
+          !derived ? h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+            h('button', {
+              className: 'sd-btn', type: 'button', disabled: busy,
+              onClick: () => onAction('outline', { id: item.id }, '正在搭大纲…'),
+            }, task?.running && task.kind === 'outline' ? '正在搭大纲…' : '生成大纲')) : null,
+          task?.running && task.kind === 'outline'
+            ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, task.message)
+            : null)
+      }
+      if (!draft) return null
+
+      const total = draft.chapters.reduce((sum, row) => sum + (Number(row.seconds) || 0), 0)
+        + (Number(draft.coldOpen?.seconds) || 0)
+      const patch = (index, next) => setDraft(prev => ({
+        ...prev,
+        chapters: prev.chapters.map((row, i) => (i === index ? { ...row, ...next } : row)),
+      }))
+      const patchCold = next => setDraft(prev => ({
+        ...prev,
+        coldOpen: { ...(prev.coldOpen ?? { title: '冷开场', seconds: 25, beats: [] }), ...next },
+      }))
+      const save = () => onAction('outline/save', {
+        id: item.id,
+        outline: {
+          ...draft,
+          coldOpen: draft.coldOpen
+            ? {
+              title: String(draft.coldOpen.title ?? '').trim(),
+              seconds: Number(draft.coldOpen.seconds) || 25,
+              beats: (draft.coldOpen.beats ?? []).map(s => String(s).trim()).filter(Boolean),
+            }
+            : null,
+          chapters: draft.chapters.map(row => ({
+            title: String(row.title ?? '').trim(),
+            seconds: Number(row.seconds) || 90,
+            beats: (row.beats ?? []).map(s => String(s).trim()).filter(Boolean),
+          })),
+        },
+      }, '大纲已保存')
+      const expand = () => {
+        if (item.counts.segments) { setConfirmReplace(true); return }
+        onAction('expand', { id: item.id }, '正在按大纲扩写…')
+      }
+
+      return h('div', { className: 'sd-card-block' },
+        h('div', { className: 'sd-block-title' }, `大纲 · ${structure.label}`),
+        h('div', { className: 'sd-hint' },
+          `${draft.chapters.length} 章${draft.coldOpen ? ` + 冷开场 ${Number(draft.coldOpen.seconds) || 25} 秒` : ''} · 合计 ${formatSecs(total)} · 目标 ${formatSecs((item.targetMinutes || 0) * 60)}`),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '贯穿意象（可选）'),
+          h('input', {
+            className: 'sd-input', value: draft.motif ?? '', disabled: busy,
+            placeholder: '例：半空的自动售货机；每章出现一次',
+            onChange: event => setDraft(prev => ({ ...prev, motif: event.target.value })),
+          })),
+        draft.coldOpen
+          ? h('div', { className: 'sd-card', style: { marginTop: 8, padding: 10, borderLeft: '3px solid var(--dsw-alias-link)' } },
+            h('div', { className: 'sd-row', style: { gap: 6, alignItems: 'center' } },
+              h('span', { className: 'sd-hint', style: { minWidth: 34 } }, '冷开场'),
+              h('input', {
+                className: 'sd-input', style: { flex: 1 }, value: draft.coldOpen.title,
+                placeholder: '冷开场', disabled: busy,
+                onChange: event => patchCold({ title: event.target.value }),
+              }),
+              h('input', {
+                className: 'sd-input', style: { width: 74 }, type: 'number',
+                min: 20, max: 30, value: draft.coldOpen.seconds, disabled: busy,
+                onChange: event => patchCold({ seconds: Number(event.target.value) || 25 }),
+              }),
+              h('span', { className: 'sd-hint' }, '秒'),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+                onClick: () => setDraft(prev => ({ ...prev, coldOpen: null })),
+              }, '删')),
+            h('textarea', {
+              className: 'sd-input sd-textarea', style: { marginTop: 6, minHeight: 54 },
+              value: draft.coldOpen.beats.join('\n'), disabled: busy,
+              placeholder: '冷开场必须讲到的事实，一行一条（2–4 条）',
+              onChange: event => patchCold({ beats: event.target.value.split('\n') }),
+            }))
+          : h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            style: { marginTop: 8 },
+            onClick: () => setDraft(prev => ({ ...prev, coldOpen: { title: '冷开场', seconds: 25, beats: [] } })),
+          }, '+ 添加冷开场'),
+        draft.chapters.map((row, index) => h('div', {
+          key: index, className: 'sd-card', style: { marginTop: 8, padding: 10 },
+        },
+        h('div', { className: 'sd-row', style: { gap: 6, alignItems: 'center' } },
+          h('span', { className: 'sd-hint' }, `${index + 1}`),
+          h('input', {
+            className: 'sd-input', style: { flex: 1 }, value: row.title,
+            placeholder: '章节名（具体事件/阶段）', disabled: busy,
+            onChange: event => patch(index, { title: event.target.value }),
+          }),
+          h('input', {
+            className: 'sd-input', style: { width: 74 }, type: 'number',
+            min: structure.minSeconds ?? 45, max: structure.maxSeconds ?? 120, value: row.seconds,
+            disabled: busy,
+            onChange: event => patch(index, { seconds: Number(event.target.value) || 0 }),
+          }),
+          h('span', { className: 'sd-hint' }, '秒'),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setDraft(prev => ({ ...prev, chapters: prev.chapters.filter((_, i) => i !== index) })),
+          }, '删')),
+        h('textarea', {
+          className: 'sd-input sd-textarea', style: { marginTop: 6, minHeight: 54 },
+          value: row.beats.join('\n'), disabled: busy,
+          placeholder: '必须讲到的事实，一行一条',
+          onChange: event => patch(index, { beats: event.target.value.split('\n') }),
+        }))),
+        h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setDraft(prev => ({
+              ...prev,
+              chapters: [...prev.chapters, { title: '', seconds: 90, beats: [] }],
+            })),
+          }, '+ 添加一章'),
+          h('span', { style: { flex: 1 } }),
+          !derived ? h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+            onClick: () => setConfirmRegenerate(true),
+          }, '重新生成大纲') : null,
+          h('button', { className: 'sd-btn', type: 'button', disabled: busy, onClick: save }, '保存大纲'),
+          !derived ? h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: expand,
+          }, '按大纲扩写') : null),
+        (outline.warnings ?? []).length
+          ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, outline.warnings.join('；'))
+          : null,
+        task?.running
+          ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, task.message)
+          : null,
+        confirmRegenerate
+          ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmRegenerate(false)) },
+            h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+              h('h3', null, '重新生成大纲？'),
+              h('div', { className: 'sd-hint' }, '这会替换当前大纲。已有稿子不会自动删除，但需要重新扩写才能和新大纲对上。'),
+              h('div', { className: 'sd-dialog-foot' },
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => setConfirmRegenerate(false),
+                }, '取消'),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  onClick: () => {
+                    setConfirmRegenerate(false)
+                    onAction('outline', { id: item.id, regenerate: true }, '正在重新搭大纲…')
+                  },
+                }, '确认重出'))))
+          : null,
+        confirmReplace
+          ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmReplace(false)) },
+            h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+              h('h3', null, '按大纲扩写？'),
+              h('div', { className: 'sd-hint' }, '这会替换现有稿子、配音和分镜图。大纲和已有图片不受影响。'),
+              h('div', { className: 'sd-dialog-foot' },
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => setConfirmReplace(false),
+                }, '取消'),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  onClick: () => {
+                    setConfirmReplace(false)
+                    onAction('expand', { id: item.id, replace: true }, '正在按大纲扩写…')
+                  },
+                }, '确认替换'))))
+          : null)
+    }
+
+    function DerivedShotRow({ item, seg, shot, disabled, onReload }) {
+      const [text, setText] = useState(shot.text ?? '')
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState(null)
+      useEffect(() => { setText(shot.text ?? '') }, [shot.id, shot.text])
+      const save = async () => {
+        const next = text.trim()
+        if (!next || next === String(shot.text ?? '').trim()) return
+        setSaving(true)
+        setError(null)
+        try {
+          await post('shot-text', { id: item.id, segId: seg.id, shotId: shot.id, text: next })
+          await onReload()
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setSaving(false)
+        }
+      }
+      return h('div', { className: 'sd-row', style: { gap: 8, alignItems: 'flex-start', marginTop: 8 } },
+        h('img', {
+          src: mediaUrl(item.id, shot.imagePath, shot.imageAt ? Date.parse(shot.imageAt) : undefined),
+          alt: '', style: { width: 104, borderRadius: 6, flex: '0 0 auto' },
+        }),
+        h('div', { style: { flex: 1 } },
+          h('textarea', {
+            className: 'sd-text', rows: 2, value: text, disabled: disabled || saving,
+            onChange: event => setText(event.target.value),
+            onBlur: save,
+          }),
+          h('div', { className: 'sd-hint' },
+            error ? `保存失败：${error}` : saving ? '保存中…' : '离开输入框自动保存')))
+    }
+
+    function DerivedScriptPage({ item, data, busy, onAction, onReload }) {
+      const task = item.task
+      const running = Boolean(task?.running)
+      const source = (data.items ?? []).find(row => row.id === item.derivedFrom)
+      const hasSegments = item.counts.segments > 0
+      const [confirmWrite, setConfirmWrite] = useState(false)
+      const write = () => {
+        if (hasSegments) { setConfirmWrite(true); return }
+        onAction('derive/write', { id: item.id }, '正在按镜写稿…')
+      }
+      return h(React.Fragment, null,
+        h(OutlineCard, { item, data, disabled: busy, onAction, derived: true }),
+        h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-block-title' }, '派生稿 · 共用分镜'),
+          h('div', { className: 'sd-hint' },
+            `从《${source?.title ?? item.derivedFrom}》派生 · ${item.shotPlanCount || 0} 镜 · 目标语言 ${item.language === 'en' ? 'English' : '中文'}`),
+          h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy || running, onClick: write,
+            }, hasSegments ? '重新按镜写稿' : '按镜写稿'),
+            h('span', { className: 'sd-hint' },
+              hasSegments ? '每镜一句，改词不会动图片' : '按共用分镜逐镜写目标语言旁白')),
+          hasSegments
+            ? item.segments.map(seg => h('div', { key: seg.id, className: 'sd-card-block', style: { marginTop: 10 } },
+              h('div', { className: 'sd-block-title' }, seg.chapter || `第 ${seg.idx + 1} 段`),
+              (seg.shots ?? []).map(shot => h(DerivedShotRow, {
+                key: shot.id, item, seg, shot, disabled: busy || running, onReload,
+              }))))
+            : h('div', { className: 'sd-hint', style: { marginTop: 8 } },
+              '还没有目标语言稿。点「按镜写稿」生成，每镜一句。'),
+          confirmWrite
+            ? h('div', { className: 'sd-mask', ...maskHandlers(() => setConfirmWrite(false)) },
+              h('div', { className: 'sd-dialog', role: 'dialog', 'aria-modal': 'true' },
+                h('h3', null, '重新按镜写稿？'),
+                h('div', { className: 'sd-hint' }, '这会替换现有目标语言稿和配音；共用图片不受影响。'),
+                h('div', { className: 'sd-dialog-foot' },
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    onClick: () => setConfirmWrite(false),
+                  }, '取消'),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                    onClick: () => {
+                      setConfirmWrite(false)
+                      onAction('derive/write', { id: item.id, replace: true }, '正在重新按镜写稿…')
+                    },
+                  }, '确认替换'))))
+            : null))
+    }
+
+    function ScriptPage({ item, data, busy, onAction, onReload, onGoTab }) {
+      if (item.derivedMode === 'sharedShots') {
+        return h(DerivedScriptPage, { item, data, busy, onAction, onReload })
+      }
+      const long = item.format === 'long'
       const words = item.segments.reduce((sum, row) => sum + String(row.text ?? '').length, 0)
       const estimate = Math.round(words / 4.2)
 
-      if (!item.counts.segments) {
+      if (!item.counts.segments && !long) {
         return h(NeedPrev, {
           text: '还没有稿子。先去「① 选题」定主题并写稿。',
           label: '去选题',
-          onGo: () => {
-            const btn = document.querySelector('.sd-tabnav-btn')
-            if (btn) btn.click()
-          },
+          onGo: () => goTab('idea', onGoTab),
         })
       }
 
       return h(React.Fragment, null,
-        h('div', { className: 'sd-card-block' },
-          h('div', { className: 'sd-block-title' }, '分段稿'),
-          h('div', { className: 'sd-row', style: { gap: 12, alignItems: 'center' } },
-            h('div', { className: 'sd-hint', style: { flex: 1 } },
-              `共 ${item.segments.length} 段 · ${words} 字 · 念出来约 ${formatSecs(estimate)}`),
-            h('button', {
-              className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
-              title: item.task?.running ? '这个项目正在跑任务，等它结束' : undefined,
-              onClick: () => onAction('script', { id: item.id }, '正在生成稿件…'),
-            }, '生成稿件'))),
-
-        // 不传 onZoom：稿子页不渲染图，点开放大没有对象
-        item.segments.map(seg => h(SegmentCard, {
-          key: seg.id, item, seg, mode: 'script', disabled: busy, onAction, onReload,
-        })),
-        h('div', { className: 'sd-hint', style: { marginTop: 4 } },
-          '直接改文字或画面描述，离开输入框就保存。改过文字的段落需要重新配音。'))
+        long ? h(OutlineCard, { item, data, disabled: busy, onAction }) : null,
+        item.counts.segments
+          ? h('div', { className: 'sd-card-block' },
+            h('div', { className: 'sd-block-title' }, '分段稿'),
+            h('div', { className: 'sd-row', style: { gap: 12, alignItems: 'center' } },
+              h('div', { className: 'sd-hint', style: { flex: 1 } },
+                `共 ${item.segments.length} 段 · ${words} 字 · 念出来约 ${formatSecs(estimate)}`),
+              !long ? h('button', {
+                className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
+                title: item.task?.running ? '这个项目正在跑任务，等它结束' : undefined,
+                onClick: () => onAction('script', { id: item.id }, '正在生成稿件…'),
+              }, '生成稿件') : null),
+            item.segments.map(seg => h(SegmentCard, {
+              key: seg.id, item, seg, mode: 'script', disabled: busy, onAction, onReload,
+            })),
+            h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+              '直接改文字或画面描述，离开输入框就保存。改过文字的段落需要重新配音。'))
+          : h('div', { className: 'sd-hint', style: { marginTop: 8 } },
+            '大纲确认后点「按大纲扩写」，会按章生成分段稿。'))
     }
 
     // ------------------------------------------------------------------ ③ 旁白
 
-    function VoicePage({ item, data, busy, onAction, onReload }) {
+    function VoicePage({ item, data, busy, onAction, onReload, onGoTab }) {
       const settings = { ...data.settings, ...(item.settings ?? {}) }
       const samples = item.samples?.voice ?? {}
       const task = item.task
       const recording = task?.running && task.kind === 'tts'
       const missing = item.counts.segments - item.counts.voiced
       const ready = item.counts.segments > 0 && missing === 0
-      const pickedLabel = data.voices.find(row => row.id === settings.voice)?.label ?? settings.voice
+      // 声线列表跟着服务商和项目语言走：MiMo 和 MiniMax 的 id 不通用
+      const shotTrials = item.shotTrials ?? []
+      const provider = settings.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
+      const voiceList = provider === 'minimax'
+        ? (item.language === 'en' ? (data.minimaxVoicesEn ?? []) : (data.minimaxVoices ?? []))
+        : (item.language === 'en' ? (data.mimoVoicesEn ?? data.mimoVoices ?? []) : (data.mimoVoices ?? data.voices ?? []))
+      const pickedLabel = voiceList.find(row => row.id === settings.voice)?.label ?? settings.voice
       const [loadingVoice, setLoadingVoice] = useState(null)
       const [error, setError] = useState(null)
+      const [customVoice, setCustomVoice] = useState(settings.voice ?? '')
 
       if (!item.counts.segments) {
-        return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted') })
+        return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
       }
 
       const patch = async next => {
@@ -1459,10 +2979,10 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '第一步：挑声音'),
           h('div', { className: 'sd-hint' },
-            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。推荐从「白桦」开始。`),
+            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。${item.language === 'en' ? '英文项目建议用 MiniMax 英文声线。' : '推荐从「白桦」开始。'}`),
 
           h('div', { className: 'sd-voices' },
-            data.voices.map((row, index) => {
+            voiceList.map((row, index) => {
               const isPicked = settings.voice === row.id
               const loading = loadingVoice === row.id
               const has = Boolean(samples[row.id])
@@ -1492,16 +3012,62 @@ window.__ModuleLoader__.load({
                   : h('span', { className: 'sd-hint', style: { flex: '0 0 auto' } }, '未试听'))
             })),
 
+          h('div', { className: 'sd-field', style: { marginTop: 10 } },
+            h('label', null, '自定义 voice id'),
+            h('input', {
+              className: 'sd-input', value: customVoice, disabled: Boolean(task?.running),
+              placeholder: '粘贴服务商的 voice_id；留空用上面的预置',
+              onChange: event => setCustomVoice(event.target.value),
+              onBlur: () => {
+                const value = customVoice.trim()
+                if (value && value !== settings.voice) patch({ voice: value })
+              },
+            }),
+            item.language === 'en' && provider !== 'minimax'
+              ? h('div', { className: 'sd-hint' }, 'MiMo 目前没有预置英文声线；可换 MiniMax，或在自定义里填一个英文 voice id。')
+              : null),
+
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error) : null),
 
         h('div', { className: 'sd-card-block' },
-          h('div', { className: 'sd-block-title' }, '第二步：进入下一步'),
+          h('div', { className: 'sd-block-title' }, '第二步：整片配音'),
           h('div', { className: 'sd-hint' },
-            `音色定为「${pickedLabel}」。整片配音统一放到最后一步的「配音并合成」，那里缺多少补多少，不用现在等。`),
+            `音色定为「${pickedLabel}」。可以现在一次配完，也可以直接去出画面——最后一步「配音并合成」会缺多少补多少。`),
           h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, alignItems: 'center' } },
-            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: () => goTab('imaged') }, '去分镜图出画面'),
-            item.totalSecs ? h('span', { style: { flex: 1 } }) : null,
-            item.totalSecs ? h('span', { className: 'sd-hint' }, `已配 ${item.counts.voiced}/${item.counts.segments} 段`) : null)),
+            h('button', {
+              className: 'sd-btn', 'data-kind': missing ? 'primary' : undefined, type: 'button',
+              disabled: busy || recording,
+              onClick: () => onAction('tts', { id: item.id }),
+            }, recording
+              ? '配音中…'
+              : missing ? `全部配音（${missing} 段）` : '全部配好了'),
+            h('button', { className: 'sd-btn', 'data-kind': missing ? 'ghost' : 'primary', type: 'button', onClick: () => goTab('imaged', onGoTab) }, '去分镜图出画面'),
+            h('span', { style: { flex: 1 } }),
+            h('span', { className: 'sd-hint' }, `已配 ${item.counts.voiced}/${item.counts.segments} 段`))),
+
+        h('div', { className: 'sd-card-block', style: { display: 'none' } },
+          h('div', { className: 'sd-block-title' }, '一句一景 · 试切'),
+          h('div', { className: 'sd-hint' },
+            '选一段，让模型把它拆成三个镜头并真画出来，看切出来的画面是不是雷同。结果只作参考，不影响正式分镜。'),
+          h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, flexWrap: 'wrap' } },
+            [1, 5, 8, 12].filter(n => item.segments.some(seg => seg.idx === n - 1)).map(n => h('button', {
+              key: n, className: 'sd-btn', type: 'button', disabled: busy,
+              onClick: () => onAction('shots/try', { id: item.id, segIdx: n - 1 }),
+            }, `试切第 ${n} 段`))),
+          shotTrials.length
+            ? shotTrials.map(trial => h('div', { key: trial.segIdx, style: { marginTop: 14 } },
+              h('div', { className: 'sd-hint', style: { marginBottom: 8 } }, `第 ${trial.segIdx + 1} 段拆成 ${trial.shots.length} 镜`),
+              h('div', { className: 'sd-trial-row' },
+                trial.shots.map((shot, index) => h('div', { key: index, className: 'sd-trial-card' },
+                  h('div', { className: 'sd-trial-shot' },
+                    shot.path
+                      ? h('img', { src: mediaUrl(item.id, shot.path), alt: '' })
+                      : h('div', { className: 'sd-trial-reuse' }, '沿用上一镜')),
+                  h('div', { className: 'sd-trial-meta' },
+                    h('span', { className: 'sd-tag' }, SHOT_LABEL[shot.shot] ?? shot.shot),
+                    shot.reuse ? h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '评论句') : null),
+                  h('div', { className: 'sd-trial-desc' }, shot.desc))))))
+            : null),
 
         item.segments.map(seg => h(SegmentCard, {
           key: seg.id, item, seg, mode: 'voice', disabled: busy, onAction, onReload,
@@ -1519,9 +3085,16 @@ window.__ModuleLoader__.load({
       const [busyId, setBusyId] = useState(null)
       const [viewed, setViewed] = useState(null)
       const [error, setError] = useState(null)
+      const [adding, setAdding] = useState(false)
+      const [form, setForm] = useState({ name: '', kind: 'person', keywords: '', desc: '' })
+      const [photo, setPhoto] = useState(null)
+      const [formError, setFormError] = useState(null)
       const task = item.task
       const drawing = task?.running && task.kind === 'anchor'
       const approvedCount = anchors.filter(row => row.approved).length
+
+      // 待画 = 没定稿且一张都没有的
+      const pendingAnchors = anchors.filter(row => !row.approved && !(row.candidates ?? []).length).length
 
       const call = async (path, payload, id) => {
         setBusyId(id ?? 'extract')
@@ -1548,9 +3121,87 @@ window.__ModuleLoader__.load({
               onClick: () => call('anchors/extract', { id: item.id }),
             }, busyId === 'extract' ? '正在分析…' : anchors.length ? '重新提取' : '提取人物和场景'),
             anchors.length
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': pendingAnchors ? 'primary' : undefined, type: 'button',
+                disabled: busy || Boolean(busyId),
+                onClick: () => call('anchors/draw-all', { id: item.id }),
+              }, busyId === 'draw-all'
+                ? '正在画…'
+                : pendingAnchors ? `生成全部（${pendingAnchors} 条待画）` : '全部都有图了')
+              : null,
+
+            h('button', {
+              className: 'sd-btn', type: 'button', disabled: busy || Boolean(busyId),
+              onClick: () => { setAdding(value => !value); setFormError(null) },
+            }, adding ? '取消添加' : '手动添加'),
+            anchors.length
               ? h('span', { className: 'sd-hint' }, `已定稿 ${approvedCount}/${anchors.length}`)
               : null,
             drawing ? h('span', { className: 'sd-hint' }, `正在画 ${task.done}/${task.total}`) : null)),
+          adding
+            ? h('div', { className: 'sd-anchor-add' },
+              h('div', { className: 'sd-hint' },
+                '手动补一条稿子里没抽到的参考。可以只写描述；也可以传一张真照片——之后点名这条（名字或匹配词）的镜头会拿它当参考图，专门治军装/形制画错。'),
+              h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+                h('input', {
+                  className: 'sd-input', style: { flex: 1 }, value: form.name,
+                  placeholder: '名字，例：日军士兵',
+                  onChange: event => setForm({ ...form, name: event.target.value }),
+                }),
+                h('select', {
+                  className: 'sd-select', style: { width: 92 }, value: form.kind,
+                  onChange: event => setForm({ ...form, kind: event.target.value }),
+                },
+                  h('option', { value: 'person' }, '人物'),
+                  h('option', { value: 'scene' }, '场景'))),
+              h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+                h('input', {
+                  className: 'sd-input', style: { flex: 1 }, value: form.keywords,
+                  placeholder: '匹配词（逗号分隔），例：日军，日本兵，鬼子',
+                  onChange: event => setForm({ ...form, keywords: event.target.value }),
+                })),
+              h('textarea', {
+                className: 'sd-text', rows: 3, style: { marginTop: 8 }, value: form.desc,
+                placeholder: '形象描述：日军士兵，土黄昭五式军装、战斗帽帽正黄星、两侧垂布、皮靴、绑腿、三八式步枪',
+                onChange: event => setForm({ ...form, desc: event.target.value }),
+              }),
+              h('div', { className: 'sd-row', style: { gap: 10, marginTop: 8, alignItems: 'center' } },
+                h('input', {
+                  type: 'file', accept: 'image/*', className: 'sd-input', style: { flex: 1 },
+                  onChange: event => {
+                    setFormError(null)
+                    setPhoto(null)
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    if (file.size > 8 * 1024 * 1024) { setFormError('图片太大，上限 8MB'); return }
+                    const reader = new FileReader()
+                    reader.onload = () => setPhoto(String(reader.result || ''))
+                    reader.onerror = () => setFormError('读不了这个图片文件')
+                    reader.readAsDataURL(file)
+                  },
+                }),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  disabled: busy || Boolean(busyId),
+                  onClick: async () => {
+                    if (!form.name.trim()) { setFormError('先写一个名字'); return }
+                    setFormError(null)
+                    await call('anchors/add', {
+                      id: item.id,
+                      name: form.name,
+                      kind: form.kind,
+                      keywords: form.keywords,
+                      desc: form.desc,
+                      ...(photo ? { image: photo } : {}),
+                    }, 'add')
+                    setAdding(false)
+                    setForm({ name: '', kind: 'person', keywords: '', desc: '' })
+                    setPhoto(null)
+                  },
+                }, busyId === 'add' ? '添加中…' : '添加')),
+              photo ? h('div', { className: 'sd-hint' }, '已选照片：添加后作为这条的定稿参考。') : null,
+              formError ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-error-primary)' } }, formError) : null)
+            : null,
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, '操作失败：' + error) : null,
 
         !anchors.length
@@ -1565,6 +3216,7 @@ window.__ModuleLoader__.load({
 
     function AnchorCard({ item, row, busy, busyId, call, drawing, onZoom }) {
       const [desc, setDesc] = useState(row.desc)
+      const [keywords, setKeywords] = useState((row.keywords ?? []).join('，'))
       const [note, setNote] = useState('')
       const candidates = row.candidates ?? []
       const [picked, setPicked] = useState(row.approved || candidates.slice(-1)[0] || null)
@@ -1582,6 +3234,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-anchor-head' },
           h('span', { className: 'sd-anchor-name' }, row.name),
           h('span', { className: 'sd-tag' }, row.kind === 'scene' ? '场景' : '人物'),
+          row.source === 'upload'
+            ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, '照片参考')
+            : row.source === 'manual' ? h('span', { className: 'sd-tag' }, '手动') : null,
           row.approved ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, '已定稿') : null,
           h('span', { style: { flex: 1 } }),
           h('button', {
@@ -1618,6 +3273,16 @@ window.__ModuleLoader__.load({
               onBlur: () => {
                 if (desc.trim() && desc !== row.desc) {
                   call('anchors/save', { id: item.id, anchorId: row.id, desc })
+                }
+              },
+            }),
+            h('input', {
+              className: 'sd-input', value: keywords, style: { marginTop: 6 },
+              placeholder: '匹配词（逗号分隔）：点名这些词或名字时，才把这条拼进 prompt / 用作参考图',
+              onChange: event => setKeywords(event.target.value),
+              onBlur: () => {
+                if (keywords !== (row.keywords ?? []).join('，')) {
+                  call('anchors/save', { id: item.id, anchorId: row.id, keywords })
                 }
               },
             }),
@@ -1663,10 +3328,14 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null)
       const task = item.task
       const drawing = task?.running && task.kind === 'style-samples'
-      const missing = item.counts.segments - item.counts.imaged
+      const imageTotal = item.counts.imageTotal ?? item.counts.segments
+      const imageDone = item.counts.imageDone ?? item.counts.imaged
+      const missing = Math.max(0, imageTotal - imageDone)
+      const shotMode = (settings.shotMode ?? 'segment') === 'sentence'
+      const shotCount = item.counts.shots ?? 0
 
       if (!item.counts.segments) {
-        return h(NeedPrev, { text: '还没有稿子，先写稿再来出图。', label: '去写稿', onGo: () => goTab('scripted') })
+        return h(NeedPrev, { text: '还没有稿子，先写稿再来出图。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
       }
 
       const patch = async next => {
@@ -1688,14 +3357,14 @@ window.__ModuleLoader__.load({
               h('select', {
                 className: 'sd-select', value: settings.visualStyle,
                 onChange: event => patch({ visualStyle: event.target.value }),
-              }, data.styles.map(row => h('option', { key: row.id, value: row.id }, row.label)))),
+              }, (data.styles ?? []).map(row => h('option', { key: row.id, value: row.id }, row.label)))),
             h('div', { className: 'sd-field', style: { flex: 1 } },
               h('label', null, '画面比例'),
               h('select', {
                 className: 'sd-select', value: `${settings.width}x${settings.height}`,
                 onChange: event => {
                   const [w, hh] = event.target.value.split('x').map(Number)
-                  patch({ width: w, height: hh, imageWidth: hh >= w ? 1024 : 1792, imageHeight: hh >= w ? 1792 : 1024 })
+                  patch({ width: w, height: hh, imageWidth: hh >= w ? 1152 : 2048, imageHeight: hh >= w ? 2048 : 1152 })
                 },
               },
                 h('option', { value: '1080x1920' }, '9:16 竖屏'),
@@ -1704,6 +3373,20 @@ window.__ModuleLoader__.load({
               className: 'sd-btn', type: 'button', disabled: busy || drawing,
               onClick: () => onAction('style-samples', { id: item.id }, null),
             }, drawing ? `试画 ${task.done}/${task.total}` : styleKeys.length ? '换风格重看' : '看 5 种')),
+
+          // 角色锁：长解说一条两百多张图，没有它人物每镜都换脸
+          h('div', { className: 'sd-field', style: { marginTop: 10 } },
+            h('label', null, '角色锁（每张图都带上，跨镜保持一致）'),
+            h('textarea', {
+              className: 'sd-input', rows: 2, key: `ch-${item.id}`,
+              defaultValue: settings.character ?? '',
+              placeholder: '例：白色圆头小人，黑色豆眼，没有嘴，细黑线条四肢；三头身，始终朝画面右侧。留空则不锁。',
+              onBlur: async event => {
+                const value = event.target.value.trim().slice(0, 400)
+                if (value === (settings.character ?? '')) return
+                await patch({ character: value })
+              },
+            })),
 
           // 出图分辨率：不同通道支持的尺寸不一样，给常用档 + 自定义
           h('div', { className: 'sd-row', style: { gap: 12, marginTop: 10, alignItems: 'flex-end' } },
@@ -1732,7 +3415,7 @@ window.__ModuleLoader__.load({
                   className: 'sd-input', type: 'number', min: 256, max: 2048, step: 8,
                   defaultValue: settings.imageWidth,
                   onBlur: async event => {
-                    const w = Math.max(256, Math.min(2048, Number(event.target.value) || 1024))
+                    const w = Math.max(256, Math.min(2048, Number(event.target.value) || 1152))
                     if (w === settings.imageWidth) return
                     setError(null)
                     try {
@@ -1749,7 +3432,7 @@ window.__ModuleLoader__.load({
                   className: 'sd-input', type: 'number', min: 256, max: 2048, step: 8,
                   defaultValue: settings.imageHeight,
                   onBlur: async event => {
-                    const hh = Math.max(256, Math.min(2048, Number(event.target.value) || 1792))
+                    const hh = Math.max(256, Math.min(2048, Number(event.target.value) || 2048))
                     if (hh === settings.imageHeight) return
                     setError(null)
                     try {
@@ -1762,7 +3445,7 @@ window.__ModuleLoader__.load({
                 }))),
             h('div', { style: { flex: 2, paddingBottom: 6 } },
               h('div', { className: 'sd-hint' },
-                `改分辨率只影响之后出的图，已出的 ${item.counts.imaged} 张不会自动重画。`))),
+                `已出 ${imageDone}/${imageTotal} 张；改分辨率只影响之后出的图。`))),
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
 
           h('div', { className: 'sd-hint', style: { marginTop: 8 } },
@@ -1776,7 +3459,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'sd-samples' },
               h('div', { className: 'sd-hint', style: { marginBottom: 7 } }, '同一段文字，五种画法。点一张定风格；已经出过的分镜图不会自动重画。'),
               h('div', { className: 'sd-style-row' },
-                data.styles.map(row => h('button', {
+                (data.styles ?? []).map(row => h('button', {
                   key: row.id, type: 'button', className: 'sd-style',
                   'data-on': settings.visualStyle === row.id ? '1' : '0',
                   disabled: !samples[row.id],
@@ -1789,16 +3472,52 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'sd-style-name' }, row.label)))))
             : null,
 
+          h('div', { className: 'sd-row', style: { marginTop: 2, gap: 12, alignItems: 'flex-end' } },
+            h('div', { className: 'sd-field', style: { flex: 1 } },
+              h('label', null, '出图方式'),
+              h('select', {
+                className: 'sd-select',
+                value: shotMode ? 'sentence' : 'segment',
+                onChange: event => patch({ shotMode: event.target.value }),
+              },
+                h('option', { value: 'sentence' }, '一句一镜（每句一张）'),
+                h('option', { value: 'segment' }, '一段一图'))),
+            h('div', { style: { flex: 2, paddingBottom: 6 } },
+              h('div', { className: 'sd-hint' }, shotMode
+                ? `出图前自动按句切分并给每句写画面；旁白仍按段合成。${shotCount ? `已切 ${shotCount} 句。` : ''}`
+                : '一段旁白一张图，画面换得慢。'))),
+
           h('div', { className: 'sd-row', style: { marginTop: 12, gap: 8 } },
             h('button', {
-              className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy || Boolean(item.task?.running),
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+              disabled: busy || Boolean(item.task?.running) || missing === 0,
               onClick: () => onAction('image', { id: item.id }, null),
-            }, missing > 0 ? `出图 ${missing} 张` : '全部重出图'),
-            styleKeys.length ? h('span', { className: 'sd-hint' }, '换风格后如果旧图不满意，点这里全部重出') : null)),
+            }, missing > 0 ? `补缺图 ${missing} 张` : '没有缺图'),
+            h('button', {
+              className: 'sd-btn', type: 'button',
+              disabled: busy || Boolean(item.task?.running),
+              title: '会覆盖已有的分镜图，重新生成全部',
+              onClick: () => {
+                if (window.confirm && !window.confirm(`会重新生成全部 ${imageTotal} 张分镜图，已有的 ${imageDone} 张也会被覆盖。继续？`)) return
+                onAction('image', { id: item.id, force: true }, null)
+              },
+            }, '全部重出图'),
+            shotMode && shotCount
+              ? h('button', {
+                className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
+                title: '会重新切句并清空这一版按句的图',
+                onClick: () => onAction('shots/plan', { id: item.id, force: true }, null),
+              }, '重新切句')
+              : null,
+            styleKeys.length ? h('span', { className: 'sd-hint' }, '补缺图只画没出过的；全部重出才会覆盖已有画面') : null)),
 
         item.segments.map(seg => h(SegmentCard, {
           key: seg.id, item, seg, mode: 'image', disabled: busy, onAction, onReload,
-          onZoom: () => setViewed({ src: mediaUrl(item.id, seg.imagePath, seg.imageAt), caption: `第 ${seg.idx + 1} 段`, meta: `${seg.audioSecs ? formatSecs(seg.audioSecs) : '未配音'}` }),
+          onZoom: shot => setViewed({
+            src: mediaUrl(item.id, shot?.imagePath || seg.imagePath, shot?.imageAt || seg.imageAt),
+            caption: `第 ${seg.idx + 1} 段${shot ? ` · 第 ${shot.idx + 1} 句` : ''}`,
+            meta: shot?.text || (seg.audioSecs ? formatSecs(seg.audioSecs) : '未配音'),
+          }),
         })),
 
         viewed ? h(ImageViewer, { ...viewed, onClose: () => setViewed(null) }) : null)
@@ -1807,6 +3526,8 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------ ⑤ 成片
 
     function RenderPage({ item, data, busy, onAction, onReload, onSettings }) {
+      // 进入成片页时刷新 BGM 列表：用户可能刚往 assets/bgm 里放了文件
+      useEffect(() => { onReload?.() }, [onReload])
       const [coverRefValue, setCoverRef] = useState(null)
       const [coverTitle, setCoverTitle] = useState(item.title ?? '')
       const [makingCover, setMakingCover] = useState(false)
@@ -1822,7 +3543,7 @@ window.__ModuleLoader__.load({
       const [result, setResult] = useState(null)
 
       const missingAudio = item.counts.segments - item.counts.voiced
-      const missingImage = item.counts.segments - item.counts.imaged
+      const missingImage = Math.max(0, (item.counts.imageTotal ?? item.counts.segments) - (item.counts.imageDone ?? item.counts.imaged))
       // 音由这一步自己补，只有图必须先在分镜图页出好
       const ready = item.counts.segments > 0 && missingImage === 0
       const needDub = missingAudio > 0
@@ -1903,6 +3624,48 @@ window.__ModuleLoader__.load({
               },
                 h('option', { value: 'none' }, '不加'),
                 h('option', { value: 'title' }, '标题卡（HyperFrames 渲染）')))),
+
+          h('div', { className: 'sd-row', style: { gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 } },
+            h('div', { className: 'sd-field', style: { flex: 2, minWidth: 220 } },
+              h('label', null, '背景音乐'),
+              h('select', {
+                className: 'sd-select', value: settings.bgm || '',
+                onChange: event => patch({ bgm: event.target.value }),
+              },
+                h('option', { value: '' }, '不加背景音乐'),
+                settings.bgm && !(data.bgmFiles ?? []).some(row => row.name === settings.bgm)
+                  ? h('option', { value: settings.bgm }, `${settings.bgm}（文件不存在）`)
+                  : null,
+                ...(data.bgmFiles ?? []).map(row => h('option', { key: row.name, value: row.name }, row.name)))),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button', style: { marginBottom: 2 },
+              onClick: () => onReload?.(),
+            }, '刷新列表'),
+            h('div', { className: 'sd-field', style: { flex: 1, minWidth: 120 } },
+              h('label', null, 'BGM 音量'),
+              h('select', {
+                className: 'sd-select', value: String(settings.bgmVolume ?? 0.18),
+                onChange: event => patch({ bgmVolume: Number(event.target.value) }),
+              },
+                [0.1, 0.18, 0.25, 0.35].map(v => h('option', { key: v, value: String(v) }, `${Math.round(v * 100)}%`)))),
+            h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', paddingBottom: 6 } },
+              h('input', {
+                type: 'checkbox', checked: settings.bgmDuck !== false,
+                onChange: event => patch({ bgmDuck: event.target.checked }),
+              }),
+              '旁白一响自动压低音乐'),
+            settings.bgm && (data.bgmFiles ?? []).some(row => row.name === settings.bgm)
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button', style: { marginBottom: 2 },
+                onClick: () => {
+                  if (typeof Audio !== 'function') return
+                  const played = new Audio(bgmUrl(settings.bgm)).play()
+                  if (played?.catch) played.catch(() => {})
+                },
+              }, '试听')
+              : null),
+          h('div', { className: 'sd-hint', style: { marginTop: 6 } },
+            `BGM 从 ${data.bgmDir || 'assets/bgm'} 读取（mp3 / m4a / wav / ogg / flac）。混音在字幕压制之后，改完重新合成。`),
 
           h('div', { className: 'sd-row', style: { gap: 18, flexWrap: 'wrap', marginTop: 10 } },
             h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
@@ -2077,7 +3840,24 @@ window.__ModuleLoader__.load({
       return (size / 1024 / 1024 / 1024).toFixed(2) + ' GB'
     }
 
-    function composeVariantText(platformId, variant) {
+    function composeVariantText(platformId, variant, extra = {}) {
+      if (platformId === 'youtube') {
+        const body = String(variant?.description ?? '').trim()
+        const chapters = extra.chapters ?? []
+        const chapterText = chapters.length
+          ? chapters.map(row => `${formatTimestamp(row.start)} ${row.title}`).join('\n')
+          : ''
+        const disclosure = variant?.alteredContent
+          ? (extra.language === 'en'
+            ? 'This video was made with AI-generated visuals and narration.'
+            : '本视频的画面与旁白由 AI 生成。')
+          : ''
+        return [
+          body,
+          chapterText ? (extra.language === 'en' ? 'Chapters' : '章节目录') + '\n' + chapterText : '',
+          disclosure,
+        ].filter(Boolean).join('\n\n')
+      }
       if (platformId === 'xiaohongshu') {
         const parts = []
         const title = String(variant?.title ?? '').trim()
@@ -2088,7 +3868,11 @@ window.__ModuleLoader__.load({
         if (tags.length) parts.push(tags.join(' '))
         return parts.join('\n\n')
       }
-      return String(variant?.text ?? '').trim()
+      const posts = Array.isArray(variant?.posts) && variant.posts.length
+        ? variant.posts.map(post => String(post ?? ''))
+        : (String(variant?.text ?? '').trim() ? [String(variant.text)] : [])
+      if (posts.length <= 1) return String(posts[0] ?? '').trim()
+      return posts.map((post, index) => (index === 0 ? '【主帖】\n' : '【回复 ' + index + '】\n') + String(post ?? '').trim()).join('\n\n')
     }
 
     async function copyPlainText(text) {
@@ -2113,6 +3897,41 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * 发布草稿保存串行器：同一时间只发一个请求。
+     * 响应回来前草稿又变了，就继续保存最新快照；旧响应只更新 view，
+     * commit 的第二参数为 false，调用方据此保留本地草稿。
+     */
+    function createSerialSaveRunner({ readSnapshot, send, readRevision, commit, onError, onFinish }) {
+      let active = null
+      let queued = false
+      return function requestSave() {
+        queued = true
+        if (active) return active
+        active = (async () => {
+          let latest = null
+          try {
+            while (queued) {
+              queued = false
+              const snapshot = readSnapshot()
+              latest = await send(snapshot)
+              const unchanged = snapshot.revision === readRevision()
+              commit(latest, unchanged)
+              if (!unchanged) queued = true
+            }
+            return latest
+          } catch (err) {
+            onError?.(err)
+            return null
+          } finally {
+            active = null
+            onFinish?.()
+          }
+        })()
+        return active
+      }
+    }
+
     function PublishPage({ item, data, busy, onAction, onReload, onGoTab }) {
       const [view, setView] = useState(null)
       const [loadError, setLoadError] = useState(null)
@@ -2122,11 +3941,15 @@ window.__ModuleLoader__.load({
       const [note, setNote] = useState(null)
       const [saving, setSaving] = useState(false)
       const [makingCover, setMakingCover] = useState(false)
+      const [clipBusy, setClipBusy] = useState(false)
+      const [clipStart, setClipStart] = useState(0)
+      const [cardsBusy, setCardsBusy] = useState(false)
       const [exporting, setExporting] = useState(false)
       const [dir, setDir] = useState('')
       const [exportResult, setExportResult] = useState(null)
       const [copyNote, setCopyNote] = useState('')
-      const [activePlatform, setActivePlatform] = useState('xiaohongshu')
+      const [pickedPlatform, setPickedPlatform] = useState('')
+      const [ytCoverTitle, setYtCoverTitle] = useState('')
       const [feedbackOpen, setFeedbackOpen] = useState(false)
       const [feedbackText, setFeedbackText] = useState('')
       const [feedbackScopes, setFeedbackScopes] = useState([])
@@ -2136,13 +3959,31 @@ window.__ModuleLoader__.load({
       const [coverBusy, setCoverBusy] = useState(false)
       const [coverChoice, setCoverChoice] = useState(0)
       const [historyOpen, setHistoryOpen] = useState(false)
+      // 发布页两个视图：文案（编辑 + 预览 + 检查）和台账（记录 + 导出历史）
+      const [pane, setPane] = useState('copy')
+      // 台账里的链接是本地输入值，点保存才写回；不让刷新把正在编辑的内容冲掉
+      const [links, setLinks] = useState({})
+      const [linkBusy, setLinkBusy] = useState('')
+      // 用户正在输入但还没保存的平台：refresh 不能把输入框冲掉
+      const linksTouchedRef = useRef(new Set())
+      const [proposalHidden, setProposalHidden] = useState(false)
       const coverTouchedRef = useRef(false)
+      const ytCoverTouchedRef = useRef(false)
+      const saveTimerRef = useRef(null)
       const dirtyRef = useRef(false)
       const draftsRef = useRef(null)
+      const localRevisionRef = useRef(0)
+      const savingRef = useRef(false)
+      const saveRunnerRef = useRef(null)
+      const saveRef = useRef(null)
+      const saveItemIdRef = useRef(item.id)
+      saveItemIdRef.current = item.id
       // 这批草稿属于哪个项目：卸载兜底保存只能写回它，不能写进切换后的项目
       const draftsOwnerRef = useRef(item.id)
       const prevVariantsRef = useRef(null)
       const generatingRef = useRef(false)
+      // 平台页签跟着项目体裁走：短视频是小红书/X，长解说只有 YouTube
+      const activePlatform = pickedPlatform || (view?.platforms?.[0]?.id ?? '')
       const task = item.task
       const generating = Boolean(task?.running && task.kind === 'publish-copy')
       const revising = Boolean(task?.running && task.kind === 'publish-revise')
@@ -2154,9 +3995,25 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         try {
           const body = await post('publish/read', { id: item.id })
-          setView(body.publish)
+          // 服务端没给快照时先停下：继续读 cover.xxx 只会抛一个看不懂的 TypeError
+          const nextView = body?.publish
+          if (!nextView) throw new Error('服务端没有返回发布数据')
+          setView(nextView)
+          // 台账链接以服务端记录为准初始化；正在编辑、还没保存的平台保留本地输入
+          const nextLinks = {}
+          for (const row of nextView.records ?? []) nextLinks[row.platform] = String(row.url ?? '')
+          setLinks(prev => {
+            const merged = { ...nextLinks }
+            for (const platformId of linksTouchedRef.current) {
+              if (Object.prototype.hasOwnProperty.call(prev, platformId)) merged[platformId] = prev[platformId]
+            }
+            return merged
+          })
           if (!coverTouchedRef.current) {
-            setCoverTitle(body.publish.cover?.title || body.publish.variants?.xiaohongshu?.title || item.title || '')
+            setCoverTitle(nextView.cover?.title || nextView.variants?.xiaohongshu?.title || item.title || '')
+          }
+          if (!ytCoverTouchedRef.current) {
+            setYtCoverTitle(nextView.coverYoutube?.title || nextView.variants?.youtube?.title || item.title || '')
           }
           setLoadError(null)
         } catch (err) {
@@ -2165,6 +4022,18 @@ window.__ModuleLoader__.load({
       }, [item.id, item.title])
 
       useEffect(() => { refresh() }, [refresh, item.render?.at])
+
+      // 换项目/换体裁后，旧平台页签可能不在新列表里
+      useEffect(() => {
+        if (view && pickedPlatform && !(view.platforms ?? []).some(row => row.id === pickedPlatform)) {
+          setPickedPlatform('')
+        }
+      }, [view, pickedPlatform])
+
+      // 已有切片时把起点同步到下拉，重新切不会默默从 0 开始
+      useEffect(() => {
+        if (view?.clip) setClipStart(Number(view.clip.start) || 0)
+      }, [view?.clip?.path])
 
       // 文案生成 / 封面生成这类任务跑完，刷新一次发布数据
       const wasRunning = useRef(false)
@@ -2187,7 +4056,9 @@ window.__ModuleLoader__.load({
         if (!current || draftsOwnerRef.current !== item.id) {
           // 还没草稿（或换了项目）：直接以这个项目的服务端数据为准，并记下草稿归属
           draftsOwnerRef.current = item.id
-          setDrafts(JSON.parse(JSON.stringify(next)))
+          const initial = JSON.parse(JSON.stringify(next))
+          draftsRef.current = initial
+          setDrafts(initial)
           return
         }
         const merged = JSON.parse(JSON.stringify(current))
@@ -2206,6 +4077,7 @@ window.__ModuleLoader__.load({
           }
           merged[platformId] = JSON.parse(JSON.stringify(next[platformId]))
         }
+        draftsRef.current = merged
         setDrafts(merged)
         if (keptLabels.length) {
           setNote({
@@ -2222,20 +4094,58 @@ window.__ModuleLoader__.load({
       const targets = view?.targets ?? []
       const platformById = id => (view?.platforms ?? []).find(row => row.id === id) ?? { id, label: id, summary: '', composeUrl: '' }
       const platformLabel = id => platformById(id).label
-      const countsOf = platformId => platformId === 'xiaohongshu'
-        ? {
-          title: [...String(draftsSafe.xiaohongshu?.title ?? '')].length,
-          body: [...String(draftsSafe.xiaohongshu?.body ?? '')].length,
-          tags: (Array.isArray(draftsSafe.xiaohongshu?.tags) ? draftsSafe.xiaohongshu.tags : []).length,
+      const countsOf = platformId => {
+        if (platformId === 'youtube') {
+          const variant = draftsSafe.youtube ?? {}
+          const chapters = view?.youtubeChapters ?? []
+          const description = composeVariantText('youtube', variant, { chapters, language: item.language })
+          const tags = Array.isArray(variant.tags) ? variant.tags.filter(tag => String(tag).trim()) : []
+          return {
+            title: [...String(variant.title ?? '')].length,
+            description: [...description].length,
+            tags: tags.length,
+            tagChars: tags.join(',').length,
+            chapters: chapters.length,
+          }
         }
-        : { weighted: xWeightedLength(draftsSafe.x?.text ?? '') }
+        if (platformId === 'xiaohongshu') {
+          return {
+            title: [...String(draftsSafe.xiaohongshu?.title ?? '')].length,
+            body: [...String(draftsSafe.xiaohongshu?.body ?? '')].length,
+            tags: (Array.isArray(draftsSafe.xiaohongshu?.tags) ? draftsSafe.xiaohongshu.tags : []).length,
+            comment: [...String(draftsSafe.xiaohongshu?.comment ?? '')].length,
+          }
+        }
+        const posts = Array.isArray(draftsSafe.x?.posts) && draftsSafe.x.posts.length
+          ? draftsSafe.x.posts.map(post => String(post ?? ''))
+          : (String(draftsSafe.x?.text ?? '').trim() ? [String(draftsSafe.x.text)] : [])
+        const weights = posts.map(post => xWeightedLength(post))
+        return { weighted: weights.length ? Math.max(...weights) : 0, posts: weights, count: posts.length }
+      }
+      // 字段旁的小计数：超限变红，不用等到卡片头或导出的阻断检查
+      const fieldCount = (count, max) => h('span', {
+        className: 'sd-pub-fcount', 'data-over': count > max ? '1' : '0',
+      }, count + '/' + max)
+
+      const scheduleSave = () => {
+        if (inputsLocked) return
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+        // 让检查/页签徽标跟着输入走：停止输入 900ms 后自动存一次，不再等 onBlur
+        saveTimerRef.current = setTimeout(() => {
+          saveTimerRef.current = null
+          if (dirtyRef.current && !generatingRef.current) save()
+        }, 900)
+      }
 
       const patchDraft = (platformId, patch) => {
-        setDrafts(prev => {
-          const next = JSON.parse(JSON.stringify(prev ?? {}))
-          next[platformId] = { ...(next[platformId] ?? {}), ...patch }
-          return next
-        })
+        const next = JSON.parse(JSON.stringify(draftsRef.current ?? {}))
+        next[platformId] = { ...(next[platformId] ?? {}), ...patch }
+        draftsRef.current = next
+        // 保存响应靠这个版本号判断是否还能安全回写草稿。
+        localRevisionRef.current += 1
+        dirtyRef.current = true
+        setDrafts(next)
+        scheduleSave()
       }
 
       // 服务端已经采用/回滚了提案：本地草稿与「上一次服务端值」都对齐到新版本。
@@ -2244,48 +4154,88 @@ window.__ModuleLoader__.load({
       const syncDraftsFromServer = publish => {
         const synced = JSON.parse(JSON.stringify(publish?.variants ?? {}))
         prevVariantsRef.current = synced
+        draftsRef.current = synced
+        // 修订采用/回滚也改变了本地基线；正在飞的旧保存响应不能把它当“未变化”回写。
+        localRevisionRef.current += 1
+        dirtyRef.current = false
         setDrafts(synced)
       }
 
       const save = async () => {
-        if (saving || taskRunning) return null
-        setSaving(true)
-        setNote(null)
-        try {
-          // 两个平台都提交；服务端也固定两平台，避免旧的窄 targets 把另一平台静默丢掉
-          const body = await post('publish/save', {
-            id: item.id,
-            targets: ['xiaohongshu', 'x'],
-            variants: draftsSafe,
-          })
-          setView(body.publish)
-          setDrafts(JSON.parse(JSON.stringify(body.publish.variants ?? {})))
-          setNote({ tone: 'ok', text: '已保存' })
-          return body.publish
-        } catch (err) {
-          setNote({ tone: 'error', text: err.message })
-          return null
-        } finally {
-          setSaving(false)
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current)
+          saveTimerRef.current = null
         }
+        if (!savingRef.current && taskRunning) return null
+        if (!saveRunnerRef.current) {
+          saveRunnerRef.current = createSerialSaveRunner({
+            // 每次请求都从 ref 取最新草稿；不能依赖本次 render 的闭包快照。
+            readSnapshot: () => ({
+              payload: JSON.parse(JSON.stringify(draftsRef.current ?? {})),
+              revision: localRevisionRef.current,
+            }),
+            send: async snapshot => {
+              const body = await post('publish/save', {
+                id: saveItemIdRef.current,
+                targets,
+                variants: snapshot.payload,
+              })
+              return body.publish
+            },
+            readRevision: () => localRevisionRef.current,
+            commit: (publish, unchanged) => {
+              if (!unchanged) return
+              setView(publish)
+              const next = JSON.parse(JSON.stringify(publish?.variants ?? {}))
+              draftsRef.current = next
+              prevVariantsRef.current = next
+              dirtyRef.current = false
+              setDrafts(next)
+              setNote({ tone: 'ok', text: '已保存' })
+            },
+            onError: err => setNote({ tone: 'error', text: err.message }),
+            onFinish: () => {
+              savingRef.current = false
+              setSaving(false)
+            },
+          })
+        }
+        if (!savingRef.current) {
+          savingRef.current = true
+          setSaving(true)
+          setNote(null)
+        }
+        return saveRunnerRef.current()
       }
 
       const autoSave = () => {
-        if (dirty && !saving && !generating && !taskRunning) save()
+        if (dirty && !savingRef.current && !generating && !taskRunning) save()
       }
+      saveRef.current = save
 
       // 切走页签/切项目时兜底保存，兜住「打了字直接切页」的常见路径。
       // 草稿只写回它所属的项目：切项目时项目树整棵重挂，A 的草稿绝不能写进 B 的 publish.json
       useEffect(() => () => {
         if (draftsOwnerRef.current !== item.id) return
         if (!dirtyRef.current || generatingRef.current) return
-        const payload = draftsRef.current
-        if (!payload) return
-        post('publish/save', { id: item.id, targets: ['xiaohongshu', 'x'], variants: payload }).catch(() => {})
+        // 走与定时保存相同的串行器：已有请求在飞时让它排队补存最新草稿，
+        // 不能另起一个请求与旧响应抢写。
+        saveRef.current?.()
       }, [item.id])
+
+      // 服务端出现新提案时重新弹出；用户点「稍后处理」后本轮不再自动弹
+      useEffect(() => {
+        const pending = (view?.revisions ?? []).some(row => row.status === 'proposed')
+        if (pending) setProposalHidden(false)
+      }, [view?.revisions])
 
       // 换项目后旧的 dirty 标记作废，避免新项目首帧被误判成有未保存改动
       useEffect(() => { dirtyRef.current = false }, [item.id])
+
+      // 卸载时清掉自动保存定时器，避免组件已卸载还发请求
+      useEffect(() => () => {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      }, [])
 
       const addTag = () => {
         const tag = tagInput.trim().replace(/^#+/, '').trim()
@@ -2299,10 +4249,13 @@ window.__ModuleLoader__.load({
         setTagInput('')
       }
 
-      const generate = () => {
+      const generate = async () => {
         if (generating || taskRunning) return
-        const has = Boolean(composeVariantText(activePlatform, draftsSafe[activePlatform] ?? {}))
+        const has = Boolean(composeVariantText(activePlatform, draftsSafe[activePlatform] ?? {}, { chapters: view?.youtubeChapters, language: item.language }))
         if (has && !window.confirm('会覆盖「' + platformLabel(activePlatform) + '」当前文案，继续？')) return
+        // 先落盘再生成：否则模型按服务端旧文案写，完成后又会把刚编辑的内容覆盖掉
+        const saved = await save()
+        if (!saved) return
         onAction('publish/generate', { id: item.id, targets: [activePlatform] }, null)
       }
 
@@ -2328,6 +4281,61 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const makeYoutubeCover = async () => {
+        if (makingCover || taskRunning) return
+        setMakingCover(true)
+        setNote(null)
+        try {
+          const saved = await save({})
+          if (!saved) return
+          const body = await post('publish/cover', {
+            id: item.id,
+            platform: 'youtube',
+            title: ytCoverTouchedRef.current ? ytCoverTitle.trim() : '',
+            textSource: ytCoverTouchedRef.current ? 'manual' : (view.coverYoutube?.textSource || 'auto'),
+          })
+          ytCoverTouchedRef.current = false
+          setView(body.publish)
+          setNote({ tone: 'ok', text: 'YouTube 缩略图已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingCover(false)
+        }
+      }
+
+      const makeCards = async () => {
+        if (cardsBusy || taskRunning) return
+        setCardsBusy(true)
+        setNote(null)
+        try {
+          const saved = await save()
+          if (!saved) return
+          const body = await post('publish/cards', { id: item.id, count: 10 })
+          setView(body.publish)
+          setNote({ tone: 'ok', text: '图文卡片已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setCardsBusy(false)
+        }
+      }
+
+      const makeClip = async () => {
+        if (clipBusy || taskRunning) return
+        setClipBusy(true)
+        setNote(null)
+        try {
+          const body = await post('publish/clip', { id: item.id, start: Number(clipStart) || 0 })
+          setView(body.publish)
+          setNote({ tone: 'ok', text: 'X 主帖切片已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setClipBusy(false)
+        }
+      }
+
       const doExport = async () => {
         if (exporting || taskRunning) return
         setExporting(true)
@@ -2349,39 +4357,77 @@ window.__ModuleLoader__.load({
 
       const markPublished = async platformId => {
         const record = (view?.records ?? []).find(row => row.platform === platformId)
-        const url = window.prompt('作品链接（可留空）：', record?.url ?? '')
-        if (url === null) return
+        // 链接改在台账里填，这里不再弹 prompt；没填就先标状态，之后补链接
+        const url = String(links[platformId] ?? record?.url ?? '').trim()
+        setLinkBusy(platformId)
         try {
           const body = await post('publish/record', {
-            id: item.id, platform: platformId, status: 'published', url: url.trim(),
+            id: item.id, platform: platformId, status: 'published', url,
           })
           setView(body.publish)
-          setNote({ tone: 'ok', text: '已标记发布' })
+          linksTouchedRef.current.delete(platformId)
+          setLinks(prev => ({ ...prev, [platformId]: url }))
+          setNote({ tone: 'ok', text: url ? '已标记发布' : '已标记发布；作品链接可以在「发布记录」里补' })
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
         }
       }
 
       const unmarkPublished = async platformId => {
+        setLinkBusy(platformId)
         try {
           const body = await post('publish/record', { id: item.id, platform: platformId, status: 'pending' })
           setView(body.publish)
-          setNote({ tone: 'ok', text: '已取消标记' })
+          linksTouchedRef.current.delete(platformId)
+          // 服务端会保留链接；从最新 records 回填，避免界面和磁盘分叉
+          const kept = (body.publish?.records ?? []).find(row => row.platform === platformId)
+          setLinks(prev => ({ ...prev, [platformId]: String(kept?.url ?? '') }))
+          setNote({ tone: 'ok', text: '已取消标记，作品链接保留' })
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
+        }
+      }
+
+      // 只写链接，不传 status：服务端保留该平台现有发布状态，避免标记发布的并发请求被回退
+      const saveLink = async platformId => {
+        const url = String(links[platformId] ?? '').trim()
+        setLinkBusy(platformId)
+        try {
+          const body = await post('publish/record', { id: item.id, platform: platformId, url })
+          setView(body.publish)
+          linksTouchedRef.current.delete(platformId)
+          setLinks(prev => ({ ...prev, [platformId]: url }))
+          setNote({ tone: 'ok', text: url ? '作品链接已保存' : '链接已清空' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setLinkBusy('')
         }
       }
 
       const doCopy = async platformId => {
-        const ok = await copyPlainText(composeVariantText(platformId, draftsSafe[platformId] ?? {}))
+        const ok = await copyPlainText(composeVariantText(platformId, draftsSafe[platformId] ?? {}, { chapters: view?.youtubeChapters, language: item.language }))
         setCopyNote(ok ? platformLabel(platformId) + '文案已复制' : '复制失败，请手动选中复制')
         setTimeout(() => setCopyNote(''), 2500)
       }
 
+      const copyComment = async () => {
+        const text = String(draftsSafe.xiaohongshu?.comment ?? '').trim()
+        if (!text) { setNote({ tone: 'warn', text: '先写置顶评论，发布后再贴' }); return }
+        const ok = await copyPlainText(text)
+        setCopyNote(ok ? '置顶评论已复制' : '复制失败，请手动选中复制')
+        setTimeout(() => setCopyNote(''), 2500)
+      }
+
+      const platformNames = (view?.platforms ?? []).map(row => row.label).join(' / ') || '小红书 / X'
       const head = h('div', { className: 'sd-pub-head' },
         h('div', null,
           h('div', { className: 'sd-pub-kicker' }, '发布准备'),
-          h('div', { className: 'sd-pub-title' }, '小红书 / X · 生成文案和发布包，自己上传'),
+          h('div', { className: 'sd-pub-title' }, platformNames + ' · 生成文案和发布包，自己上传'),
           h('div', { className: 'sd-pub-sub' }, '不登录平台、不代发；文案可改，检查通过后导出。')),
         view && (view.revisions ?? []).length
           ? h('div', { className: 'sd-pub-head-actions' },
@@ -2439,6 +4485,7 @@ window.__ModuleLoader__.load({
         if (text.length < 2) { setNote({ tone: 'error', text: '修改意见太短，至少写两个字' }); return }
         setRevisionBusy(true)
         setRevisionPending(true)
+        setProposalHidden(false)
         setNote(null)
         try {
           const saved = await save()
@@ -2474,6 +4521,12 @@ window.__ModuleLoader__.load({
         setNote(null)
         let coverWarn = null
         try {
+          // 修订写回前先让任何在飞的草稿保存完成；否则旧保存请求可能晚到，
+          // 在服务端把刚采用的提案又覆盖回旧文案。
+          if (dirtyRef.current || savingRef.current) {
+            const saved = await save()
+            if (!saved) return
+          }
           const payload = { id: item.id, revisionId: proposed.id }
           if (proposed.scope.includes('coverText')) payload.coverTextIndex = coverChoice
           let body
@@ -2548,6 +4601,10 @@ window.__ModuleLoader__.load({
         if (revisionBusy || !window.confirm('回滚到这次修改前的版本？')) return
         setRevisionBusy(true)
         try {
+          if (dirtyRef.current || savingRef.current) {
+            const saved = await save()
+            if (!saved) return
+          }
           const body = await post('publish/revise/revert', { id: item.id, revisionId })
           setView(body.publish)
           syncDraftsFromServer(body.publish)
@@ -2583,7 +4640,7 @@ window.__ModuleLoader__.load({
       }
 
       const platformTabs = h('div', { className: 'sd-pub-tabs', role: 'tablist', 'aria-label': '发布平台' },
-        ['xiaohongshu', 'x'].map(platformId => {
+        (view.platforms ?? []).map(row => row.id).map(platformId => {
           const info = platformById(platformId)
           const active = activePlatform === platformId
           const errors = view.checks.filter(check => check.platform === platformId && check.state === 'error').length
@@ -2593,14 +4650,16 @@ window.__ModuleLoader__.load({
             role: 'tab', id: 'sd-pub-tab-' + platformId, 'aria-controls': 'sd-pub-panel',
             'aria-selected': active ? 'true' : 'false',
             'data-on': active ? '1' : '0',
-            onClick: () => setActivePlatform(platformId),
+            onClick: () => setPickedPlatform(platformId),
           },
             h('span', { className: 'sd-pub-picon', 'data-platform': platformId },
-              platformId === 'xiaohongshu' ? '小红书' : 'X'),
+              platformId === 'xiaohongshu' ? '小红书' : platformId === 'x' ? 'X' : 'YT'),
             h('span', { style: { minWidth: 0, textAlign: 'left' } },
               h('span', { className: 'sd-pub-pname' }, info.label),
               h('span', { className: 'sd-pub-pmeta' },
-                platformId === 'xiaohongshu' ? '标题 · 正文 · 话题 · 3:4 封面' : '单条 · 280 加权字符 · 取首帧')),
+                platformId === 'xiaohongshu' ? '标题 · 正文 · 置顶评论 · 3:4 封面'
+                  : platformId === 'x' ? '2–4 条 thread · 每条 ≤280 加权'
+                    : '标题 · 描述 · 章节 · 缩略图')),
             errors ? h('span', { className: 'sd-pub-taberr' }, errors)
               : warns ? h('span', { className: 'sd-pub-tabwarn' }, '!') : null)
         }))
@@ -2612,21 +4671,18 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-pub-card-head' },
           h('span', { className: 'sd-pub-picon', 'data-platform': 'xiaohongshu', style: { width: 20, height: 20, fontSize: 5.5, borderRadius: 5 } }, '小红书'),
           h('span', { className: 'sd-pub-card-title' }, '小红书文案'),
-          h('span', { className: 'sd-pub-counter' },
-            '标题 ' + xhsCount.title + '/' + (xhsInfo.title?.max ?? 20)
-            + ' · 正文 ' + xhsCount.body + '/' + (xhsInfo.body?.max ?? 1000)
-            + ' · 话题 ' + xhsCount.tags + '/' + (xhsInfo.tags?.max ?? 10)),
-          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn', style: { marginLeft: 'auto' } }, '未保存') : null),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('div', { className: 'sd-pub-labelrow' },
             h('label', null, '标题'),
+            fieldCount(xhsCount.title, xhsInfo.title?.max ?? 20),
             h('button', {
               className: 'sd-pub-ask', type: 'button',
               disabled: taskRunning || saving || revising || generating,
               onClick: () => openFeedback('title'),
             }, '提意见')),
           h('input', {
-            className: 'sd-input', value: xhs.title ?? '', maxLength: 120,
+            className: 'sd-input', value: xhs.title ?? '',
             placeholder: '20 字以内，带钩子',
             disabled: inputsLocked,
             style: inputsLocked ? { opacity: .6 } : undefined,
@@ -2636,6 +4692,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
           h('div', { className: 'sd-pub-labelrow' },
             h('label', null, '正文'),
+            fieldCount(xhsCount.body, xhsInfo.body?.max ?? 1000),
             h('button', {
               className: 'sd-pub-ask', type: 'button',
               disabled: taskRunning || saving || revising || generating,
@@ -2650,7 +4707,9 @@ window.__ModuleLoader__.load({
             onBlur: autoSave,
           })),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
-          h('label', null, '话题'),
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '话题'),
+            fieldCount(xhsCount.tags, xhsInfo.tags?.max ?? 10)),
           h('div', { className: 'sd-pub-tags' },
             (Array.isArray(xhs.tags) ? xhs.tags : []).map((tag, index) => h('span', {
               key: String(tag) + index, className: 'sd-tag',
@@ -2658,7 +4717,7 @@ window.__ModuleLoader__.load({
             },
               '#' + tag,
               h('button', {
-                type: 'button', className: 'sd-pub-tagx', title: '移除',
+                type: 'button', className: 'sd-pub-tagx', title: '移除', disabled: inputsLocked,
                 onClick: () => patchDraft('xiaohongshu', {
                   tags: (Array.isArray(xhs.tags) ? xhs.tags : []).filter((row, i) => i !== index),
                 }),
@@ -2677,33 +4736,16 @@ window.__ModuleLoader__.load({
                 }
               },
             }))),
-        h('div', { className: 'sd-card-foot' },
-          h('button', {
-            className: 'sd-btn', 'data-kind': 'primary', type: 'button',
-            disabled: generating || saving || taskRunning, onClick: generate,
-          }, generating ? '生成中…' : '一键生成'),
-          h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
-            saving ? '保存中…' : '保存'),
-          h('span', { style: { flex: 1 } }),
-          h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: saving, onClick: () => doCopy('xiaohongshu') },
-            '复制文案')))
-
-      const xInfo = platformById('x')
-      const xDraft = draftsSafe.x ?? { text: '' }
-      const xCount = countsOf('x')
-      const xCard = h('div', { className: 'sd-pub-card' },
-        h('div', { className: 'sd-pub-card-head' },
-          h('span', { className: 'sd-pub-picon', 'data-platform': 'x', style: { width: 20, height: 20, fontSize: 11, borderRadius: 5 } }, 'X'),
-          h('span', { className: 'sd-pub-card-title' }, 'X 文案'),
-          h('span', { className: 'sd-pub-counter' }, '加权 ' + xCount.weighted + '/' + (xInfo.text?.maxWeighted ?? 280)),
-          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
         h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '置顶评论'),
+            h('span', { className: 'sd-pub-counter' }, xhsCount.comment + '/' + (xhsInfo.comment?.max ?? 1000))),
           h('textarea', {
-            className: 'sd-text', value: xDraft.text ?? '', rows: 5,
-            style: { minHeight: 112, ...(inputsLocked ? { opacity: .6 } : null) },
-            placeholder: '一条 280 加权字符以内的帖子，话题内联',
+            className: 'sd-text', value: xhs.comment ?? '', rows: 4,
+            style: { minHeight: 92, ...(inputsLocked ? { opacity: .6 } : null) },
+            placeholder: '发布后贴到第一条评论并置顶；定时发布时评论入口要等发布后才开',
             disabled: inputsLocked,
-            onChange: event => patchDraft('x', { text: event.target.value }),
+            onChange: event => patchDraft('xiaohongshu', { comment: event.target.value }),
             onBlur: autoSave,
           })),
         h('div', { className: 'sd-card-foot' },
@@ -2714,8 +4756,224 @@ window.__ModuleLoader__.load({
           h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
             saving ? '保存中…' : '保存'),
           h('span', { style: { flex: 1 } }),
-          h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: saving, onClick: () => doCopy('x') },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+            disabled: saving || !String(xhs.comment ?? '').trim(), onClick: copyComment,
+          }, '复制置顶评论'),
+          h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: saving, onClick: () => doCopy('xiaohongshu') },
             '复制文案')))
+
+      const xInfo = platformById('x')
+      const xDraft = draftsSafe.x ?? { text: '', posts: [] }
+      const xMaxWeighted = xInfo.text?.maxWeighted ?? 280
+      const xMaxPosts = xInfo.thread?.maxPosts ?? 5
+      const xPostsSafe = Array.isArray(xDraft.posts) && xDraft.posts.length
+        ? xDraft.posts.map(post => String(post ?? ''))
+        : (String(xDraft.text ?? '').trim() ? [String(xDraft.text)] : [''])
+      const xWeights = xPostsSafe.map(post => xWeightedLength(post))
+      const patchXPost = (index, value) => {
+        const next = [...xPostsSafe]
+        while (next.length <= index) next.push('')
+        next[index] = value
+        patchDraft('x', { posts: next, text: next[0] ?? '' })
+      }
+      const addXPost = () => {
+        if (xPostsSafe.length >= xMaxPosts) return
+        const next = [...xPostsSafe, '']
+        patchDraft('x', { posts: next, text: next[0] ?? '' })
+      }
+      const removeXPost = index => {
+        if (xPostsSafe.length <= 1) return
+        const next = xPostsSafe.filter((_, i) => i !== index)
+        patchDraft('x', { posts: next, text: next[0] ?? '' })
+      }
+      const xCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-picon', 'data-platform': 'x', style: { width: 20, height: 20, fontSize: 11, borderRadius: 5 } }, 'X'),
+          h('span', { className: 'sd-pub-card-title' }, 'X thread'),
+          h('span', { className: 'sd-pub-counter' }, xPostsSafe.length + ' 条'),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn' }, '未保存') : null),
+        h('div', { className: 'sd-hint' }, '主帖先发，回复按顺序挂在前一条下；每条都按 280 加权字符检查。'),
+        xPostsSafe.map((post, index) => h('div', { key: 'x-post-' + index, className: 'sd-field', style: { marginTop: 0 } },
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, index === 0 ? '主帖' : '回复 ' + index),
+            h('span', { className: 'sd-pub-counter' }, (xWeights[index] ?? 0) + '/' + xMaxWeighted),
+            xPostsSafe.length > 1
+              ? h('button', {
+                className: 'sd-pub-tagx', type: 'button', title: '删除这条', disabled: inputsLocked,
+                onClick: () => removeXPost(index),
+              }, '×')
+              : null),
+          h('textarea', {
+            className: 'sd-text', value: post, rows: index === 0 ? 4 : 3,
+            style: { minHeight: index === 0 ? 92 : 72, ...(inputsLocked ? { opacity: .6 } : null) },
+            placeholder: index === 0 ? '主帖：钩子 + 结果 + 关键数字' : '回复：补全片、装法或口径',
+            disabled: inputsLocked,
+            onChange: event => patchXPost(index, event.target.value),
+            onBlur: autoSave,
+          }),
+          h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              disabled: !String(post).trim(),
+              onClick: async () => {
+                const ok = await copyPlainText(String(post).trim())
+                setCopyNote(ok ? (index === 0 ? '主帖已复制' : '回复 ' + index + ' 已复制') : '复制失败，请手动选中复制')
+                setTimeout(() => setCopyNote(''), 2500)
+              },
+            }, index === 0 ? '复制主帖' : '复制这条')))),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, 'X 主帖切片'),
+            h('span', { className: 'sd-pub-counter' }, view.clip ? Math.round(view.clip.secs) + ' 秒' : '未切')),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('select', {
+              className: 'sd-input', value: clipStart, disabled: inputsLocked || clipBusy,
+              style: { maxWidth: 230 },
+              onChange: event => setClipStart(Number(event.target.value) || 0),
+            }, (Array.isArray(view.clipOptions) && view.clipOptions.length ? view.clipOptions : [{ sec: 0, label: '从开头切' }])
+              .map(option => h('option', { key: String(option.sec), value: option.sec }, option.label))),
+            h('input', {
+              className: 'sd-input', type: 'number', min: 0, step: 0.1, value: clipStart,
+              disabled: inputsLocked || clipBusy, style: { maxWidth: 96 },
+              title: '也可以手填起点秒数', placeholder: '起点秒',
+              onChange: event => setClipStart(Math.max(0, Number(event.target.value) || 0)),
+            }),
+            h('button', {
+              className: 'sd-btn', 'data-kind': view.clip ? 'ghost' : 'primary', type: 'button',
+              disabled: clipBusy || saving || taskRunning, onClick: makeClip,
+            }, clipBusy ? '切…' : view.clip ? '重新切' : '切 60 秒')),
+          h('div', { className: 'sd-hint' }, '主帖发 ≤60 秒切片，回复 1 再发全片；导出包会带 x/video-60s.mp4。'),
+          view.clip?.path
+            ? h('a', {
+              className: 'sd-btn', 'data-kind': 'ghost',
+              href: mediaUrl(item.id, view.clip.path, view.clip.at ? Date.parse(view.clip.at) : undefined),
+              download: 'x-main-60s.mp4', target: '_blank', rel: 'noreferrer', style: { alignSelf: 'flex-start' },
+            }, '下载切片')
+            : null),
+        h('div', { className: 'sd-card-foot' },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+            disabled: generating || saving || taskRunning, onClick: generate,
+          }, generating ? '生成中…' : '一键生成'),
+          h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
+            saving ? '保存中…' : '保存'),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+            disabled: saving || inputsLocked || xPostsSafe.length >= xMaxPosts, onClick: addXPost,
+          }, '加一条回复'),
+          h('span', { style: { flex: 1 } }),
+          h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: saving, onClick: () => doCopy('x') },
+            '复制全部')))
+
+      const ytInfo = platformById('youtube')
+      const yt = draftsSafe.youtube ?? { title: '', description: '', tags: [], alteredContent: true }
+      const ytCount = countsOf('youtube')
+      const ytChapters = view.youtubeChapters ?? []
+      const ytCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-picon', 'data-platform': 'youtube', style: { width: 20, height: 20, fontSize: 9, borderRadius: 5 } }, 'YT'),
+          h('span', { className: 'sd-pub-card-title' }, 'YouTube 文案'),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn', style: { marginLeft: 'auto' } }, '未保存') : null),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '标题'),
+            fieldCount(ytCount.title, ytInfo.title?.max ?? 100)),
+          h('input', {
+            className: 'sd-input', value: yt.title ?? '',
+            placeholder: '100 字符以内，带钩子',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('youtube', { title: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '描述'),
+          fieldCount(ytCount.description, ytInfo.description?.max ?? 5000),
+          h('textarea', {
+            className: 'sd-text', value: yt.description ?? '', rows: 10,
+            style: { minHeight: 220, ...(inputsLocked ? { opacity: .6 } : null) },
+            placeholder: '钩子段 + 4–6 个要点；时间戳由工作台自动插入',
+            disabled: inputsLocked,
+            onChange: event => patchDraft('youtube', { description: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '标签（逗号分隔）'),
+          fieldCount(ytCount.tags, ytInfo.tags?.max ?? 15),
+          h('input', {
+            className: 'sd-input', value: (Array.isArray(yt.tags) ? yt.tags : []).join(', '),
+            placeholder: 'history, edo, japan',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('youtube', {
+              tags: event.target.value.split(',').map(tag => tag.trim()).filter(Boolean),
+            }),
+            onBlur: autoSave,
+          })),
+        h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          h('input', {
+            type: 'checkbox', checked: yt.alteredContent !== false, disabled: inputsLocked,
+            onChange: event => patchDraft('youtube', { alteredContent: event.target.checked }),
+          }),
+          '本片含 AI 生成内容（YouTube 上传时也要勾选 Altered content）'),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '章节（按成片时间轴生成，自动写进描述）'),
+          ytChapters.length
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+              ytChapters.map(row => h('div', { key: row.start + row.title, className: 'sd-hint' },
+                formatTimestamp(row.start) + '  ' + row.title)))
+            : h('div', { className: 'sd-hint' }, '合成成片后自动生成章节')),
+        h('div', { className: 'sd-card-foot' },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+            disabled: generating || saving || taskRunning, onClick: generate,
+          }, generating ? '生成中…' : '一键生成'),
+          h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
+            saving ? '保存中…' : '保存'),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+            disabled: saving, onClick: () => doCopy('youtube'),
+          }, '复制文案')))
+
+      const ytCoverBusy = makingCover || taskRunning || revising || saving
+      const youtubeCoverCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, 'YouTube 缩略图'),
+          h('span', { className: 'sd-pub-counter' }, view.coverYoutube
+            ? view.coverYoutube.width + '×' + view.coverYoutube.height + ' · 16:9'
+            : '1280×720 · 16:9')),
+        h('div', { className: 'sd-pub-coverrow' },
+          h('div', { className: 'sd-pub-coverbox' },
+            view.coverYoutube?.path
+              ? h('img', {
+                src: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                alt: '缩略图预览',
+              })
+              : h('div', { className: 'sd-pub-cover-empty' }, '还没有缩略图')),
+          h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('div', { className: 'sd-hint' }, 'YouTube 缩略图 1280×720；大字建议 4–8 个词。'),
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, '缩略图大字'),
+              h('input', {
+                className: 'sd-input', value: ytCoverTitle, maxLength: 40,
+                onChange: event => { ytCoverTouchedRef.current = true; setYtCoverTitle(event.target.value) },
+              }),
+              ytCoverTouchedRef.current && ytCoverTitle.trim() !== (view.coverYoutube?.title ?? '')
+                ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
+                  '缩略图大字还没生成：改完要点下面的「重新生成」才会生效。')
+                : null),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': view.coverYoutube?.path ? undefined : 'primary', type: 'button',
+                disabled: ytCoverBusy, onClick: makeYoutubeCover,
+              }, makingCover ? '生成中…' : view.coverYoutube?.path ? '重新生成' : '生成缩略图'),
+              view.coverYoutube?.path ? h('a', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                href: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                download: 'thumbnail-1280x720.png', target: '_blank', rel: 'noreferrer',
+              }, '下载缩略图') : null))))
 
       const guideCard = h('div', { className: 'sd-pub-card', style: { gap: 6 } },
         h('div', { className: 'sd-pub-card-head' },
@@ -2812,6 +5070,37 @@ window.__ModuleLoader__.load({
                   onClick: () => applyCover({ fontScale: value }),
                 }, label)))))
 
+      const xhsCards = Array.isArray(view.cards) ? view.cards : []
+      const cardsCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, '小红书图文卡片'),
+          h('span', { className: 'sd-pub-counter' }, xhsCards.length ? xhsCards.length + ' 张 · 3:4' : '未生成')),
+        h('div', { className: 'sd-hint' }, '封面 + 分镜说明，1080×1440；发图文笔记时按 01… 顺序上传，导出包写到 xiaohongshu/cards/。'),
+        xhsCards.length
+          ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 } },
+            xhsCards.map((card, index) => h('a', {
+              key: String(card.path) + index,
+              href: mediaUrl(item.id, card.path),
+              download: 'xhs-card-' + String(index + 1).padStart(2, '0') + '.png',
+              target: '_blank', rel: 'noreferrer',
+              style: { display: 'block', minWidth: 0, color: 'inherit', textDecoration: 'none' },
+              title: card.title || '卡片 ' + (index + 1),
+            },
+              h('img', {
+                src: mediaUrl(item.id, card.path),
+                alt: card.title || '图文卡片',
+                loading: 'lazy',
+                style: { width: '100%', aspectRatio: '3 / 4', objectFit: 'cover', borderRadius: 6, display: 'block' },
+              }),
+              h('span', { className: 'sd-hint', style: { display: 'block', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+                String(index + 1).padStart(2, '0') + ' · ' + (card.title || '卡片')))))
+          : null,
+        h('button', {
+          className: 'sd-btn', 'data-kind': xhsCards.length ? 'ghost' : 'primary', type: 'button',
+          disabled: cardsBusy || saving || taskRunning,
+          onClick: makeCards, style: { alignSelf: 'flex-start' },
+        }, cardsBusy ? '生成中…' : xhsCards.length ? '重新生成' : '生成 10 张卡片'))
+
       const stateColor = state => state === 'error'
         ? 'var(--dsw-alias-state-error-primary)'
         : state === 'warn'
@@ -2839,7 +5128,7 @@ window.__ModuleLoader__.load({
         otherBlocking > 0
           ? h('div', { className: 'sd-pub-error' }, '另一个平台还有 ' + otherBlocking + ' 项要改，导出会被挡住。')
           : null,
-        h('div', { className: 'sd-hint' }, '改了文案要点「保存」或直接导出，检查才会更新。'))
+        h('div', { className: 'sd-hint' }, '输入停止约 1 秒后会自动保存，检查与本页徽标会跟着更新。'))
 
       const exportCard = h('div', { className: 'sd-pub-card' },
         h('div', { className: 'sd-pub-card-head' },
@@ -2887,6 +5176,7 @@ window.__ModuleLoader__.load({
                 published ? '已发布' : '待发布'),
               h('button', {
                 className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: linkBusy === platformId,
                 onClick: () => (published ? unmarkPublished(platformId) : markPublished(platformId)),
               }, published ? '取消标记' : '标记已发布'))
           })))
@@ -2904,7 +5194,7 @@ window.__ModuleLoader__.load({
         return rows
       }
 
-      const feedbackModal = feedbackOpen ? h('div', { className: 'sd-mask' },
+      const feedbackModal = feedbackOpen ? h('div', { className: 'sd-mask', ...maskHandlers(() => setFeedbackOpen(false)) },
         h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '按意见修改', style: { maxWidth: 580 } },
           h('h3', null, '按意见修改'),
           h('div', { className: 'sd-hint' }, '只改勾选的字段；生成提案后先预览，采用后才写回。'),
@@ -2940,7 +5230,7 @@ window.__ModuleLoader__.load({
               onClick: submitFeedback,
             }, revisionBusy ? '提交中…' : '生成修改提案')))) : null
 
-      const proposalModal = proposed && !feedbackOpen && !revisionPending && !revising ? h('div', { className: 'sd-mask' },
+      const proposalModal = proposed && !feedbackOpen && !revisionPending && !revising && !proposalHidden ? h('div', { className: 'sd-mask', ...maskHandlers(() => setProposalHidden(true)) },
         h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '修改提案', style: { maxWidth: 620 } },
           h('h3', null, '修改提案'),
           h('div', { className: 'sd-hint' }, '意见：' + (proposed.feedback || '（无）')),
@@ -2970,9 +5260,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-rev-actions' },
             h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: revisionBusy, onClick: applyRevision }, revisionBusy ? '处理中…' : '采用'),
             h('button', { className: 'sd-btn', type: 'button', disabled: revisionBusy, onClick: reviseAgain }, '再改一版'),
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: revisionBusy, onClick: () => setProposalHidden(true) }, '稍后处理'),
             h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: revisionBusy, onClick: discardRevision }, '保留原样')))) : null
 
-      const historyModal = historyOpen ? h('div', { className: 'sd-mask' },
+      const historyModal = historyOpen ? h('div', { className: 'sd-mask', ...maskHandlers(() => setHistoryOpen(false)) },
         h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '修改历史', style: { maxWidth: 620 } },
           h('h3', null, '修改历史'),
           h('div', { className: 'sd-hint' }, '采用过的提案可以回滚；生成中的提案会显示在上一个弹窗。'),
@@ -2988,13 +5279,156 @@ window.__ModuleLoader__.load({
             h('span', { style: { flex: 1 } }),
             h('button', { className: 'sd-btn', type: 'button', onClick: () => setHistoryOpen(false) }, '关闭')))) : null
 
+      // 发布前预览：照平台展示顺序排一份示意，只核对版式，不抓平台真实样式
+      const recordsByPlatform = new Map((view.records ?? []).map(row => [row.platform, row]))
+      const cleanTags = tags => (Array.isArray(tags) ? tags : []).filter(tag => String(tag).trim())
+      const ytComposed = composeVariantText('youtube', yt, { chapters: ytChapters, language: item.language })
+      const previewBody = activePlatform === 'xiaohongshu'
+        ? h('div', { className: 'sd-pub-pv-shell' },
+          h('div', { className: 'sd-pub-pv-cover' },
+            view.cover?.path
+              ? h('img', {
+                src: mediaUrl(item.id, view.cover.path, view.cover.at ? Date.parse(view.cover.at) : undefined),
+                alt: '封面预览',
+              })
+              : h('div', null, '还没有 3:4 封面')),
+          h('div', { className: 'sd-pub-pv-title' }, String(xhs.title ?? '').trim() || '（还没有标题）'),
+          h('div', {
+            className: 'sd-pub-pv-text',
+            'data-clip': [...String(xhs.body ?? '')].length > 180 ? '1' : '0',
+          }, String(xhs.body ?? '').trim() || '（还没有正文）'),
+          cleanTags(xhs.tags).length
+            ? h('div', { className: 'sd-pub-pv-tags' },
+              cleanTags(xhs.tags).map((tag, index) => h('span', {
+                key: String(tag) + index, className: 'sd-pub-pv-tag',
+              }, '#' + tag)))
+            : null,
+          h('div', { className: 'sd-pub-pv-foot' },
+            h('span', null, '小红书 · 3:4 封面 + 正文 + 话题'),
+            h('span', null, '示意')))
+        : activePlatform === 'x'
+          ? h('div', { className: 'sd-pub-pv-shell' },
+            xPostsSafe.map((post, index) => h('div', { key: 'x-preview-' + index, className: 'sd-pub-xpost' },
+              h('div', { className: 'sd-pub-xpost-head' },
+                h('b', null, index === 0 ? '主帖' : '回复 ' + index),
+                h('span', { style: { marginLeft: 'auto' } }, (xWeights[index] ?? 0) + '/' + xMaxWeighted)),
+              h('div', { className: 'sd-pub-pv-text' }, String(post).trim() || '（这条还没写）'))),
+            h('div', { className: 'sd-pub-pv-foot' },
+              h('span', null, 'X · 主帖 + ' + Math.max(0, xPostsSafe.length - 1) + ' 条回复'),
+              h('span', null, '示意')))
+          : h('div', { className: 'sd-pub-pv-shell' },
+            h('div', { className: 'sd-pub-pv-cover', 'data-ratio': '16/9' },
+              view.coverYoutube?.path
+                ? h('img', {
+                  src: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
+                  alt: '缩略图预览',
+                })
+                : h('div', null, '还没有 16:9 缩略图')),
+            h('div', { className: 'sd-pub-pv-title' }, String(yt.title ?? '').trim() || '（还没有标题）'),
+            h('div', { className: 'sd-pub-pv-text', style: { maxHeight: 168 } },
+              String(ytComposed ?? '').trim() || '（还没有描述）'),
+            h('div', { className: 'sd-pub-pv-foot' },
+              h('span', null, 'YouTube · 16:9 缩略图 + 描述'),
+              h('span', null, '示意')))
+
+      const previewCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, '发布前预览'),
+          h('span', { className: 'sd-pub-counter' }, platformLabel(activePlatform) + ' · 只核对版式')),
+        h('div', { className: 'sd-hint' }, '按各平台的展示顺序排的示意，不抓平台真实样式；超限在字段旁就标红。'),
+        previewBody)
+
+      // 发布记录 + 导出历史：把 exports[] / records[] 从只读后端字段变成能对账的界面
+      const recordsCount = (view.records ?? []).filter(row => row.status === 'published' || row.url || row.note).length
+      const ledgerPanel = h('div', {
+        className: 'sd-pub-grid', role: 'tabpanel', id: 'sd-pub-panel', 'aria-label': '发布记录',
+        style: { gridTemplateColumns: 'minmax(0,1fr)' },
+      },
+        h('div', { className: 'sd-pub-col' },
+          h('div', { className: 'sd-pub-card' },
+            h('div', { className: 'sd-pub-card-head' },
+              h('span', { className: 'sd-pub-card-title' }, '发布记录'),
+              h('span', { className: 'sd-pub-counter' }, recordsCount ? recordsCount + ' 条' : '还没有记录')),
+            h('div', { className: 'sd-hint' }, '一个平台只留一条，重复保存会覆盖；链接只记在这台机器上。'),
+            targets.length
+              ? h('div', { style: { maxWidth: 860 } },
+                targets.map(platformId => {
+                  const record = recordsByPlatform.get(platformId)
+                  const published = record?.status === 'published'
+                  const busy = linkBusy === platformId
+                  return h('div', { key: 'ledger-' + platformId, className: 'sd-pub-lrow' },
+                    h('span', null, platformLabel(platformId)),
+                    h('span', { className: 'sd-pub-chip', 'data-tone': published ? 'ok' : undefined },
+                      published ? '已发布' : '待发布'),
+                    h('input', {
+                      className: 'sd-input', value: links[platformId] ?? '', spellCheck: false,
+                      placeholder: '作品链接（可留空，发布后再补）',
+                      disabled: saving || busy,
+                      onChange: event => {
+                        linksTouchedRef.current.add(platformId)
+                        setLinks(prev => ({ ...prev, [platformId]: event.target.value }))
+                      },
+                    }),
+                    h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
+                      h('button', {
+                        className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                        disabled: saving || busy, onClick: () => saveLink(platformId),
+                      }, busy ? '保存中…' : '保存链接'),
+                      h('button', {
+                        className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                        disabled: saving || busy,
+                        onClick: () => (published ? unmarkPublished(platformId) : markPublished(platformId)),
+                      }, published ? '取消标记' : '标记已发布')))
+                }))
+              : h('div', { className: 'sd-hint' }, '这个体裁没有发布平台。'),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 } },
+              targets.map(platformId => h('button', {
+                key: 'ledger-copy-' + platformId, className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: saving, onClick: () => doCopy(platformId),
+              }, '复制 ' + platformLabel(platformId) + ' 文案'))),
+            (view.records ?? []).some(row => row.metrics && Object.keys(row.metrics).length)
+              ? h('div', { className: 'sd-hint' }, '记录里已经带了指标字段，但工作台没有平台数据回流；要看数据得自己导 records.json。')
+              : null),
+          h('div', { className: 'sd-pub-card' },
+            h('div', { className: 'sd-pub-card-head' },
+              h('span', { className: 'sd-pub-card-title' }, '导出历史'),
+              h('span', { className: 'sd-pub-counter' }, (view.exports ?? []).length
+                ? '共 ' + (view.exports ?? []).length + ' 次'
+                : '还没导出过')),
+            (view.exports ?? []).length
+              ? h('div', { style: { display: 'flex', flexDirection: 'column' } },
+                (view.exports ?? []).slice().reverse().map((row, index, all) => h('div', {
+                  key: String(row.stamp) + index, className: 'sd-pub-lrow',
+                  style: { gridTemplateColumns: 'minmax(0,1fr) auto' },
+                },
+                  h('div', { style: { minWidth: 0 } },
+                    h('div', { className: 'sd-pub-lpath', title: row.dir }, row.dir),
+                    h('div', { className: 'sd-hint' },
+                      new Date(row.at).toLocaleString('zh-CN', { hour12: false })
+                      + ' · ' + ((row.targets ?? []).map(platformLabel).join(' / ') || '未记录平台'))),
+                  h('span', { className: 'sd-pub-chip' }, '第 ' + (all.length - index) + ' 次'))))
+              : h('div', { className: 'sd-hint' }, '导出发布包后，这里会记下目录、时间和平台；导出包可以随时删，记录留着对账。'))))
+
+      // 台账和文案页都会写 note（保存链接、标记发布），所以提示要放在切页之外
+      const noteNode = note ? h('div', {
+        className: note.tone === 'error' ? 'sd-pub-error' : note.tone === 'warn' ? 'sd-pub-note' : 'sd-pub-ok',
+        style: { marginTop: 8, ...(note.tone === 'warn' ? { color: 'var(--dsw-alias-state-warn-primary)' } : null) },
+      }, note.text) : null
+
+      const paneSwitch = h('div', { className: 'sd-pub-switch', role: 'tablist', 'aria-label': '发布页视图' },
+        [['copy', '文案与预览'], ['ledger', '发布记录' + (recordsCount ? ' · ' + recordsCount : '')]].map(([id, label]) => h('button', {
+          key: id, type: 'button', role: 'tab',
+          'aria-selected': pane === id ? 'true' : 'false',
+          'data-on': pane === id ? '1' : '0',
+          onClick: () => setPane(id),
+        }, label)))
+
       return h(React.Fragment, null,
         head,
-        platformTabs,
-        note ? h('div', {
-          className: note.tone === 'error' ? 'sd-pub-error' : note.tone === 'warn' ? 'sd-pub-note' : 'sd-pub-ok',
-          style: { marginTop: 8, ...(note.tone === 'warn' ? { color: 'var(--dsw-alias-state-warn-primary)' } : null) },
-        }, note.text) : null,
+        paneSwitch,
+        pane === 'ledger' ? h(React.Fragment, null, noteNode, ledgerPanel) : h(React.Fragment, null,
+          platformTabs,
+        noteNode,
         (generating || revising) && task ? h('div', { className: 'sd-pub-note', style: { marginTop: 6 } },
           (task.message || '正在处理…') + (task.total > 1 ? '（' + task.done + '/' + task.total + '）' : '')) : null,
         generating ? h('div', { className: 'sd-pub-note', style: { marginTop: 4, color: 'var(--dsw-alias-state-warn-primary)' } },
@@ -3014,18 +5448,60 @@ window.__ModuleLoader__.load({
           'aria-label': platformLabel(activePlatform) + ' 发布页',
         },
           h('div', { className: 'sd-pub-col' },
-            activePlatform === 'xiaohongshu' ? xhsCard : xCard,
+            activePlatform === 'xiaohongshu' ? xhsCard : activePlatform === 'x' ? xCard : ytCard,
             guideCard),
           h('div', { className: 'sd-pub-col' },
-            activePlatform === 'xiaohongshu' ? coverCard : null,
+            previewCard,
+            activePlatform === 'xiaohongshu' ? coverCard : activePlatform === 'youtube' ? youtubeCoverCard : null,
+            activePlatform === 'xiaohongshu' ? cardsCard : null,
             checksCard,
-            exportCard)),
+            exportCard))),
         proposalModal,
         feedbackModal,
         historyModal,
         h('div', { className: 'sd-pub-foot' },
           h('span', null, '发布包写到项目 exports/ 目录，可随时删除'),
           h('span', null, '数据只在本机 · 不上传云端')))
+    }
+
+    /**
+     * 体检结果：错误在前，每条带「去改」跳到对应段落。
+     * 判据在 Host 的 src/checks.js，这里只负责展示，不在前端重算。
+     */
+    function AuditDialog({ result, error, onClose, onJump }) {
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const issues = result?.issues ?? []
+      const order = { error: 0, warn: 1, info: 2 }
+      const sorted = [...issues].sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3))
+      const counts = result?.counts ?? { error: 0, warn: 0, info: 0 }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', {
+          className: 'sd-dialog', role: 'dialog', 'aria-label': '稿子体检', 'aria-modal': 'true',
+          ref: boxRef, style: { width: 'min(620px,94vw)' },
+        },
+          h('h3', null, '稿子体检'),
+          h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+            error || `判据 ${result?.version ?? ''} · ${counts.error} 处错误 / ${counts.warn} 处提醒 / ${counts.info} 条建议`),
+          error
+            ? null
+            : sorted.length
+              ? h('div', { className: 'sd-audit-list' }, sorted.map((issue, index) => h('div', { key: index, className: 'sd-audit-row' },
+                h('span', { className: 'sd-audit-dot', 'data-level': issue.level }),
+                h('div', { className: 'sd-audit-main' },
+                  h('div', { className: 'sd-audit-title' },
+                    issue.segmentNo ? `第 ${issue.segmentNo} 段 · ` : '', issue.title),
+                  h('div', { className: 'sd-audit-detail' }, issue.detail),
+                  issue.hint ? h('div', { className: 'sd-audit-hint' }, '→ ' + issue.hint) : null),
+                issue.segmentId
+                  ? h('button', {
+                    className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                    onClick: () => onJump(issue),
+                  }, '去改')
+                  : null)))
+              : h('div', { className: 'sd-hint', style: { padding: '14px 0' } }, '没发现问题，可以往下走了。'),
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onClose }, '关闭'))))
     }
 
     // ------------------------------------------------------------------ 分段卡片
@@ -3035,10 +5511,18 @@ window.__ModuleLoader__.load({
       const [text, setText] = useState(seg.text)
       const [prompt, setPrompt] = useState(seg.imagePrompt)
       const [note, setNote] = useState('')
+      // 每句一条提示词：点图下的「提示词」打开，改完只重画这一张
+      const [editShotId, setEditShotId] = useState(null)
+      const [promptDraft, setPromptDraft] = useState('')
       const [saveError, setSaveError] = useState(null)
       const dirty = mode === 'script' && (text !== seg.text || prompt !== seg.imagePrompt)
       // 图页没有保存按钮：输入框里的提示词和上次保存的不同，就还算未保存
       const imageDirty = mode === 'image' && prompt !== seg.imagePrompt
+      const shots = Array.isArray(seg.shots) ? seg.shots : []
+      const hasShots = shots.length > 0
+      const editingShot = editShotId ? shots.find(shot => shot.id === editShotId) ?? null : null
+      // 这句上次实际用的提示词；老数据没有 lastPrompt 就退回模型写的画面描述
+      const shotPromptText = shot => shot.lastPrompt || shot.prompt || seg.imagePrompt || shot.text || ''
 
       useEffect(() => { setText(seg.text) }, [seg.text])
       useEffect(() => { setPrompt(seg.imagePrompt) }, [seg.imagePrompt])
@@ -3056,27 +5540,130 @@ window.__ModuleLoader__.load({
         }
       }, [dirty, item, seg.id, text, prompt, onReload])
 
+      const toggleImageLock = async () => {
+        // 无图但锁定了的历史脏状态也要允许解锁，否则这段永远补不出图
+        if (disabled || (!seg.imagePath && !seg.imageLocked)) return
+        try {
+          await post('segments', {
+            id: item.id,
+            segment: { id: seg.id, imageLocked: !seg.imageLocked },
+          })
+          setSaveError(null)
+          await onReload()
+        } catch (err) {
+          setSaveError('保存锁定状态失败：' + err.message)
+        }
+      }
+
       const voiced = Boolean(seg.audioPath && seg.audioSecs > 0)
-      return h('div', { className: 'sd-card', 'data-mode': mode },
+      return h('div', { className: 'sd-card', 'data-mode': mode, 'data-seg': seg.id },
         // 图只在分镜图页出现：稿子页、旁白页只管自己的事，不渲染缩略图也不占位。
         // 分镜图页保留「无图」空位——那页就是管图的，没画出来得看得见。
         mode !== 'image'
           ? null
-          : seg.imagePath
-            ? h('img', {
-              className: onZoom ? 'sd-thumb sd-imgzoom' : 'sd-thumb',
-              src: mediaUrl(item.id, seg.imagePath, seg.imageAt),
-              alt: `第 ${seg.idx + 1} 段画面`,
-              title: onZoom ? '点开看大图' : undefined,
-              onClick: onZoom,
-            })
-            : h('div', { className: 'sd-thumb-empty' }, '无图'),
+          : hasShots
+            ? h('div', { className: 'sd-shotstrip' }, shots.map(shot => h('div', { key: shot.id, className: 'sd-shotcard' },
+              shot.imagePath
+                ? h('img', {
+                  className: 'sd-shotimg',
+                  src: mediaUrl(item.id, shot.imagePath, shot.imageAt),
+                  alt: `第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句`,
+                  title: '点开看大图',
+                  onClick: () => onZoom?.(shot),
+                })
+                : h('div', { className: 'sd-shotempty' }, '无图'),
+              h('div', { className: 'sd-shottext', title: shot.text }, shot.text),
+              h('div', { className: 'sd-shotbtns' },
+                h('button', {
+                  className: 'sd-btn sd-shotbtn',
+                  'data-kind': shot.imagePath ? 'ghost' : 'primary',
+                  type: 'button',
+                  disabled: disabled || seg.imageLocked,
+                  title: '用原提示词直接重画这一张',
+                  onClick: () => onAction('image/shot', { id: item.id, segId: seg.id, shotId: shot.id }, null),
+                }, shot.imagePath ? '重出' : '出图'),
+                h('button', {
+                  className: 'sd-btn sd-shotbtn',
+                  'data-kind': editingShot?.id === shot.id ? 'primary' : 'ghost',
+                  type: 'button',
+                  disabled,
+                  title: '查看并修改这一张上次用的提示词',
+                  onClick: () => {
+                    if (editingShot?.id === shot.id) { setEditShotId(null); return }
+                    setEditShotId(shot.id)
+                    setPromptDraft(shotPromptText(shot))
+                  },
+                }, '提示词')))))
+            : seg.imagePath
+              ? h('img', {
+                className: onZoom ? 'sd-thumb sd-imgzoom' : 'sd-thumb',
+                src: mediaUrl(item.id, seg.imagePath, seg.imageAt),
+                alt: `第 ${seg.idx + 1} 段画面`,
+                title: onZoom ? '点开看大图' : undefined,
+                onClick: () => onZoom?.(null),
+              })
+              : h('div', { className: 'sd-thumb-empty' }, '无图'),
+        // 每张图自己的提示词：点图下「提示词」展开，改完只重画这一张。
+        mode === 'image' && editingShot
+          ? h('div', { className: 'sd-shotprompt' },
+            h('div', { className: 'sd-hint', title: editingShot.text },
+              `第 ${editingShot.idx + 1} 句 · 这张图上次用的提示词（改完只重画这一张）`),
+            h('textarea', {
+              className: 'sd-readprompt sd-editable',
+              value: promptDraft, rows: 3,
+              placeholder: '这一张的画面描述',
+              'aria-label': `第 ${seg.idx + 1} 段第 ${editingShot.idx + 1} 句的提示词`,
+              onChange: event => setPromptDraft(event.target.value),
+            }),
+            h('div', { className: 'sd-card-foot', style: { marginTop: 6 } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                disabled: disabled || seg.imageLocked || !promptDraft.trim(),
+                onClick: () => {
+                  onAction('image/shot', {
+                    id: item.id, segId: seg.id, shotId: editingShot.id, prompt: promptDraft,
+                  }, null)
+                  setEditShotId(null)
+                },
+              }, `按新提示词重画第 ${editingShot.idx + 1} 句`),
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                onClick: () => setEditShotId(null),
+              }, '取消')))
+          : null,
+        // 候选图：同一段一次出几张，挑一张定稿。一句一镜没有「段图」概念，先不显示。
+        mode !== 'image' || hasShots
+          ? null
+          : h('div', { className: 'sd-cand-block' },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              style: { fontSize: 11, padding: '2px 8px' },
+              disabled,
+              onClick: () => onAction('image/candidates', { id: item.id, segId: seg.id, count: 4 }, null),
+            }, (seg.candidates ?? []).length ? '再出 4 张' : '出 4 张候选'),
+            (seg.candidates ?? []).length
+              ? h('div', { className: 'sd-anchor-thumbs', style: { marginTop: 6 } },
+                seg.candidates.map(cand => h('button', {
+                  key: cand.path, type: 'button', className: 'sd-anchor-thumb',
+                  title: `seed ${cand.seed}`,
+                  onClick: async () => {
+                    try {
+                      await post('image/pick', { id: item.id, segId: seg.id, path: cand.path })
+                      await onReload()
+                    } catch (err) {
+                      setSaveError('选定失败：' + err.message)
+                    }
+                  },
+                }, h('img', { src: mediaUrl(item.id, cand.path), alt: `候选 ${cand.seed}` }))))
+              : null),
         h('div', { className: 'sd-card-main' },
           h('div', { className: 'sd-card-top' },
             h('span', { className: 'sd-idx' }, String(seg.idx + 1).padStart(2, '0')),
             voiced ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, formatSecs(seg.audioSecs)) : h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '未配音'),
             // 「未出图」同样是分镜图页的事，别的页不挂这个状态
             mode === 'image' && !seg.imagePath ? h('span', { className: 'sd-tag', 'data-tone': 'warn' }, '未出图') : null,
+            mode === 'image' && hasShots ? h('span', { className: 'sd-tag' }, `${shots.length} 句`) : null,
+            mode === 'image' && seg.imageLocked ? h('span', { className: 'sd-tag', 'data-tone': 'ok' }, '已锁定') : null,
             dirty || imageDirty ? h('span', { className: 'sd-tag' }, '未保存') : null,
             seg.error ? h('span', { className: 'sd-tag', 'data-tone': 'warn', title: seg.error }, '出错了') : null),
 
@@ -3096,7 +5683,9 @@ window.__ModuleLoader__.load({
               }))
             : h('div', { className: 'sd-readtext' }, seg.text),
 
-          mode === 'image'
+          mode === 'image' && hasShots
+            ? h('div', { className: 'sd-hint' }, '画面按句生成；点某句的「提示词」可以看并改这张图上次用的提示词，再只重画这一张。')
+            : mode === 'image'
             ? h('textarea', {
               className: 'sd-readprompt sd-editable',
               value: prompt, rows: 3,
@@ -3139,12 +5728,14 @@ window.__ModuleLoader__.load({
               }),
               h('button', {
                 className: 'sd-btn', 'data-kind': seg.imagePath ? undefined : 'primary', type: 'button',
-                disabled: disabled || (!seg.imagePrompt && !seg.text),
+                disabled: disabled || (seg.imageLocked && Boolean(seg.imagePath)) || (!seg.imagePrompt && !seg.text),
                 onClick: () => {
                   onAction('image', { id: item.id, only: [seg.id], note }, null)
                   setNote('')
                 },
-              }, seg.imagePath ? '按这条重出图' : '出这一张'))
+              }, seg.imageLocked ? '已锁定' : hasShots
+                ? (shots.some(shot => shot.imagePath) ? `重出本段 ${shots.length} 张` : `出本段 ${shots.length} 张`)
+                : seg.imagePath ? '按这条重出图' : '出这一张'))
             : null,
 
           seg.error
@@ -3155,9 +5746,11 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'sd-hint', style: { marginTop: 6, color: 'var(--dsw-alias-state-error-primary)', wordBreak: 'break-word' } }, saveError)
             : null,
 
-          mode === 'image' && seg.imageSize
-            ? h('div', { className: 'sd-hint', style: { marginTop: 4, opacity: .7 } }, `实际尺寸 ${seg.imageSize}`)
-            : null,
+          mode === 'image' && hasShots
+            ? h('div', { className: 'sd-hint', style: { marginTop: 4, opacity: .7 } }, `本段 ${shots.length} 句 → ${shots.filter(shot => shot.imagePath).length} 张图`)
+            : mode === 'image' && seg.imageSize
+              ? h('div', { className: 'sd-hint', style: { marginTop: 4, opacity: .7 } }, `实际尺寸 ${seg.imageSize}`)
+              : null,
 
           h('div', { className: 'sd-card-foot' },
             mode !== 'image' && seg.audioPath
@@ -3169,28 +5762,82 @@ window.__ModuleLoader__.load({
                 className: 'sd-btn', 'data-kind': 'ghost', disabled,
                 onClick: () => onAction('tts', { id: item.id, only: [seg.id] }, null),
               }, seg.audioPath ? '重配音' : '配音')
-              : null,
+              : h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                disabled: disabled || (!seg.imagePath && !seg.imageLocked),
+                onClick: toggleImageLock,
+              }, seg.imageLocked ? '解锁这张' : '锁定这张'),
             null)))
     }
 
     // ------------------------------------------------------------------ 新建
 
-    function NewDialog({ error, onClose, onCreate }) {
-      const [topic, setTopic] = useState('')
-      const [minutes, setMinutes] = useState(5)
+    function NewDialog({ error, onClose, onCreate, initialTopic = '', initialIdea = null, styles = [], structures = [] }) {
+      // 从选题池带过来的题：预填体裁/时长/结构/语言，别让用户再选一遍
+      const initialLong = initialIdea?.format === 'long' || Boolean(initialIdea?.structure) || Boolean(initialIdea?.chapters?.length)
+      const [topic, setTopic] = useState(initialIdea?.title || initialTopic)
+      const [minutes, setMinutes] = useState(initialIdea?.minutes ? String(initialIdea.minutes) : (initialLong ? '18' : '5'))
+      // 语言从立项就定：它决定写稿、配音指令和字幕口径，后面再改等于重做
+      const [language, setLanguage] = useState(initialIdea?.language === 'en' ? 'en' : 'zh')
+      // 画面节奏：一段多少秒 = 画面多久换一次。15 秒偏快，40 秒偏慢
+      const [segSeconds, setSegSeconds] = useState(initialLong ? 90 : 20)
+      // 画面风格与比例也是「这部片子长什么样」，跟着项目定
+      const [visualStyle, setVisualStyle] = useState('cinematic')
+      const [aspect, setAspect] = useState(initialLong ? '1920x1080' : '1080x1920')
+      // 体裁：短视频一次写完；长解说先搭大纲再逐章扩写，节奏、画幅、时长都另有一套默认
+      const [format, setFormat] = useState(initialLong ? 'long' : 'short')
+      // 长解说的结构只在创建时定；生成大纲后只读
+      const [structure, setStructure] = useState(initialIdea?.structure || 'entireHistory')
+      // 时长不再默认 5 分钟：题目输完后按它估一个，用户可改
+      const [durAdvice, setDurAdvice] = useState(null)
+      const [durBusy, setDurBusy] = useState(false)
       const [rawText, setRawText] = useState('')
       const [showRaw, setShowRaw] = useState(false)
       const [busy, setBusy] = useState(false)
       const [formError, setFormError] = useState(null)
       const boxRef = useRef(null)
+      const askedRef = useRef('')
+      const touchedRef = useRef(Boolean(initialIdea?.minutes))
       useDialog(onClose, boxRef)
+
+      // 停止输入 1.2 秒后估一次；同一题目不重复问；用户手动改过就不再覆盖
+      useEffect(() => {
+        const text = topic.trim()
+        if (text.length < 2 || text === askedRef.current) return undefined
+        const timer = setTimeout(async () => {
+          askedRef.current = text
+          setDurBusy(true)
+          try {
+            const out = await post('topic/suggest', { topic: text })
+            setDurAdvice(out)
+            if (!touchedRef.current && out?.minutes) setMinutes(String(out.minutes))
+          } catch {
+            // 估不出来就维持原值，不挡建项目
+          } finally {
+            setDurBusy(false)
+          }
+        }, 1200)
+        return () => clearTimeout(timer)
+      }, [topic])
+
+      const pickMinutes = value => {
+        touchedRef.current = true
+        setMinutes(value)
+      }
 
       const submit = async () => {
         if (!topic.trim()) { setFormError('先写一个主题或书名'); return }
         setBusy(true)
         setFormError(null)
         try {
-          await onCreate({ topic: topic.trim(), targetMinutes: Number(minutes) || 5, rawText })
+          const [aspectW, aspectH] = aspect.split('x').map(Number)
+          await onCreate({
+            topic: topic.trim(), targetMinutes: Number(minutes) || 5, rawText, language, format,
+            structure: format === 'long' ? structure : undefined,
+            segmentSeconds: segSeconds, visualStyle, width: aspectW, height: aspectH,
+            // 新项目默认一句一镜；老项目没有 shotMode 仍按段出图
+            shotMode: 'sentence',
+          })
         } catch (err) {
           setFormError(err.message)
         } finally {
@@ -3211,11 +5858,100 @@ window.__ModuleLoader__.load({
               onKeyDown: event => { if (event.key === 'Enter') submit() },
             })),
           h('div', { className: 'sd-field' },
-            h('label', { htmlFor: 'sd-minutes' }, '目标时长（分钟）'),
-            h('input', {
-              id: 'sd-minutes', className: 'sd-input', type: 'number', min: 1, max: 30, value: minutes,
-              onChange: event => setMinutes(event.target.value),
-            })),
+            h('label', { htmlFor: 'sd-minutes' }, '目标时长'),
+            h('div', { className: 'sd-dur' },
+              [5, 8, 10, 15, 20].map(n => h('button', {
+                key: n, className: 'sd-dur-chip', type: 'button',
+                'data-on': Number(minutes) === n ? '1' : '0',
+                onClick: () => pickMinutes(String(n)),
+              }, `${n} 分`)),
+              h('input', {
+                id: 'sd-minutes', className: 'sd-input sd-dur-input',
+                type: 'number', min: 1, max: 30, value: minutes,
+                onChange: event => pickMinutes(event.target.value),
+              })),
+            // 体裁决定后面几条默认：长解说要横屏、18 分钟、90 秒一章，选完直接带着走
+            h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '体裁'),
+              [['short', '短视频'], ['long', '长解说']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': format === value ? '1' : '0',
+                onClick: () => {
+                  setFormat(value)
+                  if (value === 'long') {
+                    touchedRef.current = true
+                    setMinutes('18')
+                    setAspect('1920x1080')
+                    setSegSeconds(90)
+                  } else {
+                    setSegSeconds(20)
+                    setAspect('1080x1920')
+                  }
+                },
+              }, label)),
+              h('span', { className: 'sd-dur-tip', style: { marginTop: 0, marginLeft: 6 } },
+                format === 'long'
+                  ? '12–30 分钟，先搭 10 章大纲再逐章写，一句一镜；默认 16:9'
+                  : '1–10 分钟，一次写完；默认 9:16 竖屏')),
+            format === 'long' ? h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '结构'),
+              (structures.length ? structures : DEFAULT_STRUCTURES).map(row => h('button', {
+                key: row.id, className: 'sd-dur-chip', type: 'button',
+                'data-on': structure === row.id ? '1' : '0',
+                title: row.note ?? '',
+                onClick: () => setStructure(row.id),
+              }, row.label)),
+              h('span', { className: 'sd-dur-tip', style: { marginTop: 0, marginLeft: 6 } },
+                (structures.length ? structures : DEFAULT_STRUCTURES).find(row => row.id === structure)?.note ?? '')) : null,
+            h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '画面风格'),
+              h('select', {
+                className: 'sd-select', style: { width: 148 }, value: visualStyle,
+                onChange: event => setVisualStyle(event.target.value),
+              }, (styles.length ? styles : [{ id: 'cinematic', label: '电影写实' }])
+                .map(row => h('option', { key: row.id, value: row.id }, row.label))),
+              h('span', { className: 'sd-find-lb', style: { marginLeft: 10 } }, '比例'),
+              [['1080x1920', '9:16 竖屏'], ['1920x1080', '16:9 横屏']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': aspect === value ? '1' : '0',
+                onClick: () => setAspect(value),
+              }, label))),
+            h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '画面节奏'),
+              (format === 'long' ? [[90, '90 秒/章']] : [[15, '15 秒'], [20, '20 秒'], [30, '30 秒'], [40, '40 秒']]).map(([value, label]) => h('button', {
+                // 20 秒是推荐档：84 字讲清一个事件，画面 20 秒换一次
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': segSeconds === value ? '1' : '0',
+                onClick: () => setSegSeconds(value),
+              }, label)),
+              h('span', { className: 'sd-dur-tip', style: { marginTop: 0, marginLeft: 6 } },
+                segSeconds <= 20 ? '画面换得勤，段落要短，稿子会碎一些'
+                  : segSeconds >= 40 ? '画面换得慢，一段讲完一件事，适合长镜头叙事'
+                    : '折中，一段能讲清一个转折')),
+            h('div', { className: 'sd-dur', style: { marginTop: 12 } },
+              h('span', { className: 'sd-find-lb' }, '语言'),
+              [['zh', '中文'], ['en', 'English']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': language === value ? '1' : '0',
+                onClick: () => setLanguage(value),
+              }, label)),
+              h('span', { className: 'sd-dur-tip', style: { marginTop: 0, marginLeft: 6 } },
+                language === 'en'
+                  ? '稿子、配音、字幕都按英文走'
+                  : '按中文写稿与配音')),
+            durBusy
+              ? h('div', { className: 'sd-dur-tip' }, '正在按题目估时长…')
+              : durAdvice
+                ? h('div', { className: 'sd-dur-tip' },
+                  `建议 ${durAdvice.minutes} 分钟`,
+                  durAdvice.reason ? ` · ${durAdvice.reason}` : '',
+                  Number(minutes) !== durAdvice.minutes
+                    ? h('button', {
+                      className: 'sd-dur-redo', type: 'button',
+                      onClick: () => pickMinutes(String(durAdvice.minutes)),
+                    }, `用建议值 ${durAdvice.minutes}`)
+                    : null)
+                : null),
           h('div', { className: 'sd-field' },
             h('label', { style: { cursor: 'pointer', color: 'var(--dsw-alias-link)' }, onClick: () => setShowRaw(v => !v) },
               showRaw ? '收起原始材料' : '有原始材料？贴进来（可选）'),
@@ -3405,7 +6141,7 @@ window.__ModuleLoader__.load({
             h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onClose }, '关闭'))))
     }
 
-    function SettingsDialog({ data, onClose, onSaved }) {
+    function SettingsDialog({ data, theme = 'warm', onTheme, onClose, onSaved }) {
       const settings = data.settings
       const [form, setForm] = useState(() => ({ ...settings }))
       const [ttsKey, setTtsKey] = useState('')
@@ -3436,6 +6172,11 @@ window.__ModuleLoader__.load({
       const imageModelChoices = [...new Set([form.imageModel || '', ...imageModels].filter(Boolean))]
       const imagePresetId = presetIdOf(data.imagePresets, form.imageEndpoint, form.imageModel)
       const ttsPresetId = presetIdOf(data.ttsPresets, form.ttsEndpoint, form.ttsModel)
+      // 当前预设支持哪些模型；选「自定义」时退回手填。已存的模型若不在列表里也带上，免得被悄悄改掉
+      const ttsPresetModels = (data.ttsPresets ?? []).find(row => row.id === ttsPresetId)?.models ?? []
+      const ttsModelChoices = ttsPresetModels.length
+        ? [...new Set([form.ttsModel, ...ttsPresetModels].filter(Boolean))]
+        : []
       const imagePreset = (data.imagePresets ?? []).find(row => row.id === imagePresetId)
 
       // 选服务商就把地址和模型填好；选「自定义」只把地址留给用户改，不动已经填的内容
@@ -3450,7 +6191,14 @@ window.__ModuleLoader__.load({
         setTest(prev => ({ ...prev, tts: null }))
         const preset = (data.ttsPresets ?? []).find(row => row.id === id)
         if (!preset) return
-        setForm(prev => ({ ...prev, ttsEndpoint: preset.endpoint, ttsModel: preset.model }))
+        setForm(prev => ({
+          ...prev,
+          ttsEndpoint: preset.endpoint,
+          ttsModel: preset.model,
+          ttsProvider: preset.provider ?? 'mimo',
+          // 换服务商时声线要跟着换，否则会拿 MiMo 的 id 去请求 MiniMax
+          voice: (preset.provider === 'minimax' ? data.minimaxVoices : data.mimoVoices)?.[0]?.id ?? prev.voice,
+        }))
       }
 
       const runTest = async target => {
@@ -3458,7 +6206,7 @@ window.__ModuleLoader__.load({
         try {
           const payload = target === 'image'
             ? { target: 'image', endpoint: form.imageEndpoint, model: form.imageModel, key: keyFor('image') }
-            : { target: 'tts', endpoint: form.ttsEndpoint, model: form.ttsModel, key: keyFor('tts'), voice: form.voice }
+            : { target: 'tts', endpoint: form.ttsEndpoint, model: form.ttsModel, key: keyFor('tts'), voice: form.voice, provider: form.ttsProvider ?? 'mimo', groupId: form.ttsGroupId ?? '' }
           const result = await post('test', payload)
           setTest(prev => ({
             ...prev,
@@ -3474,8 +6222,8 @@ window.__ModuleLoader__.load({
         setError(null)
         try {
           // 每段时长统一按 12–90 秒这一档走，和选题页、服务端口径一致
-          const segmentSeconds = Math.max(12, Math.min(90, Number(form.segmentSeconds) || 40))
-          await post('settings', { settings: { ...form, segmentSeconds } })
+          const segmentSeconds = Math.max(12, Math.min(90, Number(form.segmentSeconds) || 20))
+          await post('settings', { settings: { ...form, segmentSeconds, theme } })
           if (ttsKey.trim()) await post('secrets', { ttsKey: ttsKey.trim() })
           if (imageKey.trim()) await post('secrets', { imageKey: imageKey.trim() })
           await onSaved()
@@ -3518,7 +6266,23 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-tabpanel' },
             tab === 'general'
               ? h('div', { className: 'sd-section' },
-                h('div', { className: 'sd-section-title' }, '回收站'),
+                h('div', { className: 'sd-section-title' }, '外观'),
+                h('div', { className: 'sd-field' },
+                  h('label', null, '界面配色'),
+                  h('div', { className: 'sd-row', style: { gap: 8 } },
+                    h('button', {
+                      className: 'sd-btn', type: 'button',
+                      'data-kind': theme === 'warm' ? 'primary' : 'ghost',
+                      onClick: () => onTheme?.('warm'),
+                    }, '工作台暖调'),
+                    h('button', {
+                      className: 'sd-btn', type: 'button',
+                      'data-kind': theme === 'dsh' ? 'primary' : 'ghost',
+                      onClick: () => onTheme?.('dsh'),
+                    }, '跟随 DSH')),
+                  h('div', { className: 'sd-hint', style: { marginTop: 6 } },
+                    '暖调是墨褐底配暖金强调，跟片子的调性一致；跟随 DSH 用中性深灰底配蓝强调，跟宿主界面一个调子。点一下立即生效，不用保存。')),
+                h('div', { className: 'sd-section-title', style: { marginTop: 18 } }, '回收站'),
                 h('div', { className: 'sd-field' },
                   h('label', null, '保留天数'),
                   h('input', {
@@ -3591,25 +6355,7 @@ window.__ModuleLoader__.load({
                 onChange: event => { setImageKey(event.target.value); setTest(prev => ({ ...prev, image: null })) },
               })),
             imagePreset?.note ? h('div', { className: 'sd-hint', style: { marginTop: 4 } }, imagePreset.note) : null,
-            h('div', { className: 'sd-row', style: { gap: 12, marginTop: 4 } },
-              h('div', { className: 'sd-field', style: { flex: 1 } },
-                h('label', null, '画面风格'),
-                h('select', { className: 'sd-select', value: form.visualStyle, onChange: event => set('visualStyle', event.target.value) },
-                  data.styles.map(row => h('option', { key: row.id, value: row.id }, row.label)))),
-              h('div', { className: 'sd-field', style: { flex: 1 } },
-                h('label', null, '画面比例'),
-                h('select', {
-                  className: 'sd-select', value: `${form.width}x${form.height}`,
-                  onChange: event => {
-                    const [w, hh] = event.target.value.split('x').map(Number)
-                    set('width', w); set('height', hh)
-                    // 生图长边固定 1792，另一条边按画幅推，保证落在本机服务认的档位上
-                    set('imageWidth', hh >= w ? 1024 : 1792)
-                    set('imageHeight', hh >= w ? 1792 : 1024)
-                  },
-                },
-                  h('option', { value: '1080x1920' }, '9:16 竖屏'),
-                  h('option', { value: '1920x1080' }, '16:9 横屏')))),
+            // 画面风格与比例不在这里：它们在新项目弹窗里定、在分镜图页能改，第三处只会让人猜哪一处生效
             h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
               h('button', {
                 className: 'sd-btn', type: 'button',
@@ -3634,10 +6380,16 @@ window.__ModuleLoader__.load({
               })),
             h('div', { className: 'sd-field' },
               h('label', null, '模型'),
-              h('input', {
-                className: 'sd-input', value: form.ttsModel, placeholder: 'mimo-v2.5-tts',
-                onChange: event => { set('ttsModel', event.target.value); setTest(prev => ({ ...prev, tts: null })) },
-              })),
+              ttsModelChoices.length
+                ? h('select', {
+                  className: 'sd-select', value: form.ttsModel,
+                  onChange: event => { set('ttsModel', event.target.value); setTest(prev => ({ ...prev, tts: null })) },
+                }, ttsModelChoices.map(m => h('option', { key: m, value: m }, m)))
+                : h('input', {
+                  className: 'sd-input', value: form.ttsModel, placeholder: 'mimo-v2.5-tts',
+                  onChange: event => { set('ttsModel', event.target.value); setTest(prev => ({ ...prev, tts: null })) },
+                })),
+
             h('div', { className: 'sd-field' },
               h('label', null, `密钥${data.secrets.ttsKey ? '（已配置，留空不改）' : ''}`),
               h('input', {
@@ -3649,12 +6401,13 @@ window.__ModuleLoader__.load({
               h('div', { className: 'sd-field', style: { flex: 1 } },
                 h('label', null, '音色'),
                 h('select', { className: 'sd-select', value: form.voice, onChange: event => set('voice', event.target.value) },
-                  data.voices.map(row => h('option', { key: row.id, value: row.id }, row.label)))),
+                  (form.ttsProvider === 'minimax' ? data.minimaxVoices : data.mimoVoices ?? data.voices)
+                    .map(row => h('option', { key: row.id, value: row.id }, row.label)))),
               h('div', { className: 'sd-field', style: { flex: 1 } },
                 h('label', null, '每段时长（秒）'),
                 h('input', {
                   className: 'sd-input', type: 'number', min: 12, max: 90, value: form.segmentSeconds,
-                  onChange: event => set('segmentSeconds', Math.max(12, Math.min(90, Number(event.target.value) || 40))),
+                  onChange: event => set('segmentSeconds', Math.max(12, Math.min(90, Number(event.target.value) || 20))),
                 }))),
             h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
               h('button', {
@@ -3677,6 +6430,9 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots'],
+      // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
+      // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
+      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage, projectThumb },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

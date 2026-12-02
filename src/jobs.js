@@ -1,7 +1,8 @@
 // 长任务进度：合成、出图、渲染都跑在后台，界面靠轮询看进度。
 // 一个项目同时只允许一个任务在跑——它们都写同一个项目目录，并发只会互相踩。
 // 桌面端与 Web 端是两个 Host 进程、读同一份 state，所以还要一把跨进程的任务锁。
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, utimesSync, writeSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -27,6 +28,8 @@ export function taskOf(itemId) {
 
 /** 跨进程任务锁：项目目录里的 .task.lock；持锁进程已崩或 30 分钟没更新都算陈旧锁。 */
 const TASK_LOCK_STALE_MS = 30 * 60 * 1000
+/** 持锁期间定期续期：任务最长可到 60 分钟，不能只靠一次性 mtime 撑过 TTL。 */
+const TASK_LOCK_HEARTBEAT_MS = 30 * 1000
 /** 锁文件里记机器名：别的机器写的锁看不见它的进程表，只能按 TTL 判。 */
 const LOCK_HOST = hostname()
 
@@ -90,12 +93,13 @@ function acquireTaskLock(itemId, kind) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const handle = openSync(file, 'wx')
+      const token = randomUUID()
       try {
-        writeSync(handle, JSON.stringify({ pid: process.pid, kind, at: new Date().toISOString(), host: LOCK_HOST }))
+        writeSync(handle, JSON.stringify({ pid: process.pid, kind, token, at: new Date().toISOString(), host: LOCK_HOST }))
       } finally {
         closeSync(handle)
       }
-      return { ok: true, file }
+      return { ok: true, file, token }
     } catch (err) {
       if (err?.code !== 'EEXIST') return { ok: true, file: null }
       let info = null
@@ -118,15 +122,41 @@ function acquireTaskLock(itemId, kind) {
 /** 释放锁：只删自己写的那把，防止误删别的进程刚接管的锁。 */
 function releaseTaskLock(lock) {
   if (!lock?.file) return
+  if (lock.timer) clearInterval(lock.timer)
   try {
     const meta = JSON.parse(readFileSync(lock.file, 'utf8'))
-    if (meta?.pid !== process.pid) return
+    if (lock.token ? meta?.token !== lock.token : meta?.pid !== process.pid) return
   } catch {
     // 读不出来（半写状态）也按自己的锁处理
   }
   try {
     rmSync(lock.file, { force: true })
   } catch {}
+}
+
+/**
+ * 任务锁心跳：长任务（出图 60 分钟 / 渲染 45 分钟）期间持续刷新 mtime，
+ * 否则超过 30 分钟 TTL 后另一个 Host 会把它当陈旧锁抢走，两个进程并发写同一项目。
+ * 如果锁已被别人接管（token 变了），立即中止本任务，避免继续写盘。
+ */
+function startTaskHeartbeat(lock, controller) {
+  if (!lock?.file) return null
+  const timer = setInterval(() => {
+    try {
+      const meta = JSON.parse(readFileSync(lock.file, 'utf8'))
+      if (!meta || (lock.token && meta.token !== lock.token)) {
+        clearInterval(timer)
+        controller.abort()
+        return
+      }
+      utimesSync(lock.file, new Date(), new Date())
+    } catch {
+      // 锁文件暂时读不到（被原子替换/删除）：下一拍再看，不在这里 abort
+    }
+  }, TASK_LOCK_HEARTBEAT_MS)
+  timer.unref?.()
+  lock.timer = timer
+  return timer
 }
 
 /** 另一个 Host 进程是否正在跑这个项目（陈旧锁 / 持锁进程已崩都不算）。 */
@@ -150,7 +180,7 @@ export function isBusy(itemId) {
  * @param {number} total - 总数，用于进度条。
  * @param {(api: {report: Function, signal: AbortSignal}) => Promise<any>} runner - 任务体。
  */
-export function startTask(itemId, kind, total, runner) {
+export function startTask(itemId, kind, total, runner, { timeoutMs } = {}) {
   pruneFinished()
   if (isBusy(itemId)) {
     const current = tasks.get(itemId)
@@ -172,14 +202,16 @@ export function startTask(itemId, kind, total, runner) {
     running: true,
     startedAt: new Date().toISOString(),
     finishedAt: null,
+    timedOut: false,
     controller,
   }
   tasks.set(itemId, task)
+  startTaskHeartbeat(lock, controller)
   // 兜底超时：模型卡住时别让任务永远 running，用户会被困住
-  const limit = Number(process.env.PICTURE_DESK_TASK_TIMEOUT_MS || process.env.STORY_DESK_TASK_TIMEOUT_MS) || 20 * 60 * 1000
+  const limit = Number(timeoutMs) || Number(process.env.PICTURE_DESK_TASK_TIMEOUT_MS || process.env.STORY_DESK_TASK_TIMEOUT_MS) || 20 * 60 * 1000
   const watchdog = setTimeout(() => {
     if (task.running) {
-      task.message = '任务超时，已自动停止'
+      task.timedOut = true
       controller.abort()
     }
   }, limit)
@@ -198,9 +230,11 @@ export function startTask(itemId, kind, total, runner) {
       if (controller.signal.aborted) {
         task.running = false
         task.finishedAt = new Date().toISOString()
-        task.error = null
-        task.message = '已停止'
-        return { ok: false, stopped: true }
+        task.error = task.timedOut ? '任务超时，已自动停止' : null
+        task.message = task.timedOut ? task.error : '已停止'
+        return task.timedOut
+          ? { ok: false, timeout: true, error: task.error }
+          : { ok: false, stopped: true }
       }
       task.running = false
       task.finishedAt = new Date().toISOString()
@@ -211,11 +245,13 @@ export function startTask(itemId, kind, total, runner) {
       clearTimeout(watchdog)
       task.running = false
       task.finishedAt = new Date().toISOString()
-      // 用户点了停止就别把 ffmpeg 的中止报错甩给用户看
+      // 用户点了停止就别把 ffmpeg 的中止报错甩给用户看；超时要明确说是超时
       if (controller.signal.aborted) {
-        task.error = null
-        task.message = '已停止'
-        return { ok: false, stopped: true }
+        task.error = task.timedOut ? '任务超时，已自动停止' : null
+        task.message = task.timedOut ? task.error : '已停止'
+        return task.timedOut
+          ? { ok: false, timeout: true, error: task.error }
+          : { ok: false, stopped: true }
       }
       task.error = err?.message ?? String(err)
       task.message = task.error

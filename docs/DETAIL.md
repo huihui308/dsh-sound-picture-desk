@@ -14,11 +14,29 @@
 | 稿子 | 模型写分段旁白，每段配画面描述 | 分段 ≥ 2 |
 | 参考图 | 抽人物/场景锚点，逐张确认 | 锚点全部定稿或没建过 |
 | 旁白 | 逐段 TTS，落 mp3 并读时长 | 每段都有音频 |
-| 分镜图 | 逐段生图，落 png | 每段都有图 |
-| 成片 | 每段「图 + 音」成一个镜头，再拼接 | 有 mp4 |
-| 发布 | 生成小红书 / X 文案、封面与导出包，用户自己上传 | 可导出发布包（文案合规） |
+| 分镜图 | 一句一镜：按句切分、逐句写画面、逐句生图（也可切回一段一图） | 每段每句都有图 |
+| 成片 | 每段按句界拆成无声小镜，段内拼好再套这一段音频，最后全片拼接 | 有 mp4 |
+| 发布 | 生成小红书 / X 文案（X 为 thread）、封面、置顶评论与导出包，用户自己上传 | 可导出发布包（文案合规） |
 
 阶段不是另存的状态，是按分段字段算出来的：一段缺音频就还在「稿子」，全部有音没图是「旁白」，音图都齐是「分镜图」，有 mp4 是「成片」。这样改稿、重配、重出图之后阶段会自动往回退，不会出现「显示成片但其实少了一段音频」。
+
+## 长解说（1.3.0）
+
+基准是 David 点赞的那批 YouTube 历史长解说（Genius History / The Entire War / Stickman Shogun / Ink Explainer）：一句一镜、4–6 秒一换、10 章上下、单一主角贯穿全片。和竖屏短视频不是同一种结构，所以单独一条写稿路径：
+
+写稿拆成两步：先出大纲，界面直接改章节名/秒数/beats，再按大纲扩写。结构模板在 `src/structures.js`，现有 `entireHistory`（通史压缩）/ `ordeal`（第二人称流程）/ `dailyLife`（日常史）/ `thesis`（论点驱动）/ `povLadder`（POV 阶梯）；结构在新建项目时定，生成大纲后只读。
+
+1. **大纲**：模型先给 10–13 章，每章 60–120 秒 + 3–5 条必须讲到的具体事实（人名、年份、数字、器物）；另给一条 `coldOpen`（2–4 条 beats、20–30 秒）。章太少直接报错重试，不写残稿；正片章节只分「目标 - 冷开场秒数」，整片总长仍接近目标。`outline` / `outline/save` / `expand` 三个接口分别负责生成、保存和扩写。
+2. **逐章扩写**：先单独写冷开场（2–4 句、20–30 秒，独立系统提示），再每批 3 章扩写；每章句数按 `chapter.seconds` 的字数/词数预算动态给出（每句 18–30 个汉字 / 英文 10–16 词），句号收尾——句子就是后面的分镜单位。冷开场段落的 `chapter` 是冷开场标题，排在所有正片段前面。
+3. **按句打包成段**：一章按句子预算（4.2 字/秒）打包成 1–2 段，段是 TTS 与时间轴单位；出图仍走一句一镜。
+4. **配图**：风格 `flatExplain`（粗描边、平涂、无渐变）+ `settings.character` 角色锁。角色锁插在风格段之后、内容段之前；句层分镜师提示也带角色锁，并把「下部留给字幕」换成横屏构图。
+5. **体检**：长解说的段是一章，按 4.2 字/秒算预算，不再套短视频 260 字上限；标题放宽到 45 字；一句一镜不再要求段上有 imagePrompt。
+
+入口：新建项目选「长解说」（默认 16:9 / 18 分钟 / 90 秒一章），或选题池勾「长解说」（可选中/英文）出一份带章节骨架的题。选题池支持五种结构（`entireHistory` / `ordeal` / `dailyLife` / `thesis` / `povLadder`）和「系列」模式；系列一次给 8–10 集选题，收进池子时带 `seriesName / seriesFormat / seriesMotif`，候选的 `format / minutes / structure / language` 会带进新建项目。
+
+## 双语派生（P0-B）
+
+源项目必须有 `outline` 且所有 `segments[].shots[].imagePath` 都已出图。`derive` 创建兄弟项目（`derivedFrom` / `derivedMode: 'sharedShots'` / `shotPlan[]`），复制图片，启动 `derive` 任务按索引 1:1 翻译大纲（有冷开场就一起翻译）。`derive/write` 按 `shotPlan` 逐镜写目标语言旁白，每 4 镜打成一个 TTS 段；冷开场镜头的 `chapterIdx = -1`，`outlineChapterFor` 负责取冷开场 beats，排序时自然落在正片前。`shot-text` 允许按镜改词，重算段文字并清该段音频。派生项目拒绝 `segments` 的整段文字写入，避免把共用分镜清掉。
 
 ## 写作约束
 
@@ -33,13 +51,52 @@
 
 原始材料（选题页的「原文」）最多 24000 字进 prompt（`RAW_TEXT_MAX`）：超出的部分不参与写稿，提示词里会告诉模型只用前 24000 字把稿子写完整、不要向用户索要剩余材料。
 
+## 体检（稿子层）
+
+把关原本全在发布层（`publish/rules.js` 管字数、时长、加权长度），稿子错了要等成片才看得见，
+而那时候返工 = 重配音 + 重出图 + 重渲染。体检把判据前移到稿子层。
+
+判据只有一份：`src/checks.js`（纯函数，不读盘、不联网）。三个入口共用它：
+
+| 入口 | 形式 |
+|---|---|
+| 界面 | 稿子页右上角「体检」→ `GET /sound-picture-desk/checks?id=<项目>` |
+| 命令行 | `node scripts/check.js <项目id或标题片段> [--json] [--strict] [--all]` |
+| agent | 直接读上面任一入口的 JSON |
+
+规则（`CHECK_VERSION = 2026-11-30`）：
+
+| code | 级别 | 触发 |
+|---|---|---|
+| `script-empty` | warn | 还没有分段 |
+| `segment-empty` | error | 某段旁白为空 |
+| `segment-length` | warn | 段字数偏离目标 -40%~+45%（短视频按 `expectedSegmentChars`，长解说章段按 `chapterChars`，派生 4 镜 TTS 段按镜头数×每镜目标秒数；英文统一按词数） |
+| `image-prompt` | warn | 某段没有画面描述且还没出图 |
+| `duration` | warn | 估算/实测片长与 `targetMinutes` 差超过 25% |
+| `title-long` | warn | 标题超过 22 字 |
+| `title-hook` | info | 标题没有数字、引语、悬念标点或转折词 |
+| `hype-word` | warn | 标题或旁白命中营销词表（震惊 / 史上最 / 未解之谜…） |
+| `filler-word` | info | 旁白命中万能填充词（众所周知 / 毫无疑问…） |
+| `material-none` | info | 没有原始材料也没有参考视频 |
+| `material-truncated` | info | 材料超过 `RAW_TEXT_MAX`（24000 字），超出部分不进 prompt |
+
+阈值都导出成常量（`LENGTH_RATIO_MIN/MAX`、`DURATION_RATIO`、`TITLE_MAX`），改判据不用翻业务代码。
+
+退出码：`0` 通过（可能有提醒/建议）、`1` 有 error（`--strict` 时 warn 也算失败）、`2` 用法错误或找不到项目。
+
+**没做的**：史料出处检查。项目数据里没有 `source` 字段（只有选题池的 idea 有），所以先用
+`material-none` 代替——「有没有投材料」比「出处写没写」更接近真实风险。要做真正的出处核对，
+得先给项目加来源字段，再把稿子里的年份/人名抽出来逐条对。
+
 ## 通道
 
 - **文案**：DSH 当前默认模型。没有可用模型时写稿会直接报错，不静默降级。
 - **旁白**：MiMo TTS，走 `chat/completions`，旁白放在 assistant 消息里，音频从 `message.audio.data` 以 base64 取回。
 - **画面**：默认本机 Qwen-Image，走 OpenAI 兼容协议（`POST {endpoint}/images/generations`），本机默认 endpoint 是 `http://127.0.0.1:30021/v1`，9 秒一张左右；平台通道同协议（MiniMax `image-01` 例外，走它自己的原生接口，见下）。
 - **装配**：本机 ffmpeg，每镜头优先用检测到的硬件编码器（NVENC / QSV / VideoToolbox / AMF），不可用时回退 libx264；音轨 aac 并补齐到镜头时长（`apad` + `atrim`），否则硬切拼接时音轨首尾相接、画面切点却多出 `SEGMENT_TAIL`，旁白会逐段提前。拼接用 concat demuxer 直接 copy 不重编码；本轮若发生过硬件→CPU 降级，则改为统一重编码拼接，避免混合编码流。
-- **字幕**：按句末标点切成短句，一句话一条 cue，时间按字数占该段音频的比例分配。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
+- **一句一镜的装配**：段内每句先用 `renderShotClip` 出一个无声小镜（帧数由句界量化到 30fps），段内 concat 成无声段视频，再用 `muxSegmentAudio` 把原段 mp3 补齐到 `segmentSpan` 套回去。旁白始终是原来那一条，不逐句重配。
+- **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。中文按 17 个汉字一行；英文复用 `splitSentences` 的切句规则（3.5 / U.S. 不误切），按单词折行、绝不切单词中间，横屏 42 字符/行、竖屏 30 字符/行，并使用 `DejaVu Sans`。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
+- **背景音乐**：`settings.bgm` 只存 `assets/bgm/` 下的裸文件名；`/state` 列出可选文件，`/bgm/<name>` 供试听（拒绝目录穿越）。渲染在字幕压制之后调 `mixBackgroundMusic`：BGM 循环到成片长度、首尾淡入淡出，`bgmDuck` 打开时以旁白轨做 sidechain 自动压低音乐。文件不存在在开渲前直接 400；混音失败保留旁白版成片并写日志。
 
 ## 服务商预设
 
@@ -61,7 +118,7 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 ## 阶段页
 
-六个制作页签对应六个阶段（参考图可选），一次只渲染一个；成片之后另有独立「发布」入口，不占六阶段。完成判定只认产物：①有分段、②每段有文字、③参考图全定稿（没建过算完成）、④每段有音频、⑤每段有图、⑥有成片。默认落在第一个未完成的页。配置按项目存（`item.settings`），覆盖全局设置。
+六个制作页签对应六个阶段（参考图可选），一次只渲染一个；成片之后另有独立「发布」入口，不占六阶段。完成判定只认产物：①有分段、②每段有文字、③参考图全定稿（没建过算完成）、④每段有音频、⑤每段（每句）有图、⑥有成片。默认落在第一个未完成的页。配置按项目存（`item.settings`），覆盖全局设置。
 
 「听 9 种」为每个音色合成同一句话（取第一段前 40 字）写进 `samples/`，界面给每行一个播放器。「看 5 种」用项目立意把五种风格各画一张写进 `samples/`，并排点选。两者都是后台任务，读 `item.samples`。
 
@@ -78,27 +135,43 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 写稿和出图不是一件事，分属「稿子」和「分镜图」两个页签，各自一个后台任务：
 
 - `startScript`（任务 kind `script`）只做三件事：调模型写稿、把新稿原子落盘、清掉旧 `images/` 并立刻重建目录（换稿后旧图不再被引用；先落盘再清图，落盘失败不会把旧图先删掉）。任务总数固定 1，进度条只反映写稿这一步，出图不在这个任务里。
-- 出图是「分镜图」页的独立任务 `startImages`（kind `image`），任务总数 = 本次要出的段数：按分段逐张生成 `s001.png…`，每次写回 `segment.imagePath` 与 `imageAt`。整页出图会重出当前全部段；单段「重出这张」只传该段的 `only`。单段失败（生图请求报错、图片归一化失败）会让整个出图任务停下并报错，已经落盘的图保留、不会丢；模型返回横图不算失败，只写 `segment.error` 提示重出，任务继续。
+- 出图是「分镜图」页的独立任务 `startImages`（kind `image`），任务总数 = 本次真正要出的张数：生成 `s001.png…` / `s001-1.png…`，每次写回 `segment.imagePath` / `shot.imagePath` 与 `imageAt`。整页「补缺图」默认跳过已有图，只画没出过的；「全部重出图」传 `force: true` 才覆盖；单段「重出本段」传该段的 `only`，覆盖该段已有画面。默认 3 路并发；单张遇到 500/限流/超时会退避重试两次。永久失败的那张写 `shot.error`/`segment.error`，本轮继续画完剩下的，最后任务报错；已经落盘的图保留，再点「补缺图」只补失败的几张。模型返回横图不算失败，只提示重出。
 
 ## 参考图（人物锚点）
 
-`item.anchors`：`{id, name, kind: person|scene, desc, candidates[], approved}`。提取一次模型调用，只抽反复出现的角色与主场景，描述用形状写清服制与特征（避免只写朝代名导致画面漂移）。
+`item.anchors`：`{id, name, kind: person|scene, desc, keywords[], candidates[], approved, source: extract|manual|upload}`。来源三条：模型提取、手动只写描述、手动上传照片。描述用形状写清服制与特征（避免只写朝代名导致画面漂移）。
 
-画图走当前生图通道的纯文生图；定稿后 `anchorHint(item)` 把每个已定稿条目的 `name（desc）` 拼进分镜 prompt——**这是文字层一致性，不是图像层**。真图像一致性要 img2img：本机服务自己的原生 `/generate` 接受 multipart 文件字段作参考图，但插件统一走 OpenAI 兼容的 `{endpoint}/images/generations`（不接受参考图），接它需要新增一条 multipart 分支。
+- **文字层**：`anchorHint(item, prompt)` 先找 prompt 里点名的条目（名字或 `keywords`）；点名了就只拼这些，一个都没点名才退回宽匹配（人物词/场景别名）。这样中国守军与日军士兵不会同时出现在一条约束里。
+- **图像层**：`referenceImages(item, prompt, dirs)` 只取 `source: 'upload'` 的定稿照片，且只在 prompt 点名该条时使用，最多 2 张。当前仅本机 Qwen 生效：`images.js` 的 `generateLocalReference` 走原生 `POST {base}/generate`（JSON，`images` 传绝对路径，`return_b64`），不是 OpenAI 兼容端点；失败自动退回纯文生图，不阻断出图。平台通道仍只有文字层。
+- 手动上传通过 `anchors/add`（JSON 里的 data URL，png/jpeg/webp/gif，上限 8MB）落成 `anchors/manual-*.png`，同时作为该条的 `approved`。上传图会强烈影响构图，适合军装/形制必须准确的镜头。
 
 ## 导出
 
 成片页可以把 mp4 和 srt 复制到指定目录（留空则 `~/Downloads`），文件名取项目标题并清掉路径非法字符。
 
+## 发布：YouTube（P0-C）
+
+长解说只出 YouTube；短视频仍出小红书 / X。平台由 `platformsForFormat()` 按体裁决定，`publish.json` 里显式带 `youtube` 的 targets 不会被老归一化吞掉。
+
+- **章节**：`chapterTimeline()` 与 `layoutCues` 共用 `segmentSpan`、转场 overlap、片头/封面 offset；第一章固定 0:00，有片头/封面时补一条 Intro。模型只写描述正文，章节时间戳由 host 注入，避免编时间。
+- **缩略图**：`makeYouTubeCover()` 复用 `renderCoverImage` 出 1280×720，单独存 `publish.coverYoutube`，不覆盖小红书 3:4 封面。
+- **导出**：`exports/<stamp>/youtube/` 带 `video.mp4`、`thumbnail-1280x720.png`、`chapters.txt`、`subtitles.srt`、`copy.md`；README/checklist 提示上传页勾选 Altered content。
+- **校验**：标题 ≤100 字符、描述 ≤5000 字符、标签 3–15 个且合计 ≤500 字符会阻断导出；章节不足 3 条或不是 0:00 只提醒，不挡导出。
+
+## 英文声线
+
+`src/tts.js` 的 `MINIMAX_VOICES_EN` 是 2026-12 从 MiniMax 官方 System Voice ID List 核对过的英文声线（`English_expressive_narrator`、`English_Trustworth_Man`、`English_WiseScholar` 等）。`voicesFor(provider, language)` 按项目语言返回列表；`synthesize` 对 MiniMax 带 `language_boost`，并允许预置以外的 voice id（自定义/克隆声线）。MiMo 未预置英文声线，界面会提示换 MiniMax 或填自定义 id。
+
 ## 发布（V1）
 
 成片之后有独立的「发布」入口，只做发布包，不登录平台：小红书 / X 两个平台。
 
-- 文案：顶部两个平台页签切换，每页「一键生成」只生成当前平台版本；小红书标题 ≤20 字、正文 ≤1000、话题 ≤10，X 单条 ≤280 加权字符（CJK 2、URL 23）。超限自动带反馈重试一次，仍超限在页面标红并挡住导出；模型漏掉某平台时保留该平台旧文案。
+- 文案：顶部两个平台页签切换，每页「一键生成」只生成当前平台版本；小红书标题 ≤20 字、正文 ≤1000、话题 ≤10、置顶评论 ≤1000，X 为主帖 + 回复 thread、每条 ≤280 加权字符（CJK 2、URL 23）。超限自动带反馈重试一次，仍超限在页面标红并挡住导出；模型漏掉某平台时保留该平台旧文案。输入停止约 1 秒自动保存，生成前也会先保存。
+- 素材派生：X 可按分段起点切 ≤60 秒主帖；小红书可把封面 + 分镜说明生成 10 张 3:4 图文卡片。两者都进导出包。
 - 按意见修改：标题 / 正文 / 封面大字可单独提意见，模型只改勾选字段并返回提案，界面对比后采用才写回；已采用的版本可回滚。封面另支持换底图和底部/顶部、字号。
 - 修订记录：`publish.json` 的 `revisions` 保存 before/after、意见、状态（proposed / accepted / rejected / reverted），最多 30 条。
 - 封面：复用 `renderCoverImage()` 出 1080×1440，单独存 `publish.cover`，不覆盖成片首帧的 `item.cover`。
-- 发布包：`projects/<id>/exports/<stamp>/`，每平台一个子目录（video / copy.md，封面有则带），外加 README / checklist / manifest（含 sha256）。先写临时目录再 rename，导出文件用 copy 而不是硬链接，旧包不会随后续重渲染变化。
+- 发布包：`projects/<id>/exports/<stamp>/`，每平台一个子目录（video / copy.md；X 有切片时带 video-60s.mp4；小红书有 cards/、comment.md；封面有则带），外加 README / checklist / manifest（含 sha256）。先写临时目录再 rename，导出文件用 copy 而不是硬链接，旧包不会随后续重渲染变化。
 - 数据：`projects/<id>/publish.json`（独立原子写锁），不写 `state.json`。
 - 导出走媒体路由（`MEDIA_DIRS` 含 `exports`），远程 Web 不依赖本机目录。
 - 任务：文案生成用现有 jobs 队列，kind `publish-copy`，可停止。
@@ -120,11 +193,11 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 ## 已知限制
 
-- 不做口型、不做多轨配乐、不做多角色对白。
+- 不做口型、不做音效库 / 多轨混音（只支持一条 BGM）、不做多角色对白。
 - 一次一个任务；同一项目并发请求返回 409。
 - 画面比例可以在项目里改，但已有图片不会自动重出。
-- 字幕烧录需要系统中文字体；缺字体时压字幕这一步会失败（整次合成报错，上一版成片保留）。只想拿 SRT 就把「字幕压进画面」关掉再合成。
-- 没有逐字时间戳，字幕时间按字数比例估算，不是 TTS 返回的真实对齐。
+- 字幕烧录需要系统字体：中文用 `WenQuanYi Zen Hei`，英文用 `DejaVu Sans`；缺字体时压字幕这一步会失败（整次合成报错，上一版成片保留）。只想拿 SRT 就把「字幕压进画面」关掉再合成。
+- 一句一镜的句界是「静音检测 + 句长权重」推断的，不是 TTS 返回的逐字时间戳；个别句子可能早/晚 0.2–0.5 秒，但每次切换都落在停顿里。一段一图的老项目仍按字数比例估字幕。
 - 发布只生成发布包，不登录平台、不代发。
 
 ## 字幕时间轴
@@ -137,7 +210,7 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 | 转场 `xfade` 相邻两段重叠 | 每处缩短 `fadeSeconds` | 每段之后 `cursor -= overlap` |
 | 片头标题卡 | 整片后移 `INTRO_SECONDS` | 所有时间戳 `+ offset` |
 
-`renderShot` 和 `layoutCues` 共用 `segmentSpan()`，任何一处改口径必须同步改另一处。
+`renderShot`/`renderShotClip` 和 `layoutCues` 共用 `segmentSpan()`，任何一处改口径必须同步改另一处。一句一镜的段在合成前用 `probePauses` + `planCuts` 算一次句界，合成和字幕共用这份结果。
 
 历史 bug：早期 `layoutCues` 只按 `audioSecs` 累加，没算 0.25 秒尾巴——
 23 段的项目字幕会提前 5.75 秒，表现为「后面字幕比旁白快」。

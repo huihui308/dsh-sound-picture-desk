@@ -100,6 +100,12 @@ export async function chatTurn(ctx, store, body) {
     return { reply, applied: 0, segments: [] }
   }
 
+  // 派生项目的分镜与图片来自源项目，整段改文字会把 shots/images 清掉；必须走分镜稿编辑器
+  if (item.derivedMode === 'sharedShots'
+    && proposed.some(row => row && typeof row.text === 'string' && row.text.trim())) {
+    throw Object.assign(new Error('派生项目按镜改词，请用分镜稿编辑器'), { status: 400 })
+  }
+
   // 只改给了 id 且确实变了的那几段；没提到的段不动，已有音画按需作废
   const applied = []
   const { state: next } = await store.mutate(draft => {
@@ -119,11 +125,24 @@ export async function chatTurn(ctx, store, body) {
           // 文字变了，旧音频对不上，作废等重配
           seg.audioPath = null
           seg.audioSecs = 0
+          // 一句一镜的句界/字幕来自 shots，必须一起作废，否则新配音配旧字幕
+          seg.shots = []
+          seg.imagePath = null
+          seg.imageAt = null
+          seg.imageSize = null
+          seg.imageLocked = false
         }
         if (promptChanged) {
+          // 一句一镜的提示词在 shot 层，段级 imagePrompt 改了不会生效；让用户去分镜图页逐句重出
+          if ((seg.shots ?? []).length) {
+            throw Object.assign(new Error('这段是一句一镜，画面描述请到分镜图页逐句重出'), { status: 400 })
+          }
           seg.imagePrompt = prompt
           // 画面描述变了，旧图不一定还合适，标记失效但保留文件，由用户决定重出
           seg.imagePath = null
+          seg.imageAt = null
+          seg.imageSize = null
+          seg.imageLocked = false
         }
         seg.error = null
         applied.push(seg.idx + 1)

@@ -69,6 +69,43 @@ test('layoutCues/buildSrt/buildAss 时间轴 = 量化 span 累加 - overlap + of
   assert.match(ass, /PlayResY: 1920/)
 })
 
+test('英文字幕：U.S. 缩写不拆成两条 cue', () => {
+  const srt = buildSrt([{ text: 'The U.S. economy changed.', audioSecs: 6 }], { language: 'en' })
+  assert.equal((srt.match(/-->/g) ?? []).length, 1, srt)
+})
+
+test('一句一镜的中文长句在 ASS 里按行宽硬切，不会横向溢出', () => {
+  const text = '我们需要认真思考这个问题因为它关系到每一个人的未来'
+  const ass = buildAss([{
+    audioSecs: 8,
+    shots: [{ text, start: 0, end: 8 }],
+  }], { width: 1080, height: 1920, language: 'zh' })
+  const rendered = [...ass.matchAll(/^Dialogue: 0,[^,]+,([^,]+),Default,,0,0,0,,(.*)$/gm)]
+    .flatMap(row => row[2].split('\\N'))
+  assert.ok(rendered.length > 1, '长句应折成多行')
+  for (const line of rendered) assert.ok([...line].length <= 17, `字幕行超过 17 字：${line}`)
+  assert.equal(rendered.join(''), text)
+})
+
+test('一句一镜：有 shots 时字幕直接用句界，不再按字数比例切', () => {
+  const segments = [{
+    text: '第一句。第二句更长一些。',
+    audioSecs: 4,
+    shots: [
+      { text: '第一句。', start: 0, end: 1.5 },
+      { text: '第二句更长一些。', start: 1.5, end: 4 },
+    ],
+  }]
+  const cues = layoutCues(segments, 17, { offset: 2 })
+  assert.equal(cues.length, 2)
+  assert.ok(Math.abs(cues[0].start - 2) < 1e-9)
+  assert.ok(Math.abs(cues[0].end - 3.5) < 1e-9)
+  assert.ok(Math.abs(cues[1].start - 3.5) < 1e-9)
+  assert.ok(Math.abs(cues[1].end - 6) < 1e-9)
+  const srt = buildSrt(segments, { offset: 2 })
+  assert.match(srt, /第一句。\n\n2\n00:00:03,500 --> 00:00:06,000\n第二句更长一些。/)
+})
+
 test('XFADE_PRESETS 只收 xfade 支持的说书转场', () => {
   assert.ok(XFADE_PRESETS instanceof Set)
   for (const id of ['fade', 'fadeblack', 'dissolve', 'wipeleft', 'wiperight', 'circleopen', 'circleclose', 'smoothleft']) {

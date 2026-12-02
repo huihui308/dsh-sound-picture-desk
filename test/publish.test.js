@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   weightedLength, validateCopy, validateVideo, normalizeTargets, normalizePublish,
-  sanitizeVariant, composeCopy, countVariant, formatDuration, formatBytes, variantIsEmpty,
+  sanitizeVariant, composeCopy, countVariant, clipWindow, formatDuration, formatBytes, variantIsEmpty,
+  platformsForFormat, youtubeDescription,
 } from '../src/publish/rules.js'
 
 test('X 加权长度按官方口径', () => {
@@ -92,6 +93,56 @@ test('目标平台归一化', () => {
   assert.deepEqual(normalizeTargets('x'), ['xiaohongshu', 'x'])
 })
 
+test('YouTube：标题/描述/标签阻断，章节只提醒', () => {
+  const chapters = [{ title: 'Intro', start: 0 }, { title: '第一章', start: 60 }, { title: '第二章', start: 130 }]
+  const good = validateCopy('youtube', {
+    title: 'Long History', description: 'Body text', tags: ['a', 'b', 'c'], alteredContent: true,
+  }, { chapters })
+  assert.equal(good.find(row => row.id === 'title').state, 'ok')
+  assert.equal(good.find(row => row.id === 'description').state, 'ok')
+  assert.equal(good.find(row => row.id === 'tags').state, 'ok')
+  assert.equal(good.find(row => row.id === 'chapters').state, 'ok')
+  const bad = validateCopy('youtube', { title: 'x'.repeat(101), description: '', tags: [] }, { chapters: [] })
+  assert.equal(bad.find(row => row.id === 'title').state, 'error')
+  assert.equal(bad.find(row => row.id === 'description').state, 'error')
+  assert.equal(bad.find(row => row.id === 'chapters').state, 'warn')
+})
+
+test('YouTube：描述自动拼章节与 AI 披露', () => {
+  const chapters = [{ title: 'Intro', start: 0 }, { title: '第一章', start: 65 }]
+  const text = composeCopy('youtube', {
+    title: 'T', description: 'Body', tags: ['a'], alteredContent: true,
+  }, { chapters, language: 'en' })
+  assert.match(text, /Body/)
+  assert.match(text, /Chapters/)
+  assert.match(text, /0:00 Intro/)
+  assert.match(text, /1:05 第一章/)
+  assert.match(text, /AI-generated/)
+  assert.equal(youtubeDescription({ description: 'B', alteredContent: false }, { chapters: [], language: 'zh' }), 'B')
+})
+
+test('YouTube：计数、清洗与空值', () => {
+  const chapters = [{ title: 'Intro', start: 0 }]
+  const count = countVariant('youtube', { title: 'T', description: 'Body', tags: ['a', 'b'] }, { chapters })
+  assert.equal(count.title, 1)
+  assert.equal(count.tags, 2)
+  assert.equal(count.chapters, 1)
+  assert.deepEqual(sanitizeVariant('youtube', { title: 'T', description: 'B', tags: ['#a', 'a', 'b'], alteredContent: false }).tags, ['a', 'b'])
+  assert.equal(sanitizeVariant('youtube', { title: 'T', description: 'B', tags: [], alteredContent: false }).alteredContent, false)
+  assert.equal(variantIsEmpty('youtube', { title: '', description: '' }), true)
+  assert.equal(variantIsEmpty('youtube', { title: '', description: 'B' }), false)
+})
+
+test('平台按体裁分流；YouTube 的 publish.json 不被吞掉', () => {
+  assert.deepEqual(platformsForFormat('long'), ['youtube'])
+  assert.deepEqual(platformsForFormat('short'), ['xiaohongshu', 'x'])
+  assert.deepEqual(normalizeTargets(['youtube'], ['youtube']), ['youtube'])
+  assert.deepEqual(normalizeTargets([], ['youtube']), ['youtube'])
+  const publish = normalizePublish({ targets: ['youtube'], variants: { youtube: { title: 'T', description: 'B' } } })
+  assert.deepEqual(publish.targets, ['youtube'])
+  assert.equal(publish.variants.youtube.title, 'T')
+})
+
 test('publish.json 空输入也能得到完整结构', () => {
   const empty = normalizePublish(null)
   assert.equal(empty.schemaVersion, 1)
@@ -114,8 +165,55 @@ test('复制文案按平台拼接', () => {
 })
 
 test('计数与格式化', () => {
-  assert.deepEqual(countVariant('xiaohongshu', { title: '标题', body: '正文', tags: ['a'] }), { title: 2, body: 2, tags: 1 })
+  assert.deepEqual(countVariant('xiaohongshu', { title: '标题', body: '正文', tags: ['a'] }), { title: 2, body: 2, tags: 1, comment: 0 })
   assert.equal(countVariant('x', { text: '中' }).weighted, 2)
+  assert.deepEqual(countVariant('x', { posts: ['中', 'abc'] }), { weighted: 3, total: 5, posts: [2, 3], count: 2 })
   assert.equal(formatDuration(141), '2:21')
   assert.equal(formatBytes(12.4 * 1024 * 1024), '12.4 MB')
+})
+
+test('X thread：老 text 归一成一条，新 posts 逐条校验', () => {
+  assert.deepEqual(sanitizeVariant('x', { text: '旧单条' }), { text: '旧单条', posts: ['旧单条'] })
+  assert.deepEqual(sanitizeVariant('x', { posts: ['主帖', '回复 1'] }), { text: '主帖', posts: ['主帖', '回复 1'] })
+  // 空回复是用户刚加出来的占位，保存时不能吞掉
+  assert.deepEqual(sanitizeVariant('x', { posts: ['主帖', ''] }), { text: '主帖', posts: ['主帖', ''] })
+  const legacy = normalizePublish({ variants: { x: { text: '旧单条' } } })
+  assert.deepEqual(legacy.variants.x.posts, ['旧单条'])
+  const rows = validateCopy('x', { posts: ['中'.repeat(140), '中'.repeat(141)] })
+  assert.equal(rows.find(row => row.id === 'post-0').state, 'ok')
+  assert.equal(rows.find(row => row.id === 'post-1').state, 'error')
+  assert.equal(validateCopy('x', { posts: ['主帖', ''] }).find(row => row.id === 'post-1').state, 'error')
+  assert.match(composeCopy('x', { posts: ['主帖', '回复'] }), /【主帖】[\s\S]*【回复 1】/)
+})
+
+test('X 主帖切片窗口：按片长夹住，最多 60 秒', () => {
+  assert.deepEqual(clipWindow(771.5, 0, 60), { start: 0, secs: 60 })
+  assert.deepEqual(clipWindow(30, 0, 60), { start: 0, secs: 30 })
+  assert.deepEqual(clipWindow(100, 95, 60), { start: 95, secs: 5 })
+  assert.deepEqual(clipWindow(0, 0, 60), { start: 0, secs: 0 })
+})
+
+test('clip 与 cards 字段可归一化', () => {
+  const publish = normalizePublish({
+    clip: { path: 'clips/x-main-60s.mp4', start: 5, secs: 60 },
+    cards: [
+      { path: 'covers/01.png', title: '封面', kind: 'cover' },
+      { path: 'covers/02.png', title: '第一幕', kind: 'segment' },
+    ],
+  })
+  assert.equal(publish.clip.path, 'clips/x-main-60s.mp4')
+  assert.equal(publish.cards.length, 2)
+  assert.equal(publish.cards[0].kind, 'cover')
+})
+
+test('小红书置顶评论：长度校验，正文提到但没写时给 warn', () => {
+  assert.equal(sanitizeVariant('xiaohongshu', { title: 't', body: 'b', comment: '  装法  ' }).comment, '装法')
+  const warn = validateCopy('xiaohongshu', {
+    title: '题目', body: '装法见置顶评论', tags: [], comment: '',
+  })
+  assert.equal(warn.find(row => row.id === 'comment').state, 'warn')
+  const over = validateCopy('xiaohongshu', {
+    title: '题目', body: '正文', tags: [], comment: '字'.repeat(1001),
+  })
+  assert.equal(over.find(row => row.id === 'comment').state, 'error')
 })

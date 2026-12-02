@@ -2,7 +2,8 @@
 // 只用 ffmpeg/ffprobe，全部走 execFile（不经 shell），路径里的空格和引号不会出事。
 import { execFile } from 'node:child_process'
 
-import { CPU_ENCODER_ARGS, encoderArgsSync, isHardwareBroken, isHardwareEncoderFailure, markHardwareBroken, resolveEncoder } from './encoders.js'
+import { CPU_ENCODER_ARGS, encoderArgsSync, encoderIdSync, isHardwareBroken, isHardwareEncoderFailure, markHardwareBroken, resolveEncoder } from './encoders.js'
+import { splitSentences } from './sentences.js'
 import { mkdir, rm, writeFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -61,6 +62,39 @@ async function probeStreamDuration(file) {
   return probeDuration(file)
 }
 
+/**
+ * 读一段音频里的静音区间。一句一镜靠它把图片切换点放到停顿处，而不是按字数硬切。
+ * 解析失败返回空数组：调用方会退回按字数分配，不会让整片失败。
+ */
+export async function probePauses(file, { noise = '-35dB', min = 0.12 } = {}) {
+  try {
+    const { stderr } = await run(FFMPEG, [
+      '-hide_banner', '-nostats', '-i', file,
+      '-af', `silencedetect=noise=${noise}:d=${min}`,
+      '-f', 'null', '-',
+    ], { timeout: 60_000 })
+    const rows = []
+    let start = null
+    for (const line of String(stderr).split('\n')) {
+      const begin = /silence_start: ([\d.]+)/.exec(line)
+      if (begin) start = Number(begin[1])
+      const end = /silence_end: ([\d.]+)/.exec(line)
+      if (end && start !== null) {
+        rows.push({ start, end: Number(end[1]) })
+        start = null
+      }
+    }
+    if (start !== null) {
+      const total = await probeDuration(file)
+      if (total > start) rows.push({ start, end: total })
+    }
+    return rows
+  } catch {
+    return []
+  }
+}
+
+
 function even(value) {
   const n = Math.round(value)
   return n % 2 === 0 ? n : n + 1
@@ -71,7 +105,51 @@ function even(value) {
  * kenBurns 打开时做极缓慢推近，让静图不死板。
  */
 /**
- * 片头标题卡：交给 HyperFrames 用 HTML 渲染，能做文字动画和排版。
+ * 片头标题卡的 HTML。抽成纯函数便于测试。
+ * 动画全部用 CSS keyframes，不要引用任何外网脚本：渲染时若外网不通，
+ * 脚本加载失败会让 HyperFrames 判整条片头失败，用户只看到「片头跳过」。
+ */
+export function buildIntroHtml({ title, subtitle, width, height, seconds = 3 }) {
+  const w = even(width)
+  const h = even(height)
+  const safeTitle = escapeHtml(title || '')
+  const safeSub = escapeHtml(subtitle || '')
+  return `<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
+  #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 42%, #1b2430 0%, #0a0e14 68%);font-family:"Noto Serif CJK SC",serif}
+  #card{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  h1{color:#e9d6a9;font-size:${Math.round(w * 0.096)}px;line-height:1.16;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
+    text-shadow:0 0 34px rgba(233,214,169,.28);opacity:0;
+    animation:t-in 1.1s ease-out .15s forwards}
+  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.03)}px 0;
+    animation:r-in 1s ease-in-out .5s forwards}
+  p{color:#8b97a5;font-size:${Math.round(w * 0.023)}px;line-height:1.7;margin:0;padding:0 ${Math.round(w * 0.12)}px;letter-spacing:${Math.round(w * 0.004)}px;opacity:0;
+    animation:s-in .9s ease .8s forwards}
+  @keyframes t-in{to{opacity:1;transform:translateY(-6px)}}
+  @keyframes r-in{to{width:${Math.round(w * 0.52)}px}}
+  @keyframes s-in{to{opacity:1}}
+  /* HyperFrames 按最长动画决定片长；补一条不可见的动画撑到目标秒数，
+     否则渲染出来的片子只到标题动画结束（约 1.7 秒） */
+  #pad{position:absolute;inset:0;pointer-events:none;animation:pad ${seconds}s linear forwards}
+  @keyframes pad{from{opacity:.001}to{opacity:.001}}
+</style></head>
+<body>
+<div id="stage" data-composition-id="intro" data-start="0" data-width="${w}" data-height="${h}">
+  <div id="pad"></div>
+  <div id="card" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">
+    <h1 id="t">${safeTitle}</h1>
+    <div id="r" class="rule"></div>
+    <p id="s">${safeSub}</p>
+  </div>
+</div>
+</body></html>`
+}
+
+/**
+ * 片头标题卡：交给 HyperFrames 用 HTML 渲染。
  * 它依赖 npx 拉包，装不上就抛错，由调用方降级成「不做片头」。
  */
 export async function renderIntroCard({ title, subtitle, workDir, output, width, height, seconds = 3, signal }) {
@@ -80,36 +158,7 @@ export async function renderIntroCard({ title, subtitle, workDir, output, width,
   const projectDir = join(workDir, 'intro')
   const compDir = join(projectDir, 'compositions')
   await mkdir(compDir, { recursive: true })
-  const safeTitle = escapeHtml(title || '')
-  const safeSub = escapeHtml(subtitle || '')
-  const html = `<!doctype html>
-<html lang="zh"><head><meta charset="utf-8">
-<style>
-  html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
-  #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    background:radial-gradient(circle at 50% 42%, #1b2430 0%, #0a0e14 68%);font-family:"Noto Serif CJK SC",serif}
-  h1{color:#e9d6a9;font-size:${Math.round(w * 0.098)}px;margin:0;letter-spacing:${Math.round(w * 0.012)}px;
-    text-shadow:0 0 34px rgba(233,214,169,.28);opacity:0}
-  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);margin:${Math.round(h * 0.028)}px 0}
-  p{color:#8b97a5;font-size:${Math.round(w * 0.026)}px;margin:0;letter-spacing:${Math.round(w * 0.004)}px;opacity:0}
-</style></head>
-<body>
-<div id="stage" data-composition-id="intro" data-start="0" data-width="${w}" data-height="${h}">
-  <h1 id="t" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">${safeTitle}</h1>
-  <div id="r" data-start="0" data-duration="${seconds}" data-track-index="1" class="rule"></div>
-  <p id="s" class="clip" data-start="0" data-duration="${seconds}" data-track-index="2">${safeSub}</p>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
-<script>
-  const tl = gsap.timeline({ paused: true });
-  tl.to('#t', { opacity: 1, y: -6, duration: 1.1, ease: 'power2.out' }, 0.15)
-    .to('#r', { width: ${Math.round(w * 0.52)}, duration: 1.0, ease: 'power2.inOut' }, 0.5)
-    .to('#s', { opacity: 1, duration: 0.9 }, 0.8)
-    // 把时间轴撑到目标时长，否则渲染出来的片子只有动画那么长
-    .set({}, {}, ${seconds});
-  window.__timelines = { intro: tl };
-</script>
-</body></html>`
+  const html = buildIntroHtml({ title, subtitle, width, height, seconds })
   await writeFile(join(compDir, 'intro.html'), html, 'utf8')
   const raw = join(workDir, 'intro-raw.mp4')
   try {
@@ -150,6 +199,17 @@ const GRADES = {
   warm: 'eq=gamma_r=1.06:gamma_g=1.01:gamma_b=0.94:saturation=1.05',
   cool: 'eq=gamma_r=0.94:gamma_g=1.0:gamma_b=1.06:saturation=0.98',
   film: 'eq=contrast=1.08:saturation=.9:gamma_r=1.03:gamma_b=1.02,vignette=PI/5',
+}
+
+/**
+ * 全局 latch 让这版实际走 CPU，但缓存编码器仍是硬件：必须记账，
+ * 否则 TTL 过期后拼接会误用 -c copy，成片混入两种编码流。
+ */
+function noteGlobalCpuFallback(onHardwareFallback) {
+  if (!isHardwareBroken() || encoderIdSync() === 'libx264') return
+  try {
+    onHardwareFallback?.()
+  } catch {}
 }
 
 export async function renderShot({ image, audio, output, seconds, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
@@ -202,6 +262,8 @@ export async function renderShot({ image, audio, output, seconds, width, height,
     '-movflags', '+faststart',
     output,
   )
+  // 开始时就处于全局降级窗口（别的项目刚把硬件标记成坏）：这版也要记入混编码
+  noteGlobalCpuFallback(onHardwareFallback)
   try {
     await run(FFMPEG, args, { signal })
   } catch (err) {
@@ -236,6 +298,92 @@ export async function renderShot({ image, audio, output, seconds, width, height,
 }
 
 /**
+ * 一句一镜的单镜：只出画面，不带音轨。同段的多句先各自成片，拼好再整体套上段音频。
+ * 时长按帧给，句界量化到整帧后不会和字幕差半帧。
+ */
+export async function renderShotClip({ image, output, frames, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
+  await resolveEncoder()
+  const w = even(width)
+  const h = even(height)
+  const count = Math.max(2, Math.round(Number(frames) || 2))
+  const mode = motion || (kenBurns === false ? 'none' : 'zoom-in')
+  const gradeFilter = GRADES[grade] ?? null
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-framerate', '30', '-i', image]
+
+  if (mode === 'none') {
+    const vf = [
+      `scale=${w}:${h}:force_original_aspect_ratio=increase`,
+      `crop=${w}:${h}`,
+      gradeFilter,
+      'format=yuv420p',
+    ].filter(Boolean).join(',')
+    args.push('-vf', vf)
+  } else {
+    // 每镜固定推近 7%：短句 2 秒和长句 8 秒的运镜速度一致，不会短句几乎不动
+    const inc = 0.07 / count
+    const maxZoom = 1 + inc * count
+    const z = mode === 'zoom-out'
+      ? `'if(eq(on,0),${maxZoom.toFixed(4)},max(zoom-${inc.toFixed(7)},1.001))'`
+      : `'min(zoom+${inc.toFixed(7)},${maxZoom.toFixed(4)})'`
+    const vf = [
+      `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase`,
+      `crop=${w * 2}:${h * 2}`,
+      `zoompan=z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${count}:s=${w}x${h}:fps=30`,
+      gradeFilter,
+      'format=yuv420p',
+    ].filter(Boolean).join(',')
+    args.push('-vf', vf)
+  }
+
+  args.push(...encoderArgsSync(), '-r', '30', '-frames:v', String(count), '-an', output)
+  noteGlobalCpuFallback(onHardwareFallback)
+  try {
+    await run(FFMPEG, args, { signal })
+  } catch (err) {
+    if (!isHardwareEncoderFailure(err?.message)) throw err
+    markHardwareBroken(err?.message)
+    try {
+      onHardwareFallback?.()
+    } catch {}
+    await run(FFMPEG, swapToCpuEncoder(args), { signal })
+  }
+  return output
+}
+
+/** 把硬件编码参数换成 CPU：与 renderShot 的降级走同一套替换规则。 */
+function swapToCpuEncoder(args) {
+  const rebuilt = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '-c:v') {
+      rebuilt.push(...CPU_ENCODER_ARGS)
+      i += 1
+      while (i + 1 < args.length && ['-preset', '-cq', '-global_quality', '-q:v', '-b:v', '-maxrate', '-bufsize', '-quality', '-qp_i', '-qp_p'].includes(args[i + 1])) i += 2
+      continue
+    }
+    rebuilt.push(args[i])
+  }
+  return rebuilt
+}
+
+/** 把同段多句的无声镜头拼好，再套上这一段的旁白（补齐到段长）。 */
+export async function muxSegmentAudio({ video, audio, output, seconds, signal }) {
+  const duration = segmentSpan(seconds)
+  const pad = `apad=whole_dur=${duration.toFixed(6)},atrim=duration=${duration.toFixed(6)}`
+  await run(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', video, '-i', audio,
+    '-map', '0:v', '-map', '1:a',
+    '-c:v', 'copy',
+    '-af', pad,
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    '-t', duration.toFixed(6),
+    '-movflags', '+faststart',
+    output,
+  ], { signal })
+  return output
+}
+
+/**
  * 带淡入淡出的拼接：xfade 必须重编码，所以只在用户开了转场时走这条。
  * 逐段两两合并，避免一次性塞几十个输入。
  */
@@ -260,6 +408,20 @@ export const XFADE_PRESETS = new Set([
   'fade', 'fadeblack', 'dissolve', 'wipeleft', 'wiperight', 'circleopen', 'circleclose', 'smoothleft',
 ])
 
+/**
+ * 转场拼接：先切片，再转场，最后无损串起来。
+ *
+ * 早先的写法是「一次 filter_complex 把 n 路输入串成 xfade 链」。镜头一多，
+ * ffmpeg 得把所有 1080p 流同时解码进内存等 framesync：实测 40 路输入 0.02×–0.12×，
+ * 5 GB 内存、700 多个线程，390 秒的片子要跑将近一小时，最后被任务看门狗砍断。
+ *
+ * 现在改成三段式，每个 ffmpeg 只吃 1–2 路输入：
+ *   1) 每镜正文单独切出来（去掉末尾转场窗口），重编码一次；
+ *   2) 每对相邻镜头单独渲一个 fadeSeconds 的转场窗口；
+ *   3) 正文、转场交替排好，concat demuxer 直接 copy 拼成整片。
+ * 切片和转场互相独立，没有共享输入的隐式 split——上一版在一条图里给同一输入
+ * 做 head/body/tail 三个 trim，ffmpeg 会在第二个转场上死锁。
+ */
 export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds = 0.4, transition = 'fade', signal } = {}) {
   const kind = XFADE_PRESETS.has(transition) ? transition : 'fade'
   if (!shotPaths.length) throw new Error('没有可拼接的镜头')
@@ -268,60 +430,96 @@ export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds =
     return output
   }
 
-  // 早先的写法是「逐段两两合并」：第 i 次要重编码前 i 段，n 段就是 O(n²)，
-  // 23 段等于把整片重编码二十多遍。现在改成一次 filter_complex 把 n 段串起来，
-  // 只编码一遍。
   const durations = []
   for (const file of shotPaths) durations.push(await probeStreamDuration(file))
   if (durations.some(secs => !secs)) throw new Error('读不出镜头时长，没法排转场时间轴')
   const withAudio = await hasAudioStream(shotPaths[0])
 
-  const args = ['-y', '-hide_banner', '-loglevel', 'error']
-  for (const file of shotPaths) args.push('-i', file)
+  // 转场窗口不能吃穿最短的镜头：真遇到超短镜头就整体收窄，避免切出负长度。
+  const fade = Math.min(fadeSeconds, Math.min(...durations) * 0.4)
+  if (!(fade > 0)) throw new Error('转场时长比整片还长，没法拼接')
 
-  const chains = []
-  let last = '[0:v]'
-  let elapsed = durations[0]
-  for (let i = 1; i < shotPaths.length; i += 1) {
-    const out = `[v${i}]`
-    // 向下取整到微秒：offset + fade 必须落在前一段的真实时长内，向上取整会让 xfade 多吐一帧
-    const offset = Math.floor(Math.max(0, elapsed - fadeSeconds) * 1e6) / 1e6
-    chains.push(`${last}[${i}:v]xfade=transition=${kind}:duration=${fadeSeconds}:offset=${offset.toFixed(6)},format=yuv420p${out}`)
-    last = out
-    // 下一段的起点要在重叠之后继续累加
-    elapsed = offset + durations[i]
+  const pieceDir = join(workDir, 'fade')
+  await rm(pieceDir, { recursive: true, force: true })
+  await mkdir(pieceDir, { recursive: true })
+
+  const pieces = []
+  for (let i = 0; i < shotPaths.length; i += 1) {
+    const tag = String(i + 1).padStart(3, '0')
+    const body = join(pieceDir, `body-${tag}.mp4`)
+    // 每段转场会吃掉「前镜末尾 fade 秒」和「后镜开头 fade 秒」；首镜没有前镜、
+    // 尾镜没有后镜，所以正文只在内侧各让出 fade 秒，总长才等于 Σdur − (n−1)·fade。
+    const start = i === 0 ? 0 : fade
+    const end = i === shotPaths.length - 1 ? durations[i] : durations[i] - fade
+    await renderBodyPiece(shotPaths[i], body, start, end, withAudio, signal)
+    pieces.push(body)
+    if (i < shotPaths.length - 1) {
+      const trans = join(pieceDir, `trans-${tag}.mp4`)
+      await renderTransitionPiece(shotPaths[i], shotPaths[i + 1], durations[i], trans, kind, fade, withAudio, signal)
+      pieces.push(trans)
+    }
   }
 
-  if (withAudio) {
-    // 镜头里的音轨只有旁白本身那么长，视频却多了 SEGMENT_TAIL；不补齐的话
-    // acrossfade 按音轨长度串接，每段旁白会比画面提前 0.25 秒、越往后差越多。
-    // 先把每条音轨补静音/截断到该镜头的视频时长（和 xfade 用同一份 durations），
-    // 再串 acrossfade，音轨总长和每段起点就自动和视频一致了。
-    const padAudio = index => {
-      const dur = durations[index].toFixed(6)
-      return `apad=whole_dur=${dur},atrim=duration=${dur}`
-    }
-    chains.push(`[0:a]${padAudio(0)}[a0p]`)
-    let audioLast = '[a0p]'
-    for (let i = 1; i < shotPaths.length; i += 1) {
-      const out = `[a${i}]`
-      chains.push(`[${i}:a]${padAudio(i)}[a${i}p]`)
-      chains.push(`${audioLast}[a${i}p]acrossfade=d=${fadeSeconds}:c1=tri:c2=tri${out}`)
-      audioLast = out
-    }
-    args.push('-filter_complex', chains.join(';'), '-map', last, '-map', audioLast,
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
-  } else {
-    args.push('-filter_complex', chains.join(';'), '-map', last)
+  const listFile = join(pieceDir, 'concat.txt')
+  await writeFile(listFile, `${pieces.map(path => `file '${path.replace(/'/g, "'\\''")}'`).join('\n')}\n`, 'utf8')
+  const concatArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy']
+  if (withAudio) concatArgs.push('-c:a', 'copy')
+  concatArgs.push('-movflags', '+faststart', output)
+  try {
+    await run(FFMPEG, concatArgs, { signal })
+  } catch (err) {
+    if (signal?.aborted) throw err
+    // 切片参数有细微差异时 copy 会拼不起来（时间基/编码参数不完全一致），退回统一重编码。
+    const reencode = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile,
+      ...encoderArgsSync(), '-r', '30']
+    if (withAudio) reencode.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+    else reencode.push('-an')
+    reencode.push('-movflags', '+faststart', output)
+    await run(FFMPEG, reencode, { signal })
   }
-
-  // 映射了音轨后，ffmpeg 可能因为音轨末尾多出几个采样而给视频补一帧；
-  // 用「各段时长和 - 转场重叠」的理论总长收口，保证音轨和视频严格等长。
-  const total = durations.reduce((sum, secs) => sum + secs, 0) - (shotPaths.length - 1) * fadeSeconds
-  if (total <= 0) throw new Error('转场时长比整片还长，没法拼接')
-  args.push(...encoderArgsSync(), '-r', '30', '-t', total.toFixed(6), '-movflags', '+faststart', output)
-  await run(FFMPEG, args, { signal })
   return output
+}
+
+/** 切出单个镜头的正文段（首尾各让出转场窗口内侧的那一段），重编码成统一参数。 */
+async function renderBodyPiece(input, output, startSecs, endSecs, withAudio, signal) {
+  // trim/atrim 的 end 是绝对时间轴，别传成长度
+  const start = startSecs.toFixed(6)
+  const end = endSecs.toFixed(6)
+  const secs = (endSecs - startSecs).toFixed(6)
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', input,
+    '-vf', `trim=start=${start}:end=${end},setpts=PTS-STARTPTS,format=yuv420p`]
+  if (withAudio) args.push('-af', `atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS`)
+  args.push(...encoderArgsSync(), '-r', '30')
+  if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+  else args.push('-an')
+  args.push('-t', secs, '-movflags', '+faststart', output)
+  await run(FFMPEG, args, { signal, timeout: 10 * 60 * 1000 })
+}
+
+/** 渲一个转场窗口：前镜末尾 fade 秒 与 后镜开头 fade 秒 做 xfade。 */
+async function renderTransitionPiece(prev, next, prevDur, output, kind, fade, withAudio, signal) {
+  const f = fade.toFixed(6)
+  const start = Math.max(0, prevDur - fade).toFixed(6)
+  const chains = [
+    `[0:v]trim=start=${start}:duration=${f},setpts=PTS-STARTPTS[v0]`,
+    `[1:v]trim=start=0:duration=${f},setpts=PTS-STARTPTS[v1]`,
+    `[v0][v1]xfade=transition=${kind}:duration=${f}:offset=0,format=yuv420p[v]`,
+  ]
+  if (withAudio) {
+    chains.push(
+      `[0:a]atrim=start=${start}:duration=${f},asetpts=PTS-STARTPTS[a0]`,
+      `[1:a]atrim=start=0:duration=${f},asetpts=PTS-STARTPTS[a1]`,
+      `[a0][a1]acrossfade=d=${f}:c1=tri:c2=tri[a]`,
+    )
+  }
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', prev, '-i', next,
+    '-filter_complex', chains.join(';'), '-map', '[v]']
+  if (withAudio) args.push('-map', '[a]')
+  args.push(...encoderArgsSync(), '-r', '30')
+  if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+  else args.push('-an')
+  args.push('-t', f, '-movflags', '+faststart', output)
+  await run(FFMPEG, args, { signal, timeout: 5 * 60 * 1000 })
 }
 
 /**
@@ -391,14 +589,27 @@ export function segmentSpan(audioSecs) {
  * - 转场会让相邻两段重叠，所以每段之后要减掉 overlap
  * - 片头会让整片往后挪，所有时间加 offset
  */
-export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } = {}) {
+/** 字幕行宽：中文 17 个汉字，英文 42 个字符（约两行 21 词的节奏）。 */
+export const CUE_MAX_CHARS = { zh: 17, en: 42 }
+
+export function layoutCues(segments, maxChars = CUE_MAX_CHARS.zh, { overlap = 0, offset = 0, language = 'zh' } = {}) {
   const cues = []
   let cursor = offset
   for (const row of segments) {
     const text = String(row.text ?? '').trim()
     const span = segmentSpan(row.audioSecs)
-    if (text) {
-      const parts = splitCues(text, maxChars)
+    const shots = Array.isArray(row.shots) ? row.shots : []
+    if (shots.length) {
+      // 一句一镜：直接用合成时算出的句界，不再按字数比例猜
+      for (const shot of shots) {
+        const cueText = String(shot.text ?? '').trim()
+        if (!cueText) continue
+        const start = Math.max(0, Number(shot.start) || 0)
+        const end = Math.min(span, Math.max(start + 0.2, Number(shot.end) || 0))
+        cues.push({ start: cursor + start, end: cursor + end, text: cueText })
+      }
+    } else if (text) {
+      const parts = splitCues(text, maxChars, language)
       const totalChars = parts.reduce((sum, part) => sum + part.length, 0) || 1
       let at = cursor
       for (const part of parts) {
@@ -412,14 +623,23 @@ export function layoutCues(segments, maxChars = 17, { overlap = 0, offset = 0 } 
   return cues
 }
 
-/** 按句末标点切短句，单句过长再按逗号切，保证一块不超过两行。 */
-function splitCues(text, maxChars) {
+/** 按句末标点切短句，单句过长再按语言规则切，保证一块不超过一行。 */
+function splitCues(text, maxChars, language = 'zh') {
   const cues = []
-  for (const sentence of String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]) {
+  // 英文复用写稿时的切句规则：3.5 / U.S. 这类句点不会被误当成句末
+  const sentences = language === 'en'
+    ? splitSentences(text)
+    : String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]
+  for (const sentence of sentences) {
     const head = sentence.trim()
     if (!head) continue
     if (head.length <= maxChars) {
       cues.push(head)
+      continue
+    }
+    if (language === 'en') {
+      // 英文只能按单词断，绝不切单词中间
+      cues.push(...wrapEnglishWords(head, maxChars))
       continue
     }
     let current = ''
@@ -440,30 +660,61 @@ function splitCues(text, maxChars) {
   return cues.length ? cues : [String(text).trim()]
 }
 
+/** 把一段英文按单词折行，返回每一行的文本（行内不切断单词）。 */
+function wrapEnglishWords(text, maxChars) {
+  const lines = []
+  let current = ''
+  for (const word of String(text).trim().split(/\s+/)) {
+    if (!word) continue
+    // 单个超长词（URL / 连字符）没有空格可断，只能硬切，但这是罕见兜底
+    if (word.length > maxChars) {
+      if (current) {
+        lines.push(current)
+        current = ''
+      }
+      for (let i = 0; i < word.length; i += maxChars) lines.push(word.slice(i, i + maxChars))
+      continue
+    }
+    const next = current ? `${current} ${word}` : word
+    if (next.length > maxChars) {
+      lines.push(current)
+      current = word
+    } else {
+      current = next
+    }
+  }
+  if (current) lines.push(current)
+  return lines.length ? lines : [String(text).trim()]
+}
+
 /** 按分段拼一条 SRT。 */
 export function buildSrt(segments, options = {}) {
-  return layoutCues(segments, 17, options)
+  const language = options.language === 'en' ? 'en' : 'zh'
+  const maxChars = CUE_MAX_CHARS[language]
+  return layoutCues(segments, maxChars, { ...options, language })
     .map((cue, index) => [
       String(index + 1),
       `${srtTime(cue.start)} --> ${srtTime(cue.end)}`,
-      wrapCue(cue.text),
+      wrapCue(cue.text, maxChars, language),
       '',
     ].join('\n'))
     .join('\n')
 }
 
-function wrapCue(text) {
-  const maxChars = 17
+function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
+  const source = String(text)
+  if (language === 'en') return wrapEnglishWords(source, maxChars).join('\n')
   const lines = []
   // 先按句末标点断句，标点跟着前一句走，不会单独占一行
-  for (const sentence of String(text).match(/[^。！？…]+[。！？…]*/g) ?? [text]) {
+  for (const sentence of source.match(/[^。！？…]+[。！？…]*/g) ?? [source]) {
     const head = sentence.trim()
     if (!head) continue
     if (head.length <= maxChars) {
       lines.push(head)
       continue
     }
-    // 单句过长，按逗号一档再分
+    // 单句过长，按逗号一档再分；没有标点的长分句再按 maxChars 硬切。
+    // 一句一镜的 cue 直接来自 shot.text，不经过 splitCues，这里必须兜住，否则 ASS 不自动折行会溢出。
     let current = ''
     for (const part of head.match(/[^，、；：]+[，、；：]?/g) ?? [head]) {
       if (current && current.length + part.length > maxChars) {
@@ -471,6 +722,10 @@ function wrapCue(text) {
         current = part
       } else {
         current += part
+      }
+      while (current.length > maxChars) {
+        lines.push(current.slice(0, maxChars))
+        current = current.slice(maxChars)
       }
     }
     if (current) lines.push(current)
@@ -492,8 +747,13 @@ function assTime(seconds) {
  * 烧录用 ASS：必须在文件头写 PlayResX/PlayResY，否则 libass 会按默认 384×288
  * 排版，字号被放大数倍、位置跑到画面外。
  */
-export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0 } = {}) {
-  const fontSize = Math.round(Math.min(width, height) * 0.052)
+export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0, language = 'zh' } = {}) {
+  const lang = language === 'en' ? 'en' : 'zh'
+  // 英文字幕用拉丁字体：WenQuanYi 有拉丁字形，但字重和标点间距是按中文调的。
+  // 行宽跟着画幅走：横屏 42 字符是字幕行业惯例，竖屏 42 字符会横向溢出。
+  const maxChars = lang === 'en' ? (width > height ? CUE_MAX_CHARS.en : 30) : CUE_MAX_CHARS.zh
+  const font = lang === 'en' ? 'DejaVu Sans' : 'WenQuanYi Zen Hei'
+  const fontSize = Math.round(Math.min(width, height) * (lang === 'en' ? 0.048 : 0.052))
   const marginV = Math.round(height * 0.125)
   const marginH = Math.round(width * 0.075)
   const head = [
@@ -506,13 +766,13 @@ export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, o
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,WenQuanYi Zen Hei,${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(fontSize * 0.06))},0,2,${marginH},${marginH},${marginV},1`,
+    `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(fontSize * 0.06))},0,2,${marginH},${marginH},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ]
-  const events = layoutCues(segments, 17, { overlap, offset }).map(cue =>
-    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(cue.text).split('\n').join('\\N')}`)
+  const events = layoutCues(segments, maxChars, { overlap, offset, language: lang }).map(cue =>
+    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(cue.text, maxChars, lang).split('\n').join('\\N')}`)
   return `${head.concat(events).join('\n')}\n`
 }
 
@@ -532,9 +792,56 @@ export async function burnSubtitles(input, subtitleFile, output, { signal } = {}
   return output
 }
 
+/**
+ * 把背景音乐铺到成片底下：循环 BGM 到片子长度，首尾淡入淡出；
+ * duck=true 时用旁白做 sidechain，旁白一响音乐自动压低（不用手调音量关键帧）。
+ */
+export async function mixBackgroundMusic(input, output, { file, volume = 0.18, duck = true, duration, signal } = {}) {
+  const secs = Number(duration) > 0 ? Number(duration) : await probeDuration(input)
+  if (!secs) throw new Error('读不出成片时长，没法混背景音乐')
+  const vol = Math.max(0, Math.min(1, Number(volume) || 0))
+  const fadeIn = Math.min(2, Math.max(0.3, secs / 10))
+  const fadeOut = Math.min(3, Math.max(0.5, secs / 5))
+  const fadeOutStart = Math.max(0, secs - fadeOut)
+  // 两条链统一成 44.1k 立体声浮点，sidechaincompress / amix 才不会因采样格式不同拒绝
+  const format = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo'
+  const chains = [
+    `[1:a]${format},volume=${vol.toFixed(3)},atrim=duration=${secs.toFixed(3)},asetpts=PTS-STARTPTS,`
+      + `afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(2)}[bgm]`,
+  ]
+  if (duck) {
+    chains.push(`[0:a]${format},asplit=2[voice][sc]`)
+    chains.push('[bgm][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[ducked]')
+    chains.push('[voice][ducked]amix=inputs=2:duration=first:normalize=0[aout]')
+  } else {
+    chains.push(`[0:a]${format}[voice]`)
+    chains.push('[voice][bgm]amix=inputs=2:duration=first:normalize=0[aout]')
+  }
+  await run(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', input,
+    // BGM 比片子短时循环；最后用 -t / atrim 收到片子长度
+    '-stream_loop', '-1', '-i', file,
+    '-filter_complex', chains.join(';'),
+    '-map', '0:v:0', '-map', '[aout]',
+    '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+    '-t', secs.toFixed(3),
+    '-movflags', '+faststart',
+    output,
+  ], { signal })
+  return output
+}
+
 /** ffmpeg 的 filter 参数里，盘符和冒号要转义。 */
 function escapeFilterPath(path) {
-  return String(path).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
+  // ffmpeg 的 filtergraph 有两级解析：冒号要两个反斜杠，单引号要三个；
+  // , ; [ ] 也是语法字符，必须加反斜杠，否则目录名含这些字符时 subtitles= 会被截断。
+  return String(path)
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\\\:')
+    .replace(/'/g, "\\\\\\'")
+    .replace(/([,;\[\]])/g, '\\$1')
 }
 
 export async function listShots(dir) {

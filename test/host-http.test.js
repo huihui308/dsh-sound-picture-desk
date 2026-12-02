@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { decodeMediaName, isPrivateAddress, parseJsonBody } from '../src/host.js'
+// 本文件里的固定 IP 用例会起一个本地服务并直连它。Node 24 开着 NODE_USE_ENV_PROXY 时
+// http.request 也会走系统代理，请求到不了这个本地服务（表现为 502）。代理开关在进程启动时
+// 读取，运行时删环境变量无效，所以隔离放在 package.json 的 test 脚本里（env -u ...）。
+import { decodeMediaName, inspectReference, isPrivateAddress, parseJsonBody, requestPinnedReference } from '../src/host.js'
 import { cancelTask, isTaskLocked, startTask } from '../src/jobs.js'
 
 // ---------------------------------------------------------------- 媒体名解码
@@ -59,12 +63,25 @@ test('isPrivateAddress：本机 / 私网 / 链路本地 / 元数据地址为 tru
     '192.168.1.1',
     '169.254.169.254',
     '100.64.0.1',
+    '192.0.0.1',
+    '192.0.2.1',
+    '198.18.0.1',
+    '198.51.100.1',
+    '203.0.113.1',
+    '224.0.0.1',
+    '255.255.255.255',
     '::1',
     '[::1]',
     '::',
     'fd00::1',
     'fe80::1',
+    'fec0::1',
     '::ffff:127.0.0.1',
+    '::127.0.0.1',
+    '64:ff9b::7f00:1',
+    '64:ff9b:1::7f00:1',
+    '2001::1',
+    '2002:7f00:1::1',
     'printer.local',
     '',
   ]) {
@@ -78,13 +95,60 @@ test('isPrivateAddress：公网地址为 false', () => {
     '1.1.1.1',
     '172.32.0.1',
     '172.15.0.1',
-    '203.0.113.1',
     'example.com',
     'www.bilibili.com',
     '2606:4700:4700::1111',
     '::ffff:8.8.8.8',
   ]) {
     assert.equal(isPrivateAddress(host), false, host)
+  }
+})
+
+test('参考链接：域名解析到私网时拒绝，不发起请求', async () => {
+  let requests = 0
+  const result = await inspectReference('https://127.0.0.1.nip.io/page', {
+    lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+    request: async () => {
+      requests += 1
+      return { status: 200, headers: {}, text: '<title>不该到这里</title>' }
+    },
+  })
+  assert.match(result.error, /本机或内网/)
+  assert.equal(requests, 0)
+})
+
+test('参考链接：重定向目标解析到私网时每一跳重新校验', async () => {
+  let requests = 0
+  const result = await inspectReference('https://public.example/start', {
+    lookup: async hostname => hostname === 'public.example'
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : [{ address: '169.254.169.254', family: 4 }],
+    request: async () => {
+      requests += 1
+      return { status: 302, headers: { location: 'https://metadata.example/latest' }, text: '' }
+    },
+  })
+  assert.match(result.error, /本机或内网/)
+  assert.equal(requests, 1)
+})
+
+test('固定 IP 请求器接受 URL 字符串并真正连接指定地址', async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end('<title>pinned ok</title>')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const port = server.address().port
+    const response = await requestPinnedReference(
+      `http://pinned.example:${port}/`,
+      { address: '127.0.0.1', family: 4 },
+      { signal: AbortSignal.timeout(2000), limit: 4096 },
+    )
+    assert.equal(response.status, 200)
+    assert.match(response.text, /pinned ok/)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
   }
 })
 

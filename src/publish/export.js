@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
-import { PLATFORMS, formatBytes, formatDuration } from './rules.js'
+import { PLATFORMS, formatBytes, formatDuration, formatTimestamp, xPosts, youtubeDescription } from './rules.js'
 
 function pad(value) { return String(value).padStart(2, '0') }
 
@@ -28,14 +28,27 @@ function xhsCopyMarkdown(variant) {
   const title = String(variant.title ?? '').trim()
   const body = String(variant.body ?? '').trim()
   const tags = (Array.isArray(variant.tags) ? variant.tags : []).map(tag => '#' + String(tag).trim())
-  return ['【标题】', title, '', '【正文】', body, '', '【话题】', tags.join(' ')].join('\n') + '\n'
+  const comment = String(variant.comment ?? '').trim()
+  const lines = ['【标题】', title, '', '【正文】', body, '', '【话题】', tags.join(' ')]
+  if (comment) lines.push('', '【置顶评论】', comment)
+  return lines.join('\n') + '\n'
 }
 
 function xCopyMarkdown(variant) {
-  return ['【正文】', String(variant.text ?? '').trim()].join('\n') + '\n'
+  const posts = xPosts(variant).map(post => String(post).trim()).filter(Boolean)
+  if (!posts.length) return '【正文】\n\n'
+  if (posts.length === 1) return '【正文】\n' + posts[0] + '\n'
+  return posts.map((post, index) => (index === 0 ? '【主帖】\n' : '【回复 ' + index + '】\n') + post).join('\n\n') + '\n'
 }
 
-function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover }) {
+function youtubeCopyMarkdown(variant, { chapters = [], language = 'zh' } = {}) {
+  const title = String(variant?.title ?? '').trim()
+  const tags = (Array.isArray(variant?.tags) ? variant.tags : []).map(tag => String(tag).trim()).filter(Boolean)
+  const description = youtubeDescription(variant ?? {}, { chapters, language })
+  return ['【标题】', title, '', '【描述】', description, '', '【标签】', tags.join(', ')].join('\n') + '\n'
+}
+
+function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasComment, hasClip, hasCards, hasYoutubeCover, hasYoutubeChapters, hasSrt }) {
   const lines = []
   lines.push('# ' + (item.title || '未命名') + ' · 发布包')
   lines.push('')
@@ -47,15 +60,27 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover }) {
   lines.push('## 怎么发')
   for (const id of targets) {
     const platform = PLATFORMS[id]
-    const steps = ['打开 ' + platform.composeUrl, '上传 ' + id + '/video.mp4']
+    // 视频上传步骤由各平台自己负责：X 有切片时主帖不能先传全片
+    const steps = ['打开 ' + platform.composeUrl]
     if (id === 'xiaohongshu') {
+      steps.push('上传 ' + id + '/video.mp4')
       if (cover) {
         const size = PLATFORMS.xiaohongshu.cover
         steps.push('上传 ' + id + '/cover-' + size.width + 'x' + size.height + '.png 作为封面')
       }
       steps.push('打开 ' + id + '/copy.md，复制标题、正文和话题')
+      if (hasCards) steps.push('发图文笔记：按 ' + id + '/cards/01… 顺序上传；发视频笔记：上传 ' + id + '/video.mp4')
+      if (hasComment) steps.push('发布后打开 ' + id + '/comment.md，把置顶评论贴到第一条评论并置顶（定时笔记发布前不能评论）')
+    } else if (id === 'youtube') {
+      steps.push('上传 ' + id + '/video.mp4，标题/描述/标签见 ' + id + '/copy.md')
+      if (hasYoutubeCover) steps.push('上传 ' + id + '/thumbnail-1280x720.png 作为自定义缩略图')
+      if (hasSrt) steps.push('上传 ' + id + '/subtitles.srt 作为字幕（可选）')
+      if (hasYoutubeChapters) steps.push('描述里的章节时间戳已按成片时间轴生成；上传后 YouTube 会自动识别')
+      steps.push('在「详细信息」里勾选 Altered content（AI 生成内容披露）')
     } else {
-      steps.push('打开 ' + id + '/copy.md，复制正文（含话题）')
+      if (hasClip) steps.push('主帖上传 ' + id + '/video-60s.mp4（≤60 秒切片），回复 1 上传 ' + id + '/video.mp4（全片）')
+      else steps.push('上传 ' + id + '/video.mp4')
+      steps.push('打开 ' + id + '/copy.md，按主帖、回复 1…的顺序逐条发；主帖先发，回复挂在前一条下')
     }
     lines.push('')
     lines.push('### ' + platform.label)
@@ -64,12 +89,13 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover }) {
   lines.push('')
   lines.push('## 说明')
   lines.push('- 这个包由声画工作台生成，不包含账号登录信息，也不会替你在平台上点发布。')
+  lines.push('- 小红书置顶评论要等笔记发布后才有入口；定时发布时提前补不了。')
   lines.push('- 平台规则会变，当前口径见上面的规则版本；以平台后台提示为准。')
   lines.push('- 发布后回到工作台「发布」页标记已发布，方便下一版对照数据。')
   return lines.join('\n') + '\n'
 }
 
-function checklistMarkdown({ item, targets }) {
+function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasSrt }) {
   const lines = [
     '# 发布清单 · ' + (item.title || '未命名'),
     '',
@@ -77,6 +103,19 @@ function checklistMarkdown({ item, targets }) {
     '|---|---|---|---|',
   ]
   for (const id of targets) lines.push('| ' + PLATFORMS[id].label + ' |  | 待发布 |  |')
+  lines.push('')
+  lines.push('## 发布后')
+  if (targets.includes('xiaohongshu')) {
+    if (hasCards) lines.push('- 小红书：图文笔记按 cards/01… 顺序上传；视频笔记用 video.mp4。')
+    if (hasComment) lines.push('- 小红书：发布后把 comment.md 贴到第一条评论并置顶；定时笔记发布前不能评论。')
+  }
+  if (targets.includes('x')) {
+    lines.push('- X：按 copy.md 的主帖/回复顺序逐条发，回复挂在前一条下，主帖置顶。' + (hasClip ? ' 主帖视频用 video-60s.mp4。' : ''))
+  }
+  if (targets.includes('youtube')) {
+    lines.push('- YouTube：上传 video.mp4；缩略图用 thumbnail-1280x720.png；标题/描述/标签照 copy.md 填；上传页勾选 Altered content。')
+    if (hasSrt) lines.push('- YouTube：字幕可选上传 subtitles.srt；章节时间戳已在描述里。')
+  }
   return lines.join('\n') + '\n'
 }
 
@@ -97,7 +136,7 @@ export function exportSlug(item) {
  * 导出是快照：视频/封面一律 copy 而不是硬链接，母版重渲染不会隔空改写旧包；
  * 先写到隐藏临时目录，全部成功后再 rename 成正式目录，中途失败不会留下半成品。
  */
-export async function buildExport({ baseDir, item, publish, targets, ruleVersion, now = new Date() }) {
+export async function buildExport({ baseDir, item, publish, targets, ruleVersion, now = new Date(), chapters = [], language = 'zh' }) {
   if (!item?.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
   const baseStamp = exportStamp(now)
   let stamp = baseStamp
@@ -115,6 +154,11 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
   if (!videoBytes) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
 
   const files = []
+  let clipIncluded = false
+  let cardsIncluded = 0
+  let youtubeCoverIncluded = null
+  let srtIncluded = false
+  let chaptersIncluded = false
   const tmpPath = rel => join(tmpDir, rel.slice(relDir.length + 1))
   const record = async (rel, extra = {}) => {
     const abs = tmpPath(rel)
@@ -140,6 +184,18 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
       await copyFile(videoSource, join(platformDir, 'video.mp4'))
       await record(videoRel, { bytes: videoBytes })
 
+      // X 主帖单独带 60 秒切片；全片仍留给回复 1
+      if (id === 'x' && publish?.clip?.path) {
+        const clipSource = join(baseDir, publish.clip.path)
+        try {
+          await copyFile(clipSource, join(platformDir, 'video-60s.mp4'))
+          await record(relDir + '/' + id + '/video-60s.mp4')
+          clipIncluded = true
+        } catch {
+          // 切片文件没了不阻断导出，README 会退回“上传全片”的说明
+        }
+      }
+
       if (id === 'xiaohongshu' && publish?.cover?.path) {
         const coverSource = join(baseDir, publish.cover.path)
         const coverName = 'cover-' + publish.cover.width + 'x' + publish.cover.height + '.png'
@@ -153,23 +209,86 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
         }
       }
 
+      if (id === 'youtube' && publish?.coverYoutube?.path) {
+        const cover = publish.coverYoutube
+        const coverName = 'thumbnail-' + cover.width + 'x' + cover.height + '.png'
+        try {
+          await copyFile(join(baseDir, cover.path), join(platformDir, coverName))
+          await record(relDir + '/' + id + '/' + coverName)
+          youtubeCoverIncluded = cover
+        } catch {
+          // 缩略图丢了不阻断导出；README 会提示重新生成
+        }
+      }
+      if (id === 'youtube' && item.render?.srtPath) {
+        try {
+          await copyFile(join(baseDir, item.render.srtPath), join(platformDir, 'subtitles.srt'))
+          await record(relDir + '/' + id + '/subtitles.srt')
+          srtIncluded = true
+        } catch {
+          // 字幕文件丢了不阻断
+        }
+      }
+
       const copyRel = relDir + '/' + id + '/copy.md'
       const markdown = id === 'xiaohongshu'
         ? xhsCopyMarkdown(publish?.variants?.xiaohongshu ?? {})
-        : xCopyMarkdown(publish?.variants?.x ?? {})
+        : id === 'youtube'
+          ? youtubeCopyMarkdown(publish?.variants?.youtube ?? {}, { chapters, language })
+          : xCopyMarkdown(publish?.variants?.x ?? {})
       await writeFile(join(platformDir, 'copy.md'), markdown, 'utf8')
       await record(copyRel)
+
+      if (id === 'youtube' && chapters.length) {
+        await writeFile(join(platformDir, 'chapters.txt'), chapters.map(row => `${formatTimestamp(row.start)} ${row.title}`).join('\n') + '\n', 'utf8')
+        await record(relDir + '/' + id + '/chapters.txt')
+        chaptersIncluded = true
+      }
+
+      if (id === 'xiaohongshu' && Array.isArray(publish?.cards) && publish.cards.length) {
+        const cardsDir = join(platformDir, 'cards')
+        await mkdir(cardsDir, { recursive: true })
+        for (let index = 0; index < publish.cards.length; index += 1) {
+          const card = publish.cards[index]
+          const name = String(index + 1).padStart(2, '0') + '.png'
+          try {
+            await copyFile(join(baseDir, card.path), join(cardsDir, name))
+            await record(relDir + '/' + id + '/cards/' + name)
+            cardsIncluded += 1
+          } catch {
+            // 单张卡片丢了就跳过，不阻断整个发布包
+          }
+        }
+      }
+
+      if (id === 'xiaohongshu' && String(publish?.variants?.xiaohongshu?.comment ?? '').trim()) {
+        const commentRel = relDir + '/' + id + '/comment.md'
+        await writeFile(join(platformDir, 'comment.md'), String(publish.variants.xiaohongshu.comment).trim() + '\n', 'utf8')
+        await record(commentRel)
+      }
     }
 
     const readmeRel = relDir + '/README.md'
     await writeFile(join(tmpDir, 'README.md'), readmeMarkdown({
       item, targets, stamp, ruleVersion, cover: coverIncluded,
+      hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
+      hasClip: clipIncluded,
+      hasCards: cardsIncluded > 0,
+      hasYoutubeCover: Boolean(youtubeCoverIncluded),
+      hasYoutubeChapters: chaptersIncluded,
+      hasSrt: srtIncluded,
       video: { secs: item.render.secs, bytes: videoBytes },
     }), 'utf8')
     await record(readmeRel)
 
     const checklistRel = relDir + '/checklist.md'
-    await writeFile(join(tmpDir, 'checklist.md'), checklistMarkdown({ item, targets }), 'utf8')
+    await writeFile(join(tmpDir, 'checklist.md'), checklistMarkdown({
+      item, targets,
+      hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
+      hasClip: clipIncluded,
+      hasCards: cardsIncluded > 0,
+      hasSrt: srtIncluded,
+    }), 'utf8')
     await record(checklistRel)
 
     const manifest = {

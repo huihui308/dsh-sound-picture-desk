@@ -1,7 +1,7 @@
 // 持久化：$DSH_HOME/sound-picture-desk/state.json。桌面端与 Web 端读同一份数据，
 // 所以「读—改—写」全程持锁（state.json.lock），避免两个 Host 进程互相覆盖。
-import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { chmod, mkdir, open, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { normalizePublish } from './publish/rules.js'
@@ -30,24 +30,41 @@ export const DEFAULT_SETTINGS = {
   voice: '白桦',
   tone: 'storyteller',
   visualStyle: 'cinematic',
-  segmentSeconds: 40,
+  // 20 秒一段：约 84 字，讲清一个事件，画面 20 秒换一次。
+  // 40 秒是初版拍的脑袋数，实测一段塞得进两件事，画面看着像不动。
+  segmentSeconds: 20,
   trashDays: 7,
+  theme: 'warm',
   renderWorkers: 0,
   coverInVideo: true,
   width: 1080,
   height: 1920,
-  imageWidth: 1024,
-  imageHeight: 1792,
+  imageWidth: 1152,
+  imageHeight: 2048,
+  // 一句一镜：出图前把每段按句切开；老项目没有这个字段时仍按段出图
+  shotMode: 'segment',
+  // 体裁：short = 竖屏短视频（默认），long = 长解说（10–30 分钟，先大纲再扩写）
+  format: 'short',
+  // 角色锁：写进每张图的提示词，跨几百镜保持一致；空 = 不锁
+  character: '',
   burnSubtitles: false,
-  kenBurns: true,
-  motion: 'zoom-in',
+  kenBurns: false,
+  motion: 'none',
   grade: 'none',
   transition: 'none',
-  intro: 'none',
+  // 片头标题卡默认开：成片第一帧就是标题，不至于直接进第一句台词
+  intro: 'title',
+  // 背景音乐：文件放在 $DSH_HOME/sound-picture-desk/assets/bgm/，这里只存文件名
+  bgm: '',
+  bgmVolume: 0.18,
+  bgmDuck: true,
   imageEndpoint: 'http://127.0.0.1:30021/v1',
   imageModel: 'qwen-image-2.1-turbo',
   ttsEndpoint: 'https://token-plan-cn.xiaomimimo.com/v1',
   ttsModel: 'mimo-v2.5-tts',
+  // 服务商决定请求协议：mimo 走 chat/completions，minimax 走 t2a_v2
+  ttsProvider: 'mimo',
+  ttsGroupId: '',
 }
 
 /** 每条时间轴分段都要齐了才算进入下一阶段，所以阶段是派生的，不单独存。 */
@@ -56,14 +73,17 @@ export function stageOf(item) {
   if (!segments.length) return 'idea'
   if (item?.render?.path) return 'rendered'
   const allVoiced = segments.every(row => row.audioPath && row.audioSecs > 0)
-  const allImaged = segments.every(row => row.imagePath)
+  // 一句一镜的段要每一句都有图；没有 shots 的老项目仍按段判
+  const allImaged = segments.every(row => (Array.isArray(row.shots) && row.shots.length
+    ? row.shots.every(shot => shot.imagePath)
+    : row.imagePath))
   if (allVoiced && allImaged) return 'imaged'
   if (allVoiced) return 'voiced'
   return 'scripted'
 }
 
 export function emptyState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [] }
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [] }
 }
 
 /** 老的或无字段的 state 补齐结构，读一次就够。 */
@@ -87,6 +107,20 @@ export function migrateState(raw) {
   delete state.settings.platformImageEndpoint
   delete state.settings.platformImageModel
   state.items = Array.isArray(state.items) ? state.items : []
+  // 选题池：跨项目的灵感清单，老状态里没有就补一个空数组
+  // 项目语言：影响写稿、配音指令与字幕口径；老项目一律按中文
+  state.items.forEach(item => {
+    item.language = item.language === 'en' ? 'en' : 'zh'
+  })
+  state.ideas = Array.isArray(state.ideas) ? state.ideas : []
+  // era / field / hook 三件套是矩阵视图的分组依据，老条目可能没有，补空串
+  state.ideas.forEach(row => {
+    row.region = typeof row.region === 'string' ? row.region : ''
+    row.era = typeof row.era === 'string' ? row.era : ''
+    row.field = typeof row.field === 'string' ? row.field : ''
+    row.hook = typeof row.hook === 'string' ? row.hook : ''
+    row.source = typeof row.source === 'string' ? row.source : ''
+  })
   for (const item of state.items) {
     item.segments = Array.isArray(item.segments) ? item.segments : []
     item.log = Array.isArray(item.log) ? item.log : []
@@ -102,6 +136,36 @@ export function migrateState(raw) {
 
 const LOCK_STALE_MS = 10_000
 const LOCK_TIMEOUT_MS = 15_000
+/** 心跳必须远小于 stale：持锁期间持续续期，TTL 只用来发现真正死掉的进程。 */
+const LOCK_HEARTBEAT_MS = Math.max(500, Math.floor(LOCK_STALE_MS / 3))
+const LOCK_HOST = hostname()
+
+/** 锁文件里记录 token：释放和写入前都校验，防止接管后旧进程继续写/删新锁。 */
+async function readLockToken(lockFile) {
+  try {
+    const parsed = JSON.parse(await readFile(lockFile, 'utf8'))
+    return typeof parsed?.token === 'string' ? parsed.token : ''
+  } catch {
+    return ''
+  }
+}
+
+/** 本次写入是否还持有锁；token 变了说明锁已被别的进程接管。 */
+async function assertFileLock(lock) {
+  if (!lock?.token) return
+  if (await readLockToken(lock.file) !== lock.token) {
+    throw Object.assign(new Error('写入锁已被另一个进程接管，请重试'), { status: 503 })
+  }
+}
+
+/** 持锁期间定期刷新 mtime，避免长 mutate 被当成陈旧锁接管。 */
+function startLockHeartbeat(lock) {
+  const timer = setInterval(() => {
+    utimes(lock.file, new Date(), new Date()).catch(() => {})
+  }, LOCK_HEARTBEAT_MS)
+  timer.unref?.()
+  lock.timer = timer
+}
 
 /**
  * 跨进程写锁。O_EXCL 建锁；陈旧锁用 rename 抢走再删，避免两个进程同时 rm + open 都拿到锁。
@@ -113,9 +177,15 @@ async function acquireFileLock(lockFile, label) {
   for (;;) {
     try {
       const handle = await open(lockFile, 'wx')
-      await handle.writeFile(process.pid + ' ' + new Date().toISOString())
-      await handle.close()
-      return
+      const token = randomUUID()
+      try {
+        await handle.writeFile(JSON.stringify({ pid: process.pid, host: LOCK_HOST, token }))
+      } finally {
+        await handle.close()
+      }
+      const lock = { file: lockFile, token }
+      startLockHeartbeat(lock)
+      return lock
     } catch (err) {
       if (err.code !== 'EEXIST') throw err
       const info = await stat(lockFile).catch(() => null)
@@ -135,8 +205,12 @@ async function acquireFileLock(lockFile, label) {
   }
 }
 
-async function releaseFileLock(lockFile) {
-  await rm(lockFile, { force: true }).catch(() => {})
+/** 只删自己那把锁：token 对不上就说明已被接管，绝不能误删新持有者的锁。 */
+async function releaseFileLock(lock) {
+  if (!lock?.file) return
+  if (lock.timer) clearInterval(lock.timer)
+  if (lock.token && await readLockToken(lock.file) !== lock.token) return
+  await rm(lock.file, { force: true }).catch(() => {})
 }
 
 export class Store {
@@ -152,6 +226,8 @@ export class Store {
     this.queue = Promise.resolve()
     /** publish.json 的写入队列，和 state.json 分开排队。 */
     this.publishQueue = Promise.resolve()
+    /** secrets.json 的写入队列；密钥和状态分开，但同样需要跨进程锁。 */
+    this.secretsQueue = Promise.resolve()
   }
 
   async refresh(force = false) {
@@ -189,11 +265,11 @@ export class Store {
 
   /** 状态文件写锁；与 publish.json 共用同一个原子接管实现。 */
   async acquireLock() {
-    await acquireFileLock(`${this.file}.lock`, 'state.json')
+    return acquireFileLock(`${this.file}.lock`, 'state.json')
   }
 
-  async releaseLock() {
-    await releaseFileLock(`${this.file}.lock`)
+  async releaseLock(lock) {
+    await releaseFileLock(lock)
   }
 
   /** 写回 state.json。调用方必须已经持有写锁（mutate 会保证）。 */
@@ -215,16 +291,18 @@ export class Store {
    */
   async mutate(mutator) {
     const run = async () => {
-      await this.acquireLock()
+      const lock = await this.acquireLock()
       try {
         // 持锁后强制重读，避免拿同毫秒内的旧缓存覆盖别人的写入
         const state = await this.refresh(true)
         const draft = structuredClone(state)
         const result = await mutator(draft)
+        // mutator 可能跑了很久；写回前确认锁没被接管，否则本次基于旧 state 的写入会覆盖别人
+        await assertFileLock(lock)
         await this.write(draft)
         return { result, state: draft }
       } finally {
-        await this.releaseLock()
+        await this.releaseLock(lock)
       }
     }
     const next = this.queue.then(run, run)
@@ -262,7 +340,7 @@ export class Store {
       await mkdir(this.itemDir(itemId), { recursive: true })
       const file = this.publishFile(itemId)
       const lockFile = file + '.lock'
-      await acquireFileLock(lockFile, 'publish.json')
+      const lock = await acquireFileLock(lockFile, 'publish.json')
       try {
         const current = await this.readPublish(itemId)
         const draft = structuredClone(current)
@@ -270,12 +348,13 @@ export class Store {
         draft.schemaVersion = 1
         draft.updatedAt = new Date().toISOString()
         const normalized = normalizePublish(draft)
+        await assertFileLock(lock)
         const tmp = file + '.' + process.pid + '.tmp'
         await writeFile(tmp, JSON.stringify(normalized, null, 2))
         await rename(tmp, file)
         return { result, publish: normalized }
       } finally {
-        await releaseFileLock(lockFile)
+        await releaseFileLock(lock)
       }
     }
     const next = this.publishQueue.then(run, run)
@@ -284,7 +363,12 @@ export class Store {
   }
 
   itemDir(itemId) {
-    return join(this.projectsDir, itemId)
+    // 项目 id 由 newId('bk') 生成；只放行安全字符，避免 `../` 把目录建到 projects 之外
+    const id = String(itemId ?? '')
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      throw Object.assign(new Error('项目 id 无效'), { status: 400 })
+    }
+    return join(this.projectsDir, id)
   }
 
   async ensureItemDirs(itemId) {
@@ -304,29 +388,52 @@ export class Store {
   // ---------------------------------------------------------------- secrets
   /** 密钥只落在 $DSH_HOME/sound-picture-desk/secrets.json（0600），不进 state.json。 */
   async readSecrets() {
+    let raw
+    try {
+      raw = await readFile(this.secretsFile, 'utf8')
+    } catch (err) {
+      if (err?.code === 'ENOENT') return {}
+      throw err
+    }
     let parsed
     try {
-      parsed = JSON.parse(await readFile(this.secretsFile, 'utf8'))
+      parsed = JSON.parse(raw)
     } catch {
-      return {}
+      throw Object.assign(new Error('secrets.json 不是有效的 JSON，已停止写入以免覆盖'), { status: 500 })
     }
-    if (!parsed || typeof parsed !== 'object') return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw Object.assign(new Error('secrets.json 结构无效，已停止写入以免覆盖'), { status: 500 })
+    }
     // 早期版本把生图密钥写成 platformImageKey，读的时候统一成 imageKey
     if (!parsed.imageKey && parsed.platformImageKey) parsed.imageKey = parsed.platformImageKey
     return parsed
   }
 
   async writeSecrets(patch) {
-    const current = await this.readSecrets()
-    const next = { ...current, ...patch }
-    for (const key of Object.keys(next)) {
-      if (next[key] === '' || next[key] === null) delete next[key]
+    const run = async () => {
+      await mkdir(this.root, { recursive: true })
+      const lockFile = this.secretsFile + '.lock'
+      const lock = await acquireFileLock(lockFile, 'secrets.json')
+      try {
+        // 持锁后重读，两个 Host 并发保存不同通道时也不会后写覆盖前写。
+        const current = await this.readSecrets()
+        const next = { ...current, ...patch }
+        for (const key of Object.keys(next)) {
+          if (next[key] === '' || next[key] === null) delete next[key]
+        }
+        await assertFileLock(lock)
+        const tmp = `${this.secretsFile}.${process.pid}.${randomUUID()}.tmp`
+        await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+        await rename(tmp, this.secretsFile)
+        await chmod(this.secretsFile, 0o600).catch(() => {})
+        return next
+      } finally {
+        await releaseFileLock(lock)
+      }
     }
-    await mkdir(this.root, { recursive: true })
-    const tmp = `${this.secretsFile}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
-    await rename(tmp, this.secretsFile)
-    await chmod(this.secretsFile, 0o600).catch(() => {})
+    const next = this.secretsQueue.then(run, run)
+    // 一次失败不能卡死后续保存
+    this.secretsQueue = next.then(() => undefined, () => undefined)
     return next
   }
 

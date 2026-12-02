@@ -19,6 +19,19 @@ const good = '{"xiaohongshu":{"title":"玄武门那一夜","body":"正文内容"
 const overLimit = '{"xiaohongshu":{"title":"' + '中'.repeat(21) + '","body":"正文内容","tags":[]}}'
 const better = '{"xiaohongshu":{"title":"改短后的标题","body":"正文内容","tags":[]}}'
 
+test('YouTube 文案：prompt 带平台限制与项目语言，解析 title/description/tags', async () => {
+  const { call, calls } = fakeModel(['{"youtube":{"title":"Long History","description":"Body text","tags":["a","b","c"]}}'])
+  const result = await generateCopyVariants({}, {
+    item: { title: 't', language: 'en', segments: [{ text: 'narration' }] },
+    targets: ['youtube'],
+    call,
+  })
+  assert.equal(result.variants.youtube.title, 'Long History')
+  assert.deepEqual(result.variants.youtube.tags, ['a', 'b', 'c'])
+  assert.match(calls[0].user, /YouTube/)
+  assert.match(calls[0].user, /English/)
+})
+
 test('首轮超限 → 反馈重试，采用更好的第二版', async () => {
   const { call, calls } = fakeModel([overLimit, better])
   const result = await generateCopyVariants({}, { item: { title: 't', segments: [{ text: '旁白' }] }, targets: ['xiaohongshu'], call })

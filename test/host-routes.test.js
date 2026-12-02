@@ -4,7 +4,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -46,7 +46,9 @@ before(async () => {
   const project = join(root, 'projects', ITEM_ID)
   await mkdir(join(project, 'images'), { recursive: true })
   await mkdir(join(project, 'samples'), { recursive: true })
+  await mkdir(join(project, 'candidates'), { recursive: true })
   await writeFile(join(project, 'images', 's001.png'), PNG)
+  await writeFile(join(project, 'candidates', 'good.png'), PNG)
   await writeFile(join(project, 'samples', 'voice-白桦.mp3'), SAMPLE)
   await writeFile(join(root, 'state.json'), JSON.stringify({
     version: 1,
@@ -59,6 +61,7 @@ before(async () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       log: [],
+      render: { path: 'renders/video.mp4', secs: 12, at: new Date().toISOString() },
       segments: [{
         id: 'seg_1', idx: 0, text: '第一段', imagePrompt: '画面', audioPath: null, audioSecs: 0, imagePath: 'images/s001.png',
       }],
@@ -184,4 +187,137 @@ test('POST settings：segmentSeconds 超出 12–90 会被夹住', async () => {
 
   const low = await (await postJson('/settings', { settings: { segmentSeconds: 5 } })).json()
   assert.equal(low.settings.segmentSeconds, 12)
+})
+
+test('POST create：同名并发只成功一个，缺省单段时长跟随 20 秒默认', async () => {
+  const topic = '并发创建测试题'
+  const [one, two] = await Promise.all([
+    postJson('/create', { topic, targetMinutes: 6 }),
+    postJson('/create', { topic, targetMinutes: 6 }),
+  ])
+  assert.deepEqual([one.status, two.status].sort(), [200, 409])
+
+  const state = await (await probe('/state')).json()
+  const items = state.items.filter(item => item.topic === topic && !item.deletedAt)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].settings.segmentSeconds, 20)
+})
+
+test('POST image：锁定画面可跳过重画，并在状态视图和跳过响应里明确体现', async () => {
+  const locked = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imageLocked: true },
+  })
+  assert.equal(locked.status, 200)
+  let state = await (await probe('/state')).json()
+  let item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.segments[0].imageLocked, true)
+  assert.equal(item.render?.path, 'renders/video.mp4', '只改锁定状态不能作废成片')
+
+  const image = await postJson('/image', { id: ITEM_ID, only: ['seg_1'] })
+  assert.equal(image.status, 200)
+  const skipped = await image.json()
+  assert.equal(skipped.skipped, true)
+  assert.equal(skipped.task, null)
+  assert.match(skipped.message, /锁定/)
+
+  const unlocked = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imageLocked: false },
+  })
+  assert.equal(unlocked.status, 200)
+  state = await (await probe('/state')).json()
+  item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.segments[0].imageLocked, false)
+
+  const changed = await postJson('/segments', {
+    id: ITEM_ID,
+    segment: { id: 'seg_1', imagePrompt: '换一个真正不同的画面描述' },
+  })
+  assert.equal(changed.status, 200)
+  state = await (await probe('/state')).json()
+  item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.render, null, '内容真的变了才应作废成片')
+})
+
+test('POST image/pick：候选路径不能穿越到项目外，正常候选可以定稿', async () => {
+  for (const path of [
+    'candidates/../state.json',
+    'candidates/../../secrets.json',
+    'candidates/../../../../etc/passwd',
+    'candidates/sub/good.png',
+    'candidates/..\\..\\secrets.json',
+  ]) {
+    const res = await postJson('/image/pick', { id: ITEM_ID, segId: 'seg_1', path })
+    assert.equal(res.status, 400, path)
+  }
+  // 没被写进 images：原有 PNG 仍是原字节，不是 secrets 的内容
+  const still = await probe(`/media/${ITEM_ID}/images/s001.png`)
+  assert.deepEqual(Buffer.from(await still.arrayBuffer()), PNG)
+
+  const ok = await postJson('/image/pick', { id: ITEM_ID, segId: 'seg_1', path: 'candidates/good.png' })
+  assert.equal(ok.status, 200)
+  const picked = await probe(`/media/${ITEM_ID}/images/s001.png`)
+  assert.deepEqual(Buffer.from(await picked.arrayBuffer()), PNG)
+})
+
+test('POST segments：缺少 segments 数组 / 空数组不会静默清空稿件', async () => {
+  const before = await (await probe('/state')).json()
+  const count = before.items.find(row => row.id === ITEM_ID).segments.length
+  for (const body of [{ id: ITEM_ID }, { id: ITEM_ID, segments: null }, { id: ITEM_ID, segments: [] }]) {
+    const res = await postJson('/segments', body)
+    assert.equal(res.status, 400)
+  }
+  const after = await (await probe('/state')).json()
+  assert.equal(after.items.find(row => row.id === ITEM_ID).segments.length, count)
+})
+
+test('改旁白文字会解除画面锁定，避免补缺图永远跳过这段', async () => {
+  const locked = await postJson('/segments', { id: ITEM_ID, segment: { id: 'seg_1', imageLocked: true } })
+  assert.equal(locked.status, 200)
+  const res = await postJson('/segments', { id: ITEM_ID, segment: { id: 'seg_1', text: '改过之后的旁白' } })
+  assert.equal(res.status, 200)
+  const state = await (await probe('/state')).json()
+  const seg = state.items.find(row => row.id === ITEM_ID).segments[0]
+  assert.equal(seg.imagePath, null)
+  assert.equal(seg.imageLocked, false, '文字变了，锁必须一并解除')
+})
+
+test('POST publish/record：取消标记保留作品链接/备注/数据', async () => {
+  const root = join(home, 'sound-picture-desk')
+  const project = join(root, 'projects', ITEM_ID)
+  const at = '2026-11-20T10:00:00.000Z'
+  await writeFile(join(project, 'publish.json'), JSON.stringify({
+    schemaVersion: 1,
+    targets: ['xiaohongshu'],
+    records: [{
+      platform: 'xiaohongshu', status: 'published', url: 'https://example.com/a',
+      note: '置顶评论', at, metrics: { views: 12 },
+    }],
+  }))
+  const res = await postJson('/publish/record', { id: ITEM_ID, platform: 'xiaohongshu', status: 'pending' })
+  assert.equal(res.status, 200)
+  const saved = JSON.parse(await readFile(join(project, 'publish.json'), 'utf8'))
+  const row = saved.records.find(record => record.platform === 'xiaohongshu')
+  assert.ok(row, '取消标记不能删掉整条记录')
+  assert.equal(row.status, 'pending')
+  assert.equal(row.url, 'https://example.com/a')
+  assert.equal(row.note, '置顶评论')
+  assert.deepEqual(row.metrics, { views: 12 })
+})
+
+test('GET /checks：返回体检结果，缺 id 时 404', async () => {
+  const res = await probe(`/checks?id=${ITEM_ID}`)
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.itemId, ITEM_ID)
+  assert.equal(typeof body.ok, 'boolean')
+  assert.ok(body.version)
+  assert.ok(Array.isArray(body.issues))
+  // 1 段 3 字 vs 20 秒段长：段长与时长都该被点出来
+  assert.ok(body.counts.warn >= 1)
+  assert.ok(body.issues.some(row => row.code === 'segment-length'))
+
+  const missing = await probe('/checks?id=bk_not_exist')
+  assert.equal(missing.status, 404)
 })

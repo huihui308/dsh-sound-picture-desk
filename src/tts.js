@@ -16,25 +16,74 @@ const VOICES = [
 
 export const TTS_VOICES = VOICES.map(row => ({ ...row }))
 
+/** MiniMax 官方 T2A 的声线。id 就是它家的 voice_id。 */
+export const MINIMAX_VOICES = [
+  { id: 'presenter_male', label: '男性主持人', note: '播报感强，讲历史最像电台', language: 'zh' },
+  { id: 'audiobook_male_1', label: '男声有声书 1', note: '叙述腔，句子收得稳', language: 'zh' },
+  { id: 'audiobook_male_2', label: '男声有声书 2', note: '比 1 更沉，适合正剧', language: 'zh' },
+  { id: 'male-qn-jingying', label: '精英青年', note: '偏年轻的男声，节奏快', language: 'zh' },
+  { id: 'male-qn-badao', label: '霸道青年', note: '低音足，压得住场面', language: 'zh' },
+  { id: 'presenter_female', label: '女性主持人', note: '干净利落', language: 'zh' },
+  { id: 'audiobook_female_1', label: '女声有声书 1', note: '温和叙述', language: 'zh' },
+  { id: 'female-yujie', label: '御姐', note: '偏低的女声，不甜', language: 'zh' },
+]
+
+/**
+ * MiniMax 官方英文声线（2026-12 从官方 System Voice ID List 核对）。
+ * id 大小写敏感，几个官方拼写本身就不规则，别手改。
+ */
+export const MINIMAX_VOICES_EN = [
+  { id: 'English_expressive_narrator', label: '英文叙述者', note: '叙述感强，长解说首选', language: 'en' },
+  { id: 'English_Trustworth_Man', label: '英文可信男声', note: '沉稳，适合历史', language: 'en' },
+  { id: 'English_WiseScholar', label: '英文学者', note: '讲解感，适合知识长片', language: 'en' },
+  { id: 'English_ManWithDeepVoice', label: '英文低沉男声', note: '低音足，压得住正剧', language: 'en' },
+  { id: 'English_CalmWoman', label: '英文沉静女声', note: '克制、不甜', language: 'en' },
+  { id: 'English_CaptivatingStoryteller', label: '英文故事讲述者', note: '故事腔，适合 POV', language: 'en' },
+]
+
 /** 预设：只填好地址与模型，密钥由用户自己填。 */
 export const TTS_PRESETS = [
   {
     id: 'mimo',
     label: '小米 MiMo',
+    provider: 'mimo',
     endpoint: 'https://token-plan-cn.xiaomimimo.com/v1',
     model: 'mimo-v2.5-tts',
+    models: ['mimo-v2.5-tts'],
     note: 'token-plan 计费入口，适合按套餐用量走。',
   },
   {
     id: 'mimo-public',
     label: '小米 MiMo（公众版）',
+    provider: 'mimo',
     endpoint: 'https://api.xiaomimimo.com/v1',
     model: 'mimo-v2.5-tts',
+    models: ['mimo-v2.5-tts'],
     note: '按量付费的公开入口，key 和 token-plan 的不通用。',
+  },
+  {
+    id: 'minimax',
+    label: 'MiniMax 官方',
+    provider: 'minimax',
+    endpoint: 'https://api.minimaxi.com/v1',
+    model: 'speech-2.8-hd',
+    // 版本号越大越新、音质越好；turbo 是同代的快速版，赶时间才选
+    models: ['speech-2.8-hd', 'speech-2.8-turbo', 'speech-2.6-hd', 'speech-2.6-turbo', 'speech-02-hd', 'speech-02-turbo'],
+    note: '国内入口 api.minimaxi.com，国际版换 api.minimax.io。新版 sk-api- 密钥直接可用；老版 eyJ 密钥要 GroupId，当前版本不支持。',
   },
 ]
 
+/** 按服务商与项目语言给可选声线。MiMo 目前只有一套，英文项目也先列出来。 */
+export function voicesFor(provider, language = 'zh') {
+  if (provider === 'minimax') {
+    return (language === 'en' ? MINIMAX_VOICES_EN : MINIMAX_VOICES).map(row => ({ ...row }))
+  }
+  return VOICES.map(row => ({ ...row }))
+}
+
 const INSTRUCTION = '请朗读下面这段旁白。语气平稳克制，像在给朋友讲一件旧事，句与句之间留一点停顿，不要播音腔。'
+// 英文要单独给指令：中文那条会让模型带中文韵律去读英文，重音全错
+const INSTRUCTION_EN = 'Read the following narration. Calm and restrained, like telling an old story to a friend. Slight pause between sentences. Natural English stress, no broadcast-anchor tone, no rising inflection at the end of each sentence.'
 
 /** 合成请求自己的超时：调用方没给 signal 时（如试听路由）也不能无限挂着。 */
 const REQUEST_TIMEOUT_MS = 120_000
@@ -69,22 +118,85 @@ function describeFailure(status, body) {
   return `音频合成失败（HTTP ${status}）：${message}`
 }
 
+
+/**
+ * MiniMax 官方 T2A：和 MiMo 完全是另一套协议。
+ * 返回的是 hex 字符串（不是 base64），URL 上要带 GroupId。
+ */
+async function synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language = 'zh' }) {
+  const base = String(endpoint).replace(/\/+$/, '')
+  const url = `${base}/t2a_v2${groupId ? `?GroupId=${encodeURIComponent(groupId)}` : ''}`
+  // 预置以外的 voice id 也放行：用户可能粘贴克隆声线或官方列表里没预置的声音
+  const voiceId = [...MINIMAX_VOICES, ...MINIMAX_VOICES_EN].some(row => row.id === voice)
+    ? voice
+    : (String(voice ?? '').trim() || 'presenter_male')
+  const body = {
+    model: model || 'speech-2.8-hd',
+    text: content,
+    voice_setting: { voice_id: voiceId, speed: 1, vol: 1, pitch: 0 },
+    audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
+    language_boost: language === 'en' ? 'English' : 'Chinese',
+    stream: false,
+  }
+  let response
+  let raw
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify(body),
+      signal: combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)),
+    })
+    raw = await response.text()
+  } catch (err) {
+    if (signal?.aborted) throw err
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new Error(`音频服务超时（${REQUEST_TIMEOUT_MS / 1000} 秒），地址可达但没返回结果`)
+    }
+    throw new Error(`连不上音频服务（${url}）：${err?.message ?? err}`)
+  }
+  if (!response.ok) throw new Error(describeFailure(response.status, raw))
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('音频服务返回的不是 JSON')
+  }
+  const code = parsed?.base_resp?.status_code
+  if (code !== undefined && code !== 0) {
+    const msg = parsed?.base_resp?.status_msg || '未知错误'
+    // 1004 是认证失败，1008 是余额不足，这两个最常见，直接给人话
+    const hint = code === 1004 ? '：密钥或 GroupId 不对' : code === 1008 ? '：账户余额不足' : ''
+    throw new Error(`MiniMax 拒绝了请求（${code}）${msg}${hint}`)
+  }
+  const hex = parsed?.data?.audio
+  if (typeof hex !== 'string' || !hex) throw new Error('音频服务没有返回音频（这条文字可能被判定不可朗读）')
+  return Buffer.from(hex, 'hex')
+}
+
 /**
  * 合成一段旁白音频。
  * @returns {Promise<Buffer>} mp3 字节。
  */
-export async function synthesize({ endpoint, model, key, voice, text, signal }) {
+export async function synthesize({ endpoint, model, key, voice, text, signal, language = 'zh', provider = 'mimo', groupId = '' }) {
   if (!key) throw new Error('还没有配置音频密钥，去设置里填一次')
   const content = String(text ?? '').trim()
   if (!content) throw new Error('这一段没有文字，无法合成')
+  if (provider === 'minimax') {
+    return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language })
+  }
   const url = `${String(endpoint).replace(/\/+$/, '')}/chat/completions`
   const body = {
     model,
     messages: [
-      { role: 'user', content: INSTRUCTION },
+      { role: 'user', content: language === 'en' ? INSTRUCTION_EN : INSTRUCTION },
       { role: 'assistant', content },
     ],
-    audio: { voice: VOICES.some(row => row.id === voice) ? voice : 'mimo_default', format: 'mp3' },
+    audio: {
+      // 预置以外的 id 也放行：自定义 voice id 是英文/克隆声线的兜底
+      voice: VOICES.some(row => row.id === voice) ? voice : (String(voice ?? '').trim() || 'mimo_default'),
+      format: 'mp3',
+    },
     stream: false,
   }
   // 调用方可能没给 signal（例如试听路由），这里自己兜 120 秒：
@@ -125,9 +237,10 @@ export async function synthesize({ endpoint, model, key, voice, text, signal }) 
  * 真合成一小段来验通道：地址错、路径错、key 错、模型名错，
  * 在这一步就会给出不同的报错，而不是等到批量配音时才炸。
  */
-export async function testTtsChannel({ endpoint, model, key, voice }) {
+export async function testTtsChannel({ endpoint, model, key, voice, provider, groupId }) {
   const started = Date.now()
   try {
+    // 检测必须走和正式合成同一条协议分支，否则 MiniMax 会被当成 MiMo 发 chat/completions
     const buffer = await synthesize({
       endpoint,
       model,
@@ -135,6 +248,8 @@ export async function testTtsChannel({ endpoint, model, key, voice }) {
       voice,
       text: '测试。',
       signal: AbortSignal.timeout(60_000),
+      provider,
+      groupId,
     })
     const kb = Math.max(1, Math.round(buffer.length / 1024))
     return { ok: true, detail: `合成成功，返回 ${kb} KB 音频（${Date.now() - started} ms）` }
