@@ -35,6 +35,12 @@ test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
   assert.doesNotMatch(VISUAL_STYLES.flatStory.suffix, /9:16|16:9/)
 })
 
+test('所有风格后缀都禁止文字，避免图上出现伪字幕与水印', () => {
+  for (const [id, style] of Object.entries(VISUAL_STYLES)) {
+    assert.match(style.suffix, /no text/, id)
+  }
+})
+
 test('白板手绘：暖白纸、蜡笔底色、纯线火柴人，和扁平解说分开', () => {
   const style = VISUAL_STYLES.whiteboard
   assert.equal(style.aspectless, true)

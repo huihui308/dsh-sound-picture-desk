@@ -33,12 +33,12 @@ export const VISUAL_STYLES = {
     // 画幅不写进后缀：同一个风格要能出竖屏也要能出横屏，画幅由 composePrompt 按宽高追加
     aspectless: true,
     suffix:
-      'flat vector cartoon illustration, comic book style, every shape closed by a uniform bold dark outline, every surface filled with one flat unshaded colour, no gradients, no highlights, no metallic rendering, no texture, no airbrush',
+      'flat vector cartoon illustration, comic book style, every shape closed by a uniform bold dark outline, every surface filled with one flat unshaded colour, no gradients, no highlights, no metallic rendering, no texture, no airbrush, no text, no lettering, no watermark',
   },
   dark: {
     label: '暗调悬疑',
     suffix:
-      'moody low-key cinematic still, hard rim light, deep shadow with retained shadow detail and midtone separation, desaturated cool palette with one warm practical source, film grain, no text, no watermark',
+      'moody low-key cinematic still, hard rim light, deep shadow with retained shadow detail and midtone separation, desaturated cool palette with one warm practical source, film grain, no text, no lettering, no watermark',
   },
   // 长解说基准（Genius History / Ink Explainer 那一类）：扁平、粗描边、单色块。
   // 画面复杂度低，换来的是跨两百多镜还能长一个样，角色一致性全压在轮廓和配色上。

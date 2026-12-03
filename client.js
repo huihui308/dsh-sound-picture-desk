@@ -5871,7 +5871,7 @@ window.__ModuleLoader__.load({
       const shots = Array.isArray(seg.shots) ? seg.shots : []
       const hasShots = shots.length > 0
       const editingShot = editShotId ? shots.find(shot => shot.id === editShotId) ?? null : null
-      // 这句上次实际用的提示词；老数据没有 lastPrompt 就退回模型写的画面描述
+      // 这句上次用的画面描述（不含程序追加的风格后缀与画幅）；老数据没有 lastPrompt 就退回模型写的提示词
       const shotPromptText = shot => shot.lastPrompt || shot.prompt || seg.imagePrompt || shot.text || ''
 
       useEffect(() => { setText(seg.text) }, [seg.text])
@@ -5957,7 +5957,7 @@ window.__ModuleLoader__.load({
         mode === 'image' && editingShot
           ? h('div', { className: 'sd-shotprompt' },
             h('div', { className: 'sd-hint', title: editingShot.text },
-              `第 ${editingShot.idx + 1} 句 · 这张图上次用的提示词（改完只重画这一张）`),
+              `第 ${editingShot.idx + 1} 句 · 这张图的画面描述（改完只重画这一张；风格后缀与画幅由程序追加）`),
             h('textarea', {
               className: 'sd-readprompt sd-editable',
               value: promptDraft, rows: 3,
@@ -6034,7 +6034,7 @@ window.__ModuleLoader__.load({
             : h('div', { className: 'sd-readtext' }, seg.text),
 
           mode === 'image' && hasShots
-            ? h('div', { className: 'sd-hint' }, '画面按句生成；点某句的「提示词」可以看并改这张图上次用的提示词，再只重画这一张。')
+            ? h('div', { className: 'sd-hint' }, '画面按句生成；点某句的「提示词」可以看并改这张图的画面描述，再只重画这一张；风格后缀由程序追加。')
             : mode === 'image'
             ? h('textarea', {
               className: 'sd-readprompt sd-editable',
@@ -6058,7 +6058,7 @@ window.__ModuleLoader__.load({
           // 把真正发给模型的提示词摊开，方便核对意见有没有被用上
           mode === 'image' && seg.lastPrompt
             ? h('details', { className: 'sd-lastprompt' },
-              h('summary', null, '上次实际发给模型的提示词'),
+              h('summary', null, '上次发给模型的画面描述（不含风格后缀与画幅）'),
               h('div', null, seg.lastPrompt))
             : null,
 

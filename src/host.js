@@ -1583,6 +1583,8 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   const sentenceSystem = buildSentenceShotSystem({
     aspect,
     burnSubtitles,
+    // 风格决定用镜头语言还是插画语言：扁平/白板照抄 50mm、明暗比会画成半写实
+    style: settings.visualStyle,
     character: settings.character,
     // 生图模型没有记忆：把定稿人物交给分镜师，每条提示词都重新写一遍外貌速写
     anchors: item.anchors,

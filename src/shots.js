@@ -178,10 +178,57 @@ export function framingPhrase(aspect = '', burnSubtitles = true) {
 }
 
 /**
+ * 写实风格的镜头/光线写法。插画风格不能照抄这四段：
+ * 50mm、明暗比、暗部细节、皮肤毛孔会直接压过风格后缀，把扁平图画成半写实。
+ */
+const PHOTO_CLAUSES = {
+  frame: '景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少；景别对应镜头：全景 24–35mm / 中景 50mm / 近景 85mm / 特写 100mm 微距',
+  subject: '先写这一帧正在发生的动作和可见几何（手是张开还是握紧、物件是否已离手或悬空、物件与桌面/地面的空隙、墨点/绳圈/血迹等后果），再写点名或主要人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；群像和背景人物只写人数、位置、服装主色与剪影，不写五官；本片固定形象按文末给定写法压缩，不要照抄整段设定。',
+  environment: '地点、时间、两三件关键陈设',
+  foreground: '前景遮挡或压边（没有就留空）',
+  light: '主光类型（窗光/火光/月光/阴天）+ 方向 + 色温 + 明暗比 + 暗部还看得见什么',
+}
+
+/** 插画/白板/国画共用的字段写法：只写轮廓、平光、道具和地线。 */
+const ILLUSTRATION_CLAUSES = {
+  frame: '景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少；不要写镜头毫米数、景深',
+  subject: '先写这一帧正在发生的动作和可见几何（手是张开还是握紧、物件是否已离手或悬空、物件与桌面/地面的空隙），再写点名或主要人物每出现一次就要写一次可辨认的轮廓（头型、发型/头饰、服装大色块、标志物），每人 15–30 字；不写衣料纹理、褶皱、刺绣、金属反光、皮肤纹理、毛孔、皱纹、写实脸型；群像和背景人物只写人数、位置、服装主色与剪影，不写五官；本片固定形象按文末给定写法压缩，不要照抄整段设定。',
+  environment: '地点、时间、两三件关键陈设；只写大形状，不写木纹、石纹、尘埃、反光和满屋细节',
+  foreground: '前景遮挡或压边（没有就留空）；不要写虚化、景深',
+  light: '光从哪边来 + 平光/柔和侧光 + 冷暖；不写明暗比、暗部细节、写实投影',
+}
+
+const ILLUSTRATION_RULES = '这是插画提示词，不是照片：不要写镜头毫米数、景深、虚化、明暗比、暗部细节、皮肤纹理、毛孔、皱纹、电影感、胶片；风格词由程序追加。细节要砍到能一笔画清：整条控制在 180 字内，人物最多 2 个、道具最多 3 件，不写纹理、反光、尘埃和复杂褶皱；细节堆多了，生图模型会转回半写实。'
+
+const ILLUSTRATION_STYLE_NOTES = {
+  flatStory: `${ILLUSTRATION_RULES} 本片是扁平矢量漫画：所有形状用统一粗黑闭合线，表面纯色平涂，无渐变无阴影；人物用几何形，五官简化。`,
+  flatExplain: `${ILLUSTRATION_RULES} 本片是扁平 2D 解说插画：人物用简单几何形和纯色块，五官用点/线/简单形状，背景干净；只保留推动这一句的 2–3 件道具，不要写满屋陈设。`,
+  whiteboard: `${ILLUSTRATION_RULES} 本片是白板手绘：主角是圆头火柴人，点眼、眉毛、嘴，细线身体不填色；场景只画两三件粗线道具和手绘地线；主角轮廓按角色锁写，不要给身体填色，旁白没写到服装就不要加衣服。`,
+  gongbi: `${ILLUSTRATION_RULES} 本片是国画工笔：线描轮廓 + 矿物色平涂，绢本；人物五官用线描概括；不要写写实光、皮肤毛孔和电影感。`,
+  comic: `${ILLUSTRATION_RULES} 本片是连环画：墨线轮廓 + 平涂，1980 年代印刷质感；人物五官用线条概括；不要写写实光、皮肤毛孔和电影感。`,
+  ink: `${ILLUSTRATION_RULES} 本片是水墨写意：墨色浓淡与留白，单色为主；人物用寥寥几笔；不要写彩色、写实光、皮肤毛孔和电影感。`,
+}
+
+/** 按风格换掉五个字段的写法；写实/暗调/未知风格保持原文不动。 */
+function sentenceShotSystemForStyle(style) {
+  const note = ILLUSTRATION_STYLE_NOTES[style]
+  if (!note) return SENTENCE_SHOT_SYSTEM
+  const text = SENTENCE_SHOT_SYSTEM
+    .replace(PHOTO_CLAUSES.frame, ILLUSTRATION_CLAUSES.frame)
+    .replace(PHOTO_CLAUSES.subject, ILLUSTRATION_CLAUSES.subject)
+    .replace(PHOTO_CLAUSES.environment, ILLUSTRATION_CLAUSES.environment)
+    .replace(PHOTO_CLAUSES.foreground, ILLUSTRATION_CLAUSES.foreground)
+    .replace(PHOTO_CLAUSES.light, ILLUSTRATION_CLAUSES.light)
+  return text.replace('\n\n只输出 JSON', `\n11. ${note}\n\n只输出 JSON`)
+}
+
+/**
  * 一句一镜的系统提示按画幅、角色锁和固定形象改写。
  * 长解说默认横屏：原文那条「画面下部留给字幕」是竖屏规矩，横屏照抄会把主体顶到上半屏。
  * 参考图页定稿的人物/场景也要交给分镜师：生图模型没有记忆，每条提示词都得把
  * 在场人物的外貌重新写一遍，但只写可画的速写，不能把两百字设定整段抄进去。
+ * style 决定用写实镜头语言还是插画语言：扁平/白板/国画继续写 50mm、明暗比
+ * 会把风格后缀压过去，出图变成半写实。
  */
 export function buildSentenceShotSystem(options = {}) {
   const {
@@ -191,7 +238,7 @@ export function buildSentenceShotSystem(options = {}) {
     character = '',
     anchors = [],
   } = options
-  let text = SENTENCE_SHOT_SYSTEM
+  let text = sentenceShotSystemForStyle(options.style)
   // 只有显式改了画幅/字幕时才替换，默认调用必须与原文逐字一致。
   const wantsFraming = 'aspect' in options || 'horizontal' in options
     || ('burnSubtitles' in options && options.burnSubtitles !== undefined)
@@ -208,10 +255,15 @@ export function buildSentenceShotSystem(options = {}) {
   }
   const looks = (Array.isArray(anchors) ? anchors : [])
     .filter(row => row && row.approved && row.name && row.desc)
-    .map(row => ({ name: row.name, desc: visualAnchorDesc(row.desc) }))
+    // 定稿设定可能几百字，整段注入会挤掉这一批的句子；只给可画的短卡
+    .map(row => ({ name: row.name, desc: compactDesc(visualAnchorDesc(row.desc), 60) }))
     .filter(row => row.desc)
   if (looks.length) {
-    text += `\n\n本片固定形象（画面里出现谁/哪个地点，就把这一条压缩成 40–60 字写进对应字段：人物写 subject，地点写 environment。人物只留可画的特征：年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物；同一个人的写法每句保持一致，服装和随身物不能漏；不要照抄整段设定）：\n${
+    const perPerson = ILLUSTRATION_STYLE_NOTES[options.style] ? '15–30 字' : '40–60 字'
+    const lookFields = ILLUSTRATION_STYLE_NOTES[options.style]
+      ? '人物只留可画的轮廓：头型、发型/头饰、服装大色块、标志物'
+      : '人物只留可画的特征：年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物'
+    text += `\n\n本片固定形象（画面里出现谁/哪个地点，就把这一条压缩成 ${perPerson}写进对应字段：人物写 subject，地点写 environment。${lookFields}；同一个人的写法每句保持一致，服装和随身物不能漏；不要照抄整段设定）：\n${
       looks.map(row => `- ${row.name}：${row.desc}`).join('\n')
     }`
   }
