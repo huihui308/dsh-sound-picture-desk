@@ -2185,11 +2185,29 @@ function referenceImages(item, prompt, dirs) {
 }
 
 /**
- * 从稿子里抽出该统一形象的人物与场景。/**
  * 从稿子里抽出该统一形象的人物与场景。
  * 只抽真正反复出现的：每段都提一次的主角和主场景，临时出现的路人不算。
+ *
+ * 跑在后台任务里：signal 来自任务（用户点停止），单次模型调用另有 3 分钟上限，
+ * 任一触发都能立刻结束，不会像同步路由那样一直挂到浏览器先超时。
  */
-async function extractAnchors(ctx, store, itemId) {
+async function extractAnchors(ctx, store, itemId, { signal, report } = {}) {
+  report?.(0, '正在读稿，提取人物与场景…')
+  const timeout = AbortSignal.timeout(180_000)
+  let callSignal = timeout
+  if (signal) {
+    if (typeof AbortSignal.any === 'function') {
+      callSignal = AbortSignal.any([signal, timeout])
+    } else {
+      // 老 Node 没有 AbortSignal.any：把任务取消接到同一个控制器上
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      if (signal.aborted) abort()
+      else signal.addEventListener('abort', abort, { once: true })
+      timeout.addEventListener('abort', abort, { once: true })
+      callSignal = controller.signal
+    }
+  }
   const state = await store.read()
   const item = findItem(state, itemId)
   // 有稿子就按稿子抽，没有就按题材推断——参考图页排在写稿之前
@@ -2201,7 +2219,12 @@ async function extractAnchors(ctx, store, itemId) {
     ({ text } = await callModel(ctx, {
       route: item.model ?? null,
       maxTokens: 3000,
-      signal: AbortSignal.timeout(180_000),
+      signal: callSignal,
+      onProgress: ({ text: written, reasoning }) => {
+        if (written) report?.(0, `模型已写 ${written} 字，正在整理…`)
+        else if (reasoning) report?.(0, `模型正在思考（${reasoning} 字）…`)
+        else report?.(0, '正在分析…')
+      },
       system: `你在为一部竖屏旁白成片建立「人物与场景参考表」。读完全部旁白，列出其中需要保持同一形象的对象。
 
 只列两类：
@@ -2216,11 +2239,13 @@ async function extractAnchors(ctx, store, itemId) {
       user: `题材：${item.topic}\n\n旁白全文：\n${script}`,
     }))
   } catch (err) {
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+    // 用户点停止时别把「已停止」说成超时；只有模型调用自己的 3 分钟上限才算超时
+    if (err?.name === 'TimeoutError' || (err?.name === 'AbortError' && !signal?.aborted)) {
       throw Object.assign(new Error('提取参考图超时（3 分钟），换个更快的模型再试'), { status: 504 })
     }
     throw err
   }
+  report?.(0, '正在写入参考表…')
   const plan = extractJson(text)
   const rows = Array.isArray(plan.anchors) ? plan.anchors : []
   const dirs = await store.ensureItemDirs(itemId)
@@ -2251,6 +2276,7 @@ async function extractAnchors(ctx, store, itemId) {
     }
     return null
   })
+  report?.(1, rows.length ? `参考表已更新（新增 ${added} 条）` : '没有找到需要统一形象的人物或场景')
   return { added, anchors: findItem(next, itemId).anchors ?? [] }
 }
 
@@ -3309,9 +3335,12 @@ async function route(ctx, store, req, res) {
       return json(res, 200, { voice, path: rel })
     }
     case 'anchors/extract': {
-      assertNotBusy(String(body.id ?? ''))
-      const result = await extractAnchors(ctx, store, String(body.id ?? ''))
-      return json(res, 200, result)
+      // 提取要调模型，慢通道常常超过浏览器 60 秒的请求上限。别同步等：
+      // 起后台任务，界面靠 /state 轮询进度，也才有「停止」可用。
+      const id = String(body.id ?? '')
+      startTask(id, 'anchor-extract', 1, async ({ report, signal }) =>
+        extractAnchors(ctx, store, id, { signal, report }), { timeoutMs: 5 * 60 * 1000 })
+      return json(res, 200, { task: publicTask(id) })
     }
     case 'anchors/draw': {
       const secrets = await store.readSecrets()

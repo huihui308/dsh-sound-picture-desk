@@ -672,18 +672,22 @@ window.__ModuleLoader__.load({
     async function api(path, options) {
       // 必须有超时：服务重启或网络挂起时 fetch 会永远 pending，
       // 而 saveInfo 里 await 一个永不返回的 promise，界面就彻底没反应了。
+      // 默认 60 秒；少数确实要等模型跑完的同步接口（助手对话、通道检测）单独放宽。
+      const { timeoutMs = 60_000, ...init } = options ?? {}
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 60_000)
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
       let response
       try {
         response = await fetch(`${API}/${path}`, {
           headers: { 'content-type': 'application/json' },
           signal: controller.signal,
-          ...options,
+          ...init,
         })
       } catch (err) {
         clearTimeout(timer)
-        if (err?.name === 'AbortError') throw new Error('请求超时（60 秒）：服务可能正在重启，稍后再试')
+        if (err?.name === 'AbortError') {
+          throw new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）：服务可能正在忙，稍后再试`)
+        }
         throw err
       }
       clearTimeout(timer)
@@ -697,7 +701,7 @@ window.__ModuleLoader__.load({
       return body
     }
 
-    const post = (path, payload) => api(path, { method: 'POST', body: JSON.stringify(payload ?? {}) })
+    const post = (path, payload, options) => api(path, { method: 'POST', body: JSON.stringify(payload ?? {}), ...options })
 
     /** version 用来破缓存：同名图片重出后 URL 跟着变，浏览器才会真去重新取。 */
     function mediaUrl(itemId, rel, version) {
@@ -874,7 +878,9 @@ window.__ModuleLoader__.load({
           ? { ...prev, chat: [...(prev.chat ?? []), { id: `local-${Date.now()}`, role: 'user', text, at: new Date().toISOString() }] }
           : prev))
         try {
-          const result = await post('chat', { itemId: currentId, message: text })
+          // 助手对话要调模型，慢通道常常超过默认的 60 秒：客户端多等一会儿，
+          // 让服务端 180 秒的上限先说话，别把「还在生成」误报成「服务重启」。
+          const result = await post('chat', { itemId: currentId, message: text }, { timeoutMs: 200_000 })
           await load()
           if (result.applied) setNotice(`助手改了 ${result.applied} 段，改过文字的段需要重新配音`)
         } catch (err) {
@@ -3350,6 +3356,7 @@ window.__ModuleLoader__.load({
       const [formError, setFormError] = useState(null)
       const task = item.task
       const drawing = task?.running && task.kind === 'anchor'
+      const extracting = task?.running && task.kind === 'anchor-extract'
       const approvedCount = anchors.filter(row => row.approved).length
 
       // 待画 = 没定稿且一张都没有的
@@ -3376,13 +3383,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
             h('button', {
               className: 'sd-btn', 'data-kind': anchors.length ? undefined : 'primary', type: 'button',
-              disabled: busy || Boolean(busyId),
+              disabled: busy || Boolean(busyId) || extracting,
               onClick: () => call('anchors/extract', { id: item.id }),
-            }, busyId === 'extract' ? '正在分析…' : anchors.length ? '重新提取' : '提取人物和场景'),
+            }, extracting || busyId === 'extract' ? '正在分析…' : anchors.length ? '重新提取' : '提取人物和场景'),
             anchors.length
               ? h('button', {
                 className: 'sd-btn', 'data-kind': pendingAnchors ? 'primary' : undefined, type: 'button',
-                disabled: busy || Boolean(busyId),
+                disabled: busy || Boolean(busyId) || extracting,
                 onClick: () => call('anchors/draw-all', { id: item.id }),
               }, busyId === 'draw-all'
                 ? '正在画…'
@@ -3390,13 +3397,15 @@ window.__ModuleLoader__.load({
               : null,
 
             h('button', {
-              className: 'sd-btn', type: 'button', disabled: busy || Boolean(busyId),
+              className: 'sd-btn', type: 'button', disabled: busy || Boolean(busyId) || extracting,
               onClick: () => { setAdding(value => !value); setFormError(null) },
             }, adding ? '取消添加' : '手动添加'),
             anchors.length
               ? h('span', { className: 'sd-hint' }, `已定稿 ${approvedCount}/${anchors.length}`)
               : null,
-            drawing ? h('span', { className: 'sd-hint' }, `正在画 ${task.done}/${task.total}`) : null)),
+            extracting
+              ? h('span', { className: 'sd-hint' }, task.message || '正在读稿分析…')
+              : drawing ? h('span', { className: 'sd-hint' }, `正在画 ${task.done}/${task.total}`) : null)),
           adding
             ? h('div', { className: 'sd-anchor-add' },
               h('div', { className: 'sd-hint' },
@@ -6653,7 +6662,8 @@ window.__ModuleLoader__.load({
           const payload = target === 'image'
             ? { target: 'image', endpoint: form.imageEndpoint, model: form.imageModel, key: keyFor('image') }
             : { target: 'tts', endpoint: form.ttsEndpoint, model: form.ttsModel, key: keyFor('tts'), voice: form.voice, provider: form.ttsProvider ?? 'mimo', groupId: form.ttsGroupId ?? '' }
-          const result = await post('test', payload)
+          // TTS 检测服务端自带 60 秒上限：客户端要等它先返回具体原因，别在 60 秒同时掐断
+          const result = await post('test', payload, { timeoutMs: 90_000 })
           setTest(prev => ({
             ...prev,
             [target]: { busy: false, ok: Boolean(result.ok), detail: result.detail || '', models: result.models ?? [] },

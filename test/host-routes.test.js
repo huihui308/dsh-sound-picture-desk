@@ -21,6 +21,16 @@ let home = ''
 let server = null
 let base = ''
 let savedEnv = {}
+// 提取参考图要调模型：这两项让测试能控制「模型返回什么」和「慢多久」
+let llmReply = 'anchors'
+let llmDelayMs = 0
+
+const ANCHOR_REPLY = JSON.stringify({
+  anchors: [
+    { name: '李世民', kind: 'person', desc: '四十岁，黑甲长须，腰悬横刀' },
+    { name: '大殿', kind: 'scene', desc: '木构大殿，烛光从侧面打进来' },
+  ],
+})
 
 async function probe(url, options) {
   return fetch(base + url, options)
@@ -32,6 +42,18 @@ function postJson(path, body, headers = {}) {
     headers: { 'content-type': 'application/json', ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
+}
+
+/** 等一个后台任务结束，返回 /state 里的 item（含 task 与 anchors）。 */
+async function waitTask(id, timeoutMs = 3000) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const state = await (await probe('/state')).json()
+    const item = state.items.find(row => row.id === id)
+    if (item?.task && !item.task.running) return item
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  throw new Error('后台任务没有在预期时间内结束')
 }
 
 before(async () => {
@@ -72,10 +94,33 @@ before(async () => {
   let handler = null
   const webServer = { register: entry => { handler = entry.handler; return () => {} } }
   const connection = { requestRejection: () => 0 }
+  const fakeLlm = {
+    // /state 会列一次可用模型；给个最小实现，别让假 llm 把状态接口打挂
+    listProviders: async () => [{ id: 'test', name: 'Test' }],
+    listModels: async () => [{ id: 'test-model', name: 'Test Model' }],
+    prepareCall: async config => ({
+      config,
+      stream: async function* () {
+        if (llmDelayMs) await new Promise(resolve => setTimeout(resolve, llmDelayMs))
+        if (llmReply === 'timeout') {
+          throw Object.assign(new Error('模型调用超时'), { name: 'TimeoutError' })
+        }
+        yield { type: 'text-delta', text: ANCHOR_REPLY }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }),
+  }
+  const agentDefaultModel = { currentSelection: () => ({ provider: 'test', model: 'test-model' }) }
   const ctx = {
     webServer,
     connection,
-    get: name => (name === 'webServer' ? webServer : name === 'connection' ? connection : null),
+    get: name => {
+      if (name === 'webServer') return webServer
+      if (name === 'connection') return connection
+      if (name === 'llm') return fakeLlm
+      if (name === 'agentDefaultModel') return agentDefaultModel
+      return null
+    },
     effect: fn => {
       const dispose = fn()
       return () => { try { dispose?.() } catch {} }
@@ -176,6 +221,38 @@ test('跨进程锁：另一个窗口持锁时 409 文案区分，cancel 说明�
     assert.doesNotMatch(data.error, /点「停止」/)
   } finally {
     await rm(lockFile, { force: true })
+  }
+})
+
+test('POST anchors/extract：立即返回后台任务，模型慢也不卡请求，完成后写入参考表', async () => {
+  llmDelayMs = 160
+  try {
+    const res = await postJson('/anchors/extract', { id: ITEM_ID })
+    assert.equal(res.status, 200)
+    const payload = await res.json()
+    assert.equal(payload.task.kind, 'anchor-extract')
+    assert.equal(payload.task.running, true, '模型还在跑，接口就应该先返回任务')
+
+    const item = await waitTask(ITEM_ID)
+    assert.equal(item.task.error, null)
+    assert.equal(item.task.done, 1)
+    assert.deepEqual(item.anchors.map(row => row.name).sort(), ['大殿', '李世民'])
+    assert.ok(item.anchors.every(row => row.source === 'extract' && row.approved === null))
+  } finally {
+    llmDelayMs = 0
+  }
+})
+
+test('POST anchors/extract：模型超时会落成任务错误，而不是前端的请求超时', async () => {
+  llmReply = 'timeout'
+  try {
+    const res = await postJson('/anchors/extract', { id: ITEM_ID })
+    assert.equal(res.status, 200, '模型超时也要先把任务返回给界面')
+    const item = await waitTask(ITEM_ID)
+    assert.equal(item.task.running, false)
+    assert.match(item.task.error, /提取参考图超时（3 分钟）/)
+  } finally {
+    llmReply = 'anchors'
   }
 })
 
