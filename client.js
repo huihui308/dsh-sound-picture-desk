@@ -1598,20 +1598,11 @@ window.__ModuleLoader__.load({
      * 不能写死 images/s001.png——一句一镜的图叫 s001-1.png / s001-2.png，
      * 写死会 404，卡片就成空白。没有分镜图才退回成片封面。
      */
-    // 与 src/shots.js 的 actionVisibilityIssue 同源：客户端是独立 bundle，不能直接 import 服务端模块。
-    const TRANSIENT_ACTION = /扔|掷|甩|松开(?!的)|脱手(?!的)|落向|拔出|砍|按倒/
-    const ACTION_GEOMETRY = /五指|掌心|手中空|空无一物|手中没有|手里空|悬空|半空|笔尖|刀尖|接触|空隙|缝隙|墨点|溅|绳圈|绕腕|血|衣摆|脚印|投影|压住|反拧|贴地|横在|抵在|架在/
-
-    /** Subject 只有事件、没有可见几何时，也要补切。 */
-    function subjectActionNotVisible(subject) {
-      const text = String(subject ?? '').trim()
-      if (!text) return false
-      return TRANSIENT_ACTION.test(text) && !ACTION_GEOMETRY.test(text)
-    }
-
     /**
-     * 哪些段需要补切提示词：还没切、还停在旁白兜底、缺字段，或动作只有事件没有可见几何。
-     * Foreground 可以为空；Subject 与句子一模一样，说明是兜底时把旁白抄进了 Subject，也要重切。
+     * 哪些段需要补切提示词：还没切、还停在旁白兜底、缺硬字段。
+     * 硬项与 src/shots.js 的 sentencePromptRepairIssues 同源：
+     * 不是五段式、缺 Frame/Subject/Environment/Light、Subject 为空或直接抄旁白。
+     * Foreground 可空；动作几何、景别、模糊数量只算软提示，不作为补切触发条件。
      */
     function segmentsNeedingPromptRepair(item) {
       const required = ['Frame', 'Subject', 'Environment', 'Light']
@@ -1621,14 +1612,14 @@ window.__ModuleLoader__.load({
         const shots = Array.isArray(seg.shots) ? seg.shots : []
         if (!shots.length) { out.push(seg.id); continue }
         const bad = shots.some(shot => {
+          if (shot?.needsRepair === true) return true
           const prompt = String(shot.prompt ?? '').trim()
           if (!prompt) return true
           if (required.some(label => !new RegExp(`(^|\\n)${label}:`, 'i').test(prompt))) return true
           const subject = (prompt.match(/(?:^|\n)Subject:\s*([^\n]*)/i) || [])[1]?.trim() ?? ''
           const line = String(shot.text ?? '').trim()
           // 兜底会把长旁白截到 300 字，Subject 可能只是原句的前缀
-          if (line && (subject === line || (subject.length >= 20 && line.startsWith(subject)))) return true
-          return subjectActionNotVisible(subject)
+          return Boolean(line && (subject === line || (subject.length >= 20 && line.startsWith(subject))))
         })
         if (bad) out.push(seg.id)
       }

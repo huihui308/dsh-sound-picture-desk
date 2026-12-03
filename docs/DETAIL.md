@@ -136,6 +136,8 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 写稿模型按项目存（`item.model`），可选 DSH 里已接的任何 provider/model；不选就跟随 `agentDefaultModel` 的当前选择。
 
+模型调用保留当前选择里的 `reasoningEffort`，并按任务从模型实际支持的档位中择优：写稿、大纲和分章扩写选质量档，按句切分这类结构化任务选最低档。输出明确因 `max-tokens` 截断时，按模型输出上限扩容重取一次，不把半截正文当成功。
+
 这个下拉是自绘的（`DropSelect`），不用原生 `<select>`：原生弹层由浏览器自己画，深色主题下常常是浅底，`option/optgroup` 只认一部分样式，模型提供商那行分组标题会亮得刺眼，各家浏览器还不一致。自绘版把弹层挂在面板自己的菜单底板上（`--dsw-specific-menu` + 背景模糊），分组标题压成三级文字色，选中项带勾，键盘 ↑↓/Home/End/Enter/Esc 全通。
 
 ## 写稿与配图（两个独立任务）

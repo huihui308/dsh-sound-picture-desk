@@ -22,20 +22,28 @@ const chapterJson = JSON.stringify({
 
 function fakeCtx(responses) {
   let call = 0
+  const calls = []
   return {
+    calls,
     get(name) {
       if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'fake', model: 'fake' }) }
       if (name !== 'llm') return null
       return {
-        prepareCall: async () => ({
-          config: {},
-          stream: async function* () {
-            const text = responses[Math.min(call, responses.length - 1)]
-            call += 1
-            yield { type: 'text-delta', text }
-            yield { type: 'finish', reason: { kind: 'stop' } }
-          },
-        }),
+        prepareCall: async (config, _signal, configure) => {
+          const resolved = configure
+            ? configure({}, { reasoning: { efforts: ['low', 'high', 'max'].map(id => ({ id, name: id })) } })
+            : config
+          calls.push(resolved)
+          return {
+            config: resolved,
+            stream: async function* () {
+              const text = responses[Math.min(call, responses.length - 1)]
+              call += 1
+              yield { type: 'text-delta', text }
+              yield { type: 'finish', reason: { kind: 'stop' } }
+            },
+          }
+        },
       }
     },
   }
@@ -116,6 +124,8 @@ test('writeLongScript：大纲 → 分章扩写 → 段，段落带章节与画�
   assert.ok(result.segments.length >= 4)
   assert.ok(result.segments.every(row => row.text && row.id && Number.isInteger(row.idx)))
   assert.ok(result.segments[0].chapter, '每段应记住自己属于哪一章')
+  assert.ok(ctx.calls.length >= 2)
+  assert.ok(ctx.calls.every(call => call.reasoningEffort === 'high'), '长文写稿应统一使用质量优先的推理档')
 })
 
 test('buildOutlinePrompt：时长、章数、材料都进 prompt', () => {

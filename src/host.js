@@ -22,7 +22,7 @@ import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, visualAnchorDesc } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
@@ -245,6 +245,8 @@ function segmentSummary(row, index) {
         idx: Number.isInteger(shot.idx) ? shot.idx : index,
         text: shot.text,
         prompt: shot.prompt,
+        promptSource: shot.promptSource ?? null,
+        needsRepair: shot.needsRepair === true || sentencePromptRepairIssues(shot.prompt, shot.text).length > 0,
         imagePath: shot.imagePath ?? null,
         imageAt: shot.imageAt ?? null,
         imageSize: shot.imageSize ?? null,
@@ -1435,6 +1437,9 @@ async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
   await mkdir(candDir, { recursive: true })
   const width = Number(settings.imageWidth) || 1152
   const height = Number(settings.imageHeight) || 2048
+  if (settings.shotMode === 'sentence' && !String(seg.imagePrompt ?? '').trim()) {
+    throw Object.assign(new Error('一句一镜的候选图需要先指定一句的提示词，不能用旁白原文'), { status: 400 })
+  }
   const baseContent = seg.imagePrompt || seg.text.slice(0, 400)
   const compact = STRUCTURED_SENTENCE_PROMPT.test(baseContent)
   const content = withAnchorHint(baseContent, anchorHint(item, baseContent, { compact }), { compact })
@@ -1487,18 +1492,52 @@ export function applySentenceShotRows(target, rows, collected, { onlyComplete = 
       .map(text => parseSentencePrompt(text))
       .find(fields => fields.frame || fields.environment || fields.light) ?? {}
     seg.shots = row.sentences.map((sentence, index) => {
-      // 模型漏给某句时只用这一句自己的旁白兜底，别把整段描述复制到每一句
-      const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base, fallbackContext)
+      const modelPrompt = String(prompts[index] || '').trim()
       const prev = old.get(sentence)
-      const keep = prev && prev.prompt === prompt && prev.imagePath
+      let prompt = ''
+      let promptSource = 'model'
+      let needsRepair = false
+      let imagePath = null
+      let imageAt = null
+      let imageSize = null
+      if (!modelPrompt) {
+        // 模型没给这一句：优先复用上一版通过硬质检的提示词和它的图，别让一次失败的重切毁掉好数据。
+        const prevOk = prev && sentencePromptRepairIssues(prev.prompt, sentence).length === 0
+        if (prevOk) {
+          prompt = prev.prompt
+          promptSource = prev.promptSource ?? 'model'
+          needsRepair = false
+          imagePath = prev.imagePath ?? null
+          imageAt = prev.imageAt ?? null
+          imageSize = prev.imageSize ?? null
+        } else {
+          // 没有可复用的好提示词：写可见的兜底，但标记 needsRepair，出图前会被闸门拦住。
+          prompt = fallbackSentencePrompt(sentence, base, fallbackContext)
+          promptSource = 'fallback'
+          needsRepair = true
+          imagePath = prev?.imagePath ?? null
+          imageAt = prev?.imageAt ?? null
+          imageSize = prev?.imageSize ?? null
+        }
+      } else {
+        prompt = modelPrompt
+        promptSource = 'model'
+        needsRepair = sentencePromptRepairIssues(prompt, sentence).length > 0
+        const keep = prev && prev.prompt === prompt && prev.imagePath
+        imagePath = keep ? prev.imagePath : null
+        imageAt = keep ? prev.imageAt ?? null : null
+        imageSize = keep ? prev.imageSize ?? null : null
+      }
       return {
         id: prev?.id ?? newId('shot'),
         idx: index,
         text: sentence,
         prompt,
-        imagePath: keep ? prev.imagePath : null,
-        imageAt: keep ? prev.imageAt ?? null : null,
-        imageSize: keep ? prev.imageSize ?? null : null,
+        promptSource,
+        needsRepair,
+        imagePath,
+        imageAt,
+        imageSize,
         error: null,
       }
     })
@@ -1515,6 +1554,18 @@ export function applySentenceShotRows(target, rows, collected, { onlyComplete = 
     target.updatedAt = new Date().toISOString()
   }
   return written
+}
+
+/** 账号/额度/鉴权类错误是致命的：继续跑只会把剩余句子写成旁白兜底。 */
+function fatalModelMessage(err) {
+  const status = Number(err?.status ?? err?.failure?.status)
+  if ([401, 402, 403].includes(status)) return '模型鉴权或额度错误'
+  const text = [err?.message, err?.code, err?.failure?.code, err?.failure?.message]
+    .filter(Boolean).join(' ')
+  if (/insufficient balance|insufficient quota|quota exceeded|billing|余额不足|额度不足|鉴权失败|invalid api key|permission denied|unauthorized|forbidden/i.test(text)) {
+    return '模型鉴权或额度错误'
+  }
+  return ''
 }
 
 /**
@@ -1611,6 +1662,14 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       return null
     } catch (err) {
       if (signal?.aborted) throw err
+      const fatal = fatalModelMessage(err)
+      if (fatal) {
+        await logProblem(`按句切分中止：${fatal}（${String(err?.message ?? err).slice(0, 200)}）`)
+        const friendly = new Error(`${fatal}：${String(err?.message ?? err).slice(0, 200)}。已完成的批次已保存；充值或换模型后点「补切缺提示词」继续`)
+        friendly.code = err?.code
+        friendly.status = err?.status
+        throw friendly
+      }
       return err
     }
   }
@@ -1697,22 +1756,31 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     await logProblem(`提示词质检：${weak.length} 句有可改进项（${sample}${weak.length > 3 ? '…' : ''}）`)
   }
 
-  // 补问后仍缺的才退回旁白兜底，但必须留日志，不能再静默
+  // 补问后仍缺的句子会写成 needsRepair 兜底；绝不能当成「切完了」继续出图。
   const stillMissing = requested
     .map(row => ({ row, indexes: missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length) }))
     .filter(entry => entry.indexes.length)
+  const missingCount = stillMissing.reduce((sum, entry) => sum + entry.indexes.length, 0)
+  const missingSegs = stillMissing.map(entry => entry.row.seg.idx + 1).join('、')
   if (stillMissing.length) {
-    const count = stillMissing.reduce((sum, entry) => sum + entry.indexes.length, 0)
-    const segs = stillMissing.map(entry => entry.row.seg.idx + 1).join('、')
-    await logProblem(`按句切分缺 ${count} 句（第 ${segs} 段），已用旁白兜底`)
+    await logProblem(`按句切分缺 ${missingCount} 句（第 ${missingSegs} 段），已标记为待补切，未出图`)
   }
 
+  // 只写本轮真正拿到过提示词的段；从未尝试的段保持原样，别把旧图/旧提示词清掉。
+  const touched = requested.filter(row =>
+    (collected.get(row.seg.id) ?? []).some(text => String(text ?? '').trim()))
   await store.mutate(draft => {
     const target = findItem(draft, itemId)
-    applySentenceShotRows(target, requested, collected)
+    applySentenceShotRows(target, touched, collected)
     return null
   })
-  return { segments: requested.length, shots: requested.reduce((sum, row) => sum + row.sentences.length, 0) }
+  return {
+    segments: requested.length,
+    saved: touched.length,
+    shots: requested.reduce((sum, row) => sum + row.sentences.length, 0),
+    incomplete: missingCount,
+    missingSegs,
+  }
 }
 
 /** 单次外部调用的临时失败重试：500/限流/超时都可能是一次性的，别让它拖垮整批。 */
@@ -1771,14 +1839,37 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
       const need = fresh.segments.filter(row => row.text && !(row.shots ?? []).length && (!only.size || only.has(row.id)))
       if (need.length) {
         report(0, `正在按句切分（${need.length} 段）…`, Math.max(1, need.length))
-        await planSentenceShots(ctx, store, itemId, {
+        const planned = await planSentenceShots(ctx, store, itemId, {
           onlyIds: need.map(row => row.id), signal, report, offset: 0,
         })
+        if (planned.incomplete) {
+          throw new Error(`切句未完成：还缺 ${planned.incomplete} 句（第 ${planned.missingSegs} 段）。先补切，再出图`)
+        }
       }
     }
 
     // 重新读：切分刚写过状态
     const fresh = findItem(await store.read(), itemId)
+    // 出图前硬闸门：一句一镜的每一句都必须是合格的结构化提示词，
+    // 否则会把旁白原句送去生图，人物和场景必然走样。
+    if (sentenceMode) {
+      const bad = []
+      for (const seg of fresh.segments ?? []) {
+        if (only.size && !only.has(seg.id)) continue
+        if (seg.imageLocked) continue
+        if (!(seg.shots ?? []).length) {
+          bad.push(`第 ${seg.idx + 1} 段（未切句）`)
+          continue
+        }
+        for (const shot of seg.shots) {
+          const issues = sentencePromptRepairIssues(shot.prompt, shot.text)
+          if (issues.length) bad.push(`第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句`)
+        }
+      }
+      if (bad.length) {
+        throw new Error(`有 ${bad.length} 句提示词未生成或不可用（${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''}），先点「补切缺提示词」再出图`)
+      }
+    }
     const targets = []
     for (const seg of fresh.segments ?? []) {
       if (only.size && !only.has(seg.id)) continue
@@ -1811,6 +1902,12 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
     let firstError = null
 
     const drawOne = async ({ seg, shot }) => {
+      if (sentenceMode && shot) {
+        const issues = sentencePromptRepairIssues(shot.prompt, shot.text)
+        if (issues.length) {
+          throw new Error(`第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句提示词不可用（${issues.join('、')}），先补切再出图`)
+        }
+      }
       const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
       // 一句一镜的新提示词已经自包含人物外貌，只补一张定稿短卡，不再追加整段设定
       const compact = STRUCTURED_SENTENCE_PROMPT.test(base)
@@ -1932,6 +2029,12 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
   return startTask(itemId, 'image', 1, async ({ report, signal }) => {
     report(0, '正在重出这一句…')
     const override = String(promptOverride ?? '').trim().slice(0, 1200)
+    if (settings.shotMode === 'sentence' && !override) {
+      const issues = sentencePromptRepairIssues(shot.prompt, shot.text)
+      if (issues.length) {
+        throw new Error(`第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句提示词不可用（${issues.join('、')}），先补切再重出`)
+      }
+    }
     const base = override || String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
     const compact = STRUCTURED_SENTENCE_PROMPT.test(base)
@@ -3421,6 +3524,9 @@ async function route(ctx, store, req, res) {
       }, { timeoutMs: 30 * 60 * 1000 })
       return json(res, 200, { task: publicTask(id) })
     }
+        if (summary.incomplete) {
+          throw new Error(`切句未完成：已保存 ${summary.saved} 段，还缺 ${summary.incomplete} 句（第 ${summary.missingSegs} 段）。充值或换模型后点「补切缺提示词」继续`)
+        }
     case 'image/shot': {
       const secrets = await store.readSecrets()
       const id = String(body.id ?? '')

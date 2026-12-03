@@ -9,16 +9,23 @@ import { callModel, extractJson } from '../src/llm.js'
  * 假 llm：prepareCall 返回 {config, stream}，stream 是 async generator。
  * plans 可以是「每次调用给一组 chunk」的数组，也可以是 (index) => chunk[]。
  */
-function fakeLlm(plans) {
+function fakeLlm(plans, { efforts = [] } = {}) {
   const calls = []
+  const prepared = []
   return {
     calls,
-    async prepareCall(config) {
+    prepared,
+    async prepareCall(config, _signal, configure) {
       const index = calls.length
       calls.push(config)
       const events = typeof plans === 'function' ? plans(index) : plans[Math.min(index, plans.length - 1)]
+      const { provider: _provider, model: _model, ...controls } = config
+      const resolved = configure
+        ? configure(controls, { reasoning: { efforts: efforts.map(id => ({ id, name: id })) } })
+        : config
+      prepared.push(resolved)
       return {
-        config: {},
+        config: resolved,
         stream: async function* () {
           for (const event of events) yield event
         },
@@ -61,6 +68,107 @@ test('没有归一化 code 时仍按文本兜底（旧行为不变）', async ()
   const result = await callModel(ctxFor(llm), request)
   assert.equal(result.text, '文本兜底成功')
   assert.equal(llm.calls.length, 2)
+})
+
+test('思考超过 15000 字后开始写正文时继续保留正文', async () => {
+  const llm = fakeLlm([[
+    ...Array.from({ length: 15001 }, () => ({ type: 'reasoning-delta', text: '想' })),
+    { type: 'text-delta', text: '正文' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]])
+  const result = await callModel(ctxFor(llm), request)
+  assert.equal(result.text, '正文')
+  assert.equal(llm.calls.length, 1)
+})
+
+test('正文被 max-tokens 截断时自动提高预算并重新请求', async () => {
+  const llm = fakeLlm([
+    [
+      { type: 'text-delta', text: '前半段' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ],
+    ok('完整正文'),
+  ])
+  const result = await callModel(ctxFor(llm), { ...request, maxTokens: 4000 })
+  assert.equal(result.text, '完整正文')
+  assert.equal(llm.calls.length, 2)
+  assert.ok(llm.calls[1].maxTokens > llm.calls[0].maxTokens)
+})
+
+test('扩容后仍被长度截断时报错，不把半截正文当成功', async () => {
+  const llm = fakeLlm([
+    [
+      { type: 'text-delta', text: '半截一' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ],
+    [
+      { type: 'text-delta', text: '半截二' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ],
+  ])
+  await assert.rejects(callModel(ctxFor(llm), { ...request, maxTokens: 4000 }), /长度上限截断/)
+  assert.equal(llm.calls.length, 2)
+})
+
+test('只有推理没有正文时提示降低推理强度，不断言模型不适合长文', async () => {
+  const llm = fakeLlm([[
+    { type: 'reasoning-delta', text: '只想不写' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]])
+  await assert.rejects(callModel(ctxFor(llm), request), err => {
+    assert.match(err.message, /降低推理强度/)
+    assert.doesNotMatch(err.message, /不适合长文/)
+    return true
+  })
+})
+
+test('跟随默认模型时保留用户选择的 reasoningEffort', async () => {
+  const llm = fakeLlm([ok('正文')])
+  const ctx = {
+    get: name => name === 'llm'
+      ? llm
+      : name === 'agentDefaultModel'
+        ? { currentSelection: () => ({ provider: 'p', model: 'm', reasoningEffort: 'max' }) }
+        : null,
+  }
+  await callModel(ctx, { system: 'system', user: 'user', maxTokens: 100 })
+  assert.equal(llm.calls[0].reasoningEffort, 'max')
+})
+
+test('质量任务保留用户选择的受支持高档', async () => {
+  const llm = fakeLlm([ok('正文')], { efforts: ['low', 'high', 'max'] })
+  const ctx = {
+    get: name => name === 'llm'
+      ? llm
+      : name === 'agentDefaultModel'
+        ? { currentSelection: () => ({ provider: 'p', model: 'm', reasoningEffort: 'max' }) }
+        : null,
+  }
+  await callModel(ctx, {
+    system: 'system',
+    user: 'user',
+    maxTokens: 100,
+    reasoningPreference: 'quality',
+  })
+  assert.equal(llm.prepared[0].reasoningEffort, 'max')
+})
+
+test('结构化任务优先选模型支持的最低推理档', async () => {
+  const llm = fakeLlm([ok('正文')], { efforts: ['off', 'low', 'max'] })
+  const ctx = {
+    get: name => name === 'llm'
+      ? llm
+      : name === 'agentDefaultModel'
+        ? { currentSelection: () => ({ provider: 'p', model: 'm', reasoningEffort: 'max' }) }
+        : null,
+  }
+  await callModel(ctx, {
+    system: 'system',
+    user: 'user',
+    maxTokens: 100,
+    reasoningPreference: 'structured',
+  })
+  assert.equal(llm.prepared[0].reasoningEffort, 'off')
 })
 
 test('aborted 帧抛 name=AbortError（上层才能映射「已停止 / 超时」提示）', async () => {

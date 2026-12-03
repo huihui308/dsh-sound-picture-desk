@@ -244,6 +244,7 @@ export async function writeScript(ctx, { topic, rawText, settings, signal, route
     maxTokens: Math.min(48000, 12000 + segmentCount * 1500),
     signal,
     route,
+    reasoningPreference: 'quality',
     onProgress,
   })
   const plan = extractJson(text)
@@ -392,6 +393,7 @@ export async function generateOutline(ctx, { topic, rawText, settings, signal, r
     maxTokens: 8000,
     signal,
     route,
+    reasoningPreference: 'quality',
     onProgress,
   })
   const outline = normalizeStructuredOutline(extractJson(outlineCall.text), { structure: shape.id, minutes, language })
@@ -420,6 +422,7 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
       maxTokens: 5000,
       signal,
       route,
+      reasoningPreference: 'quality',
       onProgress,
     })
     const rows = normalizeChapterExpand(extractJson(call.text), [coldChapter])
@@ -449,6 +452,7 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
       maxTokens: Math.min(24000, 2000 + batch.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
       signal,
       route,
+      reasoningPreference: 'quality',
       onProgress,
     })
     const rows = normalizeChapterExpand(extractJson(call.text), batch)

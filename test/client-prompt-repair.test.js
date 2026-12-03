@@ -57,18 +57,16 @@ test('旁白兜底、缺字段、Subject 直接抄句子的段都要补切', () 
   assert.deepEqual(Array.from(segmentsNeedingPromptRepair(item)), ['plain', 'no-light', 'copy', 'copy-long', 'unplanned'])
 })
 
-test('只有事件、没有动作几何的句子也要补切', () => {
+test('动作几何只算软提示，不单独触发补切；服务端 needsRepair 才是硬信号', () => {
   const eventOnly = 'Frame: 中景\nSubject: 班超右手刚松开笔，笔正落向竹简，抬头直视前方\nEnvironment: 土屋\nLight: 窗光'
-  const geometry = 'Frame: 中景\nSubject: 班超右手五指张开、掌心朝下、手中空无一物；毛笔脱手悬空，笔尖朝下，笔尖与竹简之间有空隙\nEnvironment: 土屋\nLight: 窗光'
+  const flagged = 'Frame: 中景\nSubject: 班超右手刚松开笔，笔正落向竹简\nEnvironment: 土屋\nLight: 窗光'
   const item = {
     segments: [
       { id: 'event', text: '甲。', shots: [{ text: '甲。', prompt: eventOnly }] },
-      { id: 'geom', text: '乙。', shots: [{ text: '乙。', prompt: geometry }] },
-      // 「绑腿」是名词，不该被当成瞬态动作
-      { id: 'bound', text: '丙。', shots: [{ text: '丙。', prompt: 'Frame: 中景\nSubject: 田虑小腿缠麻布绑腿，一手勒缰\nEnvironment: 土屋\nLight: 窗光' }] },
+      { id: 'flagged', text: '乙。', shots: [{ text: '乙。', prompt: flagged, needsRepair: true }] },
     ],
   }
-  assert.deepEqual(Array.from(segmentsNeedingPromptRepair(item)), ['event'])
+  assert.deepEqual(Array.from(segmentsNeedingPromptRepair(item)), ['flagged'])
 })
 
 test('空项目不报错', () => {

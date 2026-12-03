@@ -39,4 +39,27 @@ test('最终收尾允许缺句兜底，把所有请求段写完', () => {
   assert.equal(target.segments[1].shots.length, 2)
   assert.match(target.segments[1].shots[1].prompt, /^Frame: 中景/, '漏句借同段骨架兜底')
   assert.match(target.segments[1].shots[1].prompt, /Subject: D。/, '内容仍用这一句自己的旁白')
+  assert.equal(target.segments[1].shots[1].needsRepair, true, '兜底句必须标记待补切')
+  assert.equal(target.segments[1].shots[1].promptSource, 'fallback')
+  assert.equal(target.segments[0].shots[0].needsRepair, false)
+  assert.equal(target.segments[0].shots[0].promptSource, 'model')
+})
+
+test('模型漏句时复用上一版合格提示词和图片，不把好数据降级', () => {
+  const target = {
+    segments: [{
+      id: 'seg_1', idx: 0, text: 'A。', imagePrompt: '',
+      shots: [{
+        id: 'shot_1', idx: 0, text: 'A。', prompt: PROMPT('甲'),
+        imagePath: 'images/s001-1.png', imageAt: 123, imageSize: '1x1',
+        promptSource: 'model', needsRepair: false,
+      }],
+    }],
+  }
+  const rows = [{ seg: target.segments[0], sentences: ['A。'] }]
+  const collected = new Map([['seg_1', ['']]])
+  applySentenceShotRows(target, rows, collected, { onlyComplete: false })
+  assert.equal(target.segments[0].shots[0].prompt, PROMPT('甲'))
+  assert.equal(target.segments[0].shots[0].imagePath, 'images/s001-1.png')
+  assert.equal(target.segments[0].shots[0].needsRepair, false)
 })

@@ -34,16 +34,27 @@ async function mountHost(respond, texts = TEXTS) {
   }))
 
   let calls = 0
+  const prepared = []
   const llm = {
-    prepareCall: async () => ({
-      config: {},
-      stream: async function* () {
-        calls += 1
-        const output = respond(calls)
-        yield { type: 'text-delta', text: typeof output === 'string' ? output : JSON.stringify(output) }
-        yield { type: 'finish', reason: { kind: 'stop' } }
-      },
-    }),
+    prepareCall: async (config, _signal, configure) => {
+      const resolved = configure
+        ? configure({}, { reasoning: { efforts: ['off', 'low', 'high'].map(id => ({ id, name: id })) } })
+        : config
+      prepared.push(resolved)
+      return {
+        config: resolved,
+        stream: async function* () {
+          calls += 1
+          const output = respond(calls)
+          if (output && output.__fatal) {
+            yield { type: 'finish', reason: { kind: 'error', failure: output.__fatal } }
+            return
+          }
+          yield { type: 'text-delta', text: typeof output === 'string' ? output : JSON.stringify(output) }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    },
   }
   const host = await import('../src/host.js')
   let handler = null
@@ -72,6 +83,7 @@ async function mountHost(respond, texts = TEXTS) {
   return {
     base,
     calls: () => calls,
+    prepared: () => prepared,
     async cleanup() {
       await new Promise(resolve => server.close(resolve))
       process.env.HOME = saved.HOME
@@ -84,14 +96,19 @@ async function mountHost(respond, texts = TEXTS) {
   }
 }
 
-async function plan(host) {
+async function planRaw(host) {
   const started = await fetch(host.base + '/shots/plan', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: ITEM_ID }),
   })
   assert.equal(started.status, 200)
   const { taskOf } = await import('../src/jobs.js')
-  const result = await taskOf(ITEM_ID).promise
+  return taskOf(ITEM_ID).promise
+}
+
+async function plan(host) {
+  const result = await planRaw(host)
   assert.equal(result.ok, true, result.error)
+  return result
 }
 
 test('模型漏段时自动补问，补到的结构化提示词落库并保持旁白不动', { timeout: 30_000 }, async () => {
@@ -135,16 +152,67 @@ test('模型漏段时自动补问，补到的结构化提示词落库并保持�
   }
 })
 
-test('补问仍失败时退回旁白兜底，并写日志不再静默', { timeout: 30_000 }, async () => {
-  const host = await mountHost(() => ({ segments: [] }))
+test('按句切分使用结构化任务的最低推理档，不继承写稿的高推理', { timeout: 30_000 }, async () => {
+  const host = await mountHost(() => ({
+    segments: [
+      { idx: 0, prompts: ['第一段第一句画面', '第一段第二句画面'] },
+      { idx: 1, prompts: ['第二段第一句画面', '第二段第二句画面'] },
+    ],
+  }))
   try {
     await plan(host)
+    assert.equal(host.calls(), 1)
+    assert.equal(host.prepared()[0].reasoningEffort, 'off')
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('补问仍失败时任务报失败、不写旁白兜底，日志留下待补切范围', { timeout: 30_000 }, async () => {
+  const host = await mountHost(() => ({ segments: [] }))
+  try {
+    const result = await planRaw(host)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /切句未完成|待补切/)
     assert.equal(host.calls(), 2, '第一轮 + 一次补问')
     const item = (await host.state()).items[0]
-    assert.deepEqual(item.segments[0].shots.map(shot => shot.prompt), ['第一段第一句。', '第一段第二句。'])
-    assert.deepEqual(item.segments[1].shots.map(shot => shot.prompt), ['第二段第一句。', '第二段第二句。'])
+    assert.equal((item.segments[0].shots ?? []).length, 0, '不能把旁白写成可出图的提示词')
+    assert.equal((item.segments[1].shots ?? []).length, 0)
     const log = item.log.map(row => row.text).join('\n')
-    assert.match(log, /按句切分缺 4 句（第 1、2 段），已用旁白兜底/)
+    assert.match(log, /按句切分缺 4 句（第 1、2 段），已标记为待补切/)
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('模型额度不足时立即中止，只保留已完成批次，不写旁白兜底', { timeout: 30_000 }, async () => {
+  const texts = Array.from({ length: 8 }, (_, i) => `第${i + 1}段第一句。第${i + 1}段第二句。`)
+  const host = await mountHost(call => {
+    if (call === 1) {
+      return {
+        segments: [0, 1, 2, 3].map(idx => ({
+          idx,
+          prompts: [`第${idx + 1}段第一句画面`, `第${idx + 1}段第二句画面`],
+        })),
+      }
+    }
+    return { __fatal: { message: 'Insufficient Balance', code: 'INSUFFICIENT_BALANCE', status: 402 } }
+  }, texts)
+  try {
+    const result = await planRaw(host)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /模型鉴权或额度错误|Insufficient Balance/)
+    assert.equal(host.calls(), 2, '第一批成功后，第二批致命错误必须立刻停')
+    const item = (await host.state()).items[0]
+    for (const seg of item.segments.slice(0, 4)) {
+      assert.equal((seg.shots ?? []).length, 2, `第 ${seg.idx + 1} 段应保留已完成批次`)
+    }
+    for (const seg of item.segments.slice(4)) {
+      assert.equal((seg.shots ?? []).length, 0, `第 ${seg.idx + 1} 段不能被写成旁白兜底`)
+    }
+    const log = item.log.map(row => row.text).join('\n')
+    assert.match(log, /按句切分中止：模型鉴权或额度错误/)
+    assert.match(log, /Insufficient Balance/)
   } finally {
     await host.cleanup()
   }
@@ -153,7 +221,9 @@ test('补问仍失败时退回旁白兜底，并写日志不再静默', { timeou
 test('模型返回坏 JSON 时，日志留下 finish、长度和头尾片段', { timeout: 30_000 }, async () => {
   const host = await mountHost(() => '{"segments": [')
   try {
-    await plan(host)
+    const result = await planRaw(host)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /切句未完成|待补切/)
     const item = (await host.state()).items[0]
     const log = item.log.map(row => row.text).join('\n')
     assert.match(log, /模型没有返回可解析的 JSON/)
@@ -170,13 +240,15 @@ test('模型连续三批不给可用提示词时停止切句，不再空转十�
   const texts = Array.from({ length: 12 }, (_, i) => `第${i + 1}段第一句。第${i + 1}段第二句。`)
   const host = await mountHost(() => ({ segments: [] }), texts)
   try {
-    await plan(host)
+    const result = await planRaw(host)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /切句未完成|待补切/)
     assert.equal(host.calls(), 3, '连续三批就停，不该把 12 段全跑完再逐段补问')
     const item = (await host.state()).items[0]
-    assert.deepEqual(item.segments[0].shots.map(shot => shot.prompt), ['第1段第一句。', '第1段第二句。'])
+    assert.equal((item.segments[0].shots ?? []).length, 0, '不能把旁白写成可出图的提示词')
     const log = item.log.map(row => row.text).join('\n')
     assert.match(log, /连续 3 批没有返回可用提示词/)
-    assert.match(log, /已用旁白兜底/)
+    assert.match(log, /已标记为待补切/)
   } finally {
     await host.cleanup()
   }

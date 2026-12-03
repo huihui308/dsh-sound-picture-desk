@@ -107,7 +107,8 @@ function shot(n, k, overrides = {}) {
     id: `shot_${n}_${k}`,
     idx: k - 1,
     text: `第${n}段第${k}句。`,
-    prompt: `测试画面 ${n}-${k}`,
+    // 一句一镜出图前会做硬质检，测试也要用合格的结构化提示词
+    prompt: `Frame: 中景\nSubject: 第${n}段第${k}句人物\nEnvironment: 土屋\nLight: 窗光`,
     imagePath: null,
     ...overrides,
   }
@@ -310,6 +311,29 @@ test('单句重出按用户改过的提示词生成，并把新提示词写回�
   }
 })
 
+test('一句一镜的旁白兜底提示词在出图前被拦住，不会调用生图服务', { timeout: 90_000 }, async () => {
+  const b64 = await makePng(join(tmpdir(), `fake-bad-prompt-${process.pid}.png`))
+  const fake = fakeImageServer(b64)
+  await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
+  const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
+  const itemId = 'bk_image_bad_prompt'
+  const segments = [{
+    id: 'seg_1',
+    idx: 0,
+    text: '第1段第一句。',
+    imagePrompt: '',
+    shots: [{
+      id: 'shot_1_1', idx: 0, text: '第1段第一句。',
+      prompt: '第1段第一句。', imagePath: null,
+    }],
+  }]
+  const { result, state } = await runImageBatch({ itemId, segments, settings: { imageEndpoint: endpoint }, fake })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /提示词未生成或不可用|补切/)
+  assert.equal(fake.stats.requests, 0, '坏提示词不能送去生图')
+  assert.equal(state.items[0].segments[0].shots[0].imagePath, null)
+})
+
 test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才不会整排站人）', { timeout: 90_000 }, async () => {
   const b64 = await makePng(join(tmpdir(), `fake-anchor-hint-${process.pid}.png`))
   const fake = fakeImageServer(b64)
@@ -317,8 +341,8 @@ test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才�
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
   const itemId = 'bk_image_anchor_hint'
   const segments = [
-    { id: 'seg_1', idx: 0, text: '他站上城楼。', imagePrompt: '', shots: [shot(1, 1, { prompt: '他站在城楼上，望向远处' })] },
-    { id: 'seg_2', idx: 1, text: '班超站上城楼。', imagePrompt: '', shots: [shot(2, 1, { prompt: '班超站在城楼上，手握刀柄' })] },
+    { id: 'seg_1', idx: 0, text: '他站上城楼。', imagePrompt: '', shots: [shot(1, 1, { prompt: 'Frame: 中景\nSubject: 他站在城楼上，望向远处\nEnvironment: 城楼\nLight: 日光' })] },
+    { id: 'seg_2', idx: 1, text: '班超站上城楼。', imagePrompt: '', shots: [shot(2, 1, { prompt: 'Frame: 中景\nSubject: 班超站在城楼上，手握刀柄\nEnvironment: 城楼\nLight: 日光' })] },
   ]
   const anchors = [
     { id: 'anc_ban', name: '班超', kind: 'person', desc: '班超的独特长相-SKIN-BAN', approved: 'anchors/ban.png', keywords: [] },

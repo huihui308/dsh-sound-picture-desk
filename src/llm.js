@@ -20,13 +20,30 @@ export function modelInfo(ctx) {
     selection = null
   }
   if (!selection?.provider || !selection?.model) return null
-  return { provider: selection.provider, model: selection.model }
+  return {
+    provider: selection.provider,
+    model: selection.model,
+    ...selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort },
+  }
 }
 
 /** 这一轮该用哪个模型：显式指定优先，否则跟随 DSH 当前默认。 */
 export function resolveModel(ctx, route) {
-  if (route?.provider && route?.model) return { provider: route.provider, model: route.model }
+  if (route?.provider && route?.model) return route
   return modelInfo(ctx)
+}
+
+const REASONING_PREFERENCES = {
+  // 写作需要规划取舍，但 max 容易把预算耗在思考里；xhigh 用于不支持 high 的模型。
+  quality: ['high', 'xhigh', 'max', 'medium', 'low', 'minimal', 'off'],
+  // 分句、结构化 JSON 和补问不需要深度推演，优先最低档减少空转。
+  structured: ['off', 'low', 'minimal', 'medium', 'high', 'xhigh', 'max'],
+}
+
+/** 从模型实际支持的推理档里选任务偏好；模型不暴露档位时不强行指定。 */
+function chooseReasoningEffort(model, preference) {
+  const supported = new Set((model?.reasoning?.efforts ?? []).map(effort => effort.id))
+  return (REASONING_PREFERENCES[preference] ?? []).find(effort => supported.has(effort)) ?? null
 }
 
 /** 只记上下文，不记密钥；用于排查模型通道超时。 */
@@ -88,16 +105,47 @@ function transientModelError(err) {
 /**
  * 调一次模型，返回完整文本。
  * @param {object} ctx - Cordis 上下文。
- * @param {{system: string, user: string, maxTokens?: number, signal?: AbortSignal}} request - 请求。
+ * @param {{system: string, user: string, maxTokens?: number, signal?: AbortSignal,
+ *   route?: {provider: string, model: string, reasoningEffort?: string},
+ *   reasoningEffort?: string, reasoningPreference?: 'quality'|'structured'}} request - 请求。
  * @returns {Promise<{text: string, model: string}>}
  */
-export async function callModel(ctx, { system, user, maxTokens = 8000, signal, route, onProgress }) {
+export async function callModel(ctx, {
+  system,
+  user,
+  maxTokens = 8000,
+  signal,
+  route,
+  onProgress,
+  reasoningEffort,
+  reasoningPreference,
+}) {
   const info = resolveModel(ctx, route)
   if (!info) throw new Error('当前没有可用模型，请先在设置里选一个模型')
   const llm = ctx.get('llm')
+  let modelOutputLimit = null
 
   const once = async budget => {
-    const call = await llm.prepareCall({ provider: info.provider, model: info.model, maxTokens: budget }, signal)
+    const explicitEffort = reasoningEffort ?? route?.reasoningEffort
+    const effort = explicitEffort ?? info.reasoningEffort
+    const config = {
+      provider: info.provider,
+      model: info.model,
+      maxTokens: budget,
+      ...effort === null || effort === undefined ? {} : { reasoningEffort: effort },
+    }
+    const configure = (controls, model) => {
+      const limit = Number(model?.defaultMaxTokens)
+      if (Number.isFinite(limit) && limit > 0) modelOutputLimit = limit
+      if (reasoningPreference && explicitEffort === undefined) {
+        const supported = new Set((model?.reasoning?.efforts ?? []).map(item => item.id))
+        if (reasoningPreference === 'quality' && supported.has(controls.reasoningEffort)) return controls
+        const preferred = chooseReasoningEffort(model, reasoningPreference)
+        return preferred ? { ...controls, reasoningEffort: preferred } : controls
+      }
+      return controls
+    }
+    const call = await llm.prepareCall(config, signal, configure)
     let text = ''
     let reasoning = ''
     let stopped = null
@@ -135,10 +183,6 @@ export async function callModel(ctx, { system, user, maxTokens = 8000, signal, r
         }
         stopped = reason.kind ?? null
       }
-      // 光想不写的模型会一直烧预算：思考量到了还没落笔，就提前叫停，别让用户干等十几分钟
-      if (textChars === 0 && reasoningChars > 15000) {
-        throw new Error(`模型「${info.model}」推演了 ${reasoningChars} 字仍未开始写正文，这个模型不适合长文写作，换一个更直接的模型`)
-      }
       // 节流上报，让界面能看出模型在思考还是在落笔
       if (onProgress) {
         const now = Date.now()
@@ -167,16 +211,19 @@ export async function callModel(ctx, { system, user, maxTokens = 8000, signal, r
   }
 
   let result = await onceStable(maxTokens)
-  // 推理把预算烧光了：翻倍给一次机会，比直接报错有用
-  const burned = !result.text.trim() && result.reasoning.trim()
-    && ['max-tokens', 'length', 'max_tokens'].includes(String(result.stopped))
-  if (burned) result = await onceStable(Math.min(maxTokens * 3, 64000))
+  // 明确因长度截断时重取一次：无论是否已有半截正文，都别把残缺内容当成功。
+  const truncated = ['max-tokens', 'length', 'max_tokens'].includes(String(result.stopped))
+  if (truncated) {
+    const ceiling = modelOutputLimit ?? 64000
+    const expanded = Math.min(ceiling, Math.max(maxTokens * 3, 64000))
+    if (expanded > maxTokens) result = await onceStable(expanded)
+  }
 
-  if (!result.text.trim()) {
-    const truncated = ['max-tokens', 'length', 'max_tokens'].includes(String(result.stopped))
-    const reason = truncated ? '，输出被长度上限截断' : ''
+  const stillTruncated = ['max-tokens', 'length', 'max_tokens'].includes(String(result.stopped))
+  if (!result.text.trim() || stillTruncated) {
+    const reason = stillTruncated ? '，扩容重试后输出仍被长度上限截断' : ''
     const hint = result.reasoning.trim()
-      ? '；它只产出了推理过程、没有正文，这个模型多半不适合长文写作，换一个对话模型试试'
+      ? '；它只产出了推理过程，可降低推理强度或换模型再试'
       : ''
     throw new Error(`模型「${info.model}」没有返回正文${reason}${hint}`)
   }

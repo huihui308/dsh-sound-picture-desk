@@ -307,6 +307,29 @@ export function actionVisibilityIssue(subject) {
   return 'action-not-visible'
 }
 
+const HARD_SENTENCE_FIELDS = ['frame', 'subject', 'environment', 'light']
+
+/**
+ * 出图前的硬质检：这条提示词能不能真的拿去生图。
+ * 硬项（返回后必须补切）：不是五段式、缺 Frame/Subject/Environment/Light、Subject 为空或直接抄旁白。
+ * Foreground、景别、动作几何、模糊数量都只算软提示，不拦出图。
+ */
+export function sentencePromptRepairIssues(prompt, sentence = '') {
+  const text = String(prompt ?? '').trim()
+  const fields = parseSentencePrompt(text)
+  if (!Object.keys(fields).length) return ['plain-prompt']
+  const issues = []
+  for (const field of HARD_SENTENCE_FIELDS) {
+    if (!fields[field]) issues.push(`missing-${field}`)
+  }
+  const subject = String(fields.subject ?? '').trim()
+  const line = String(sentence ?? '').trim()
+  if (subject && line && (subject === line || (subject.length >= 20 && line.startsWith(subject)))) {
+    issues.push('subject-copied')
+  }
+  return issues
+}
+
 /** 本地质检：不花钱，把「字段缺项 / 缺景别 / 模糊数量 / 否定句」标出来。 */
 export function auditSentencePrompt(value) {
   const fields = value && typeof value === 'object' && !Array.isArray(value)

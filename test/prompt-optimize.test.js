@@ -14,6 +14,7 @@ import {
   framingPhrase,
   normalizeFraming,
   parseSentencePrompt,
+  sentencePromptRepairIssues,
 } from '../src/shots.js'
 import { shouldAttachCharacter } from '../src/images.js'
 
@@ -119,6 +120,22 @@ test('动作只有事件、没有可见几何时质检能报出来', () => {
   ]) {
     assert.ok(!auditSentencePrompt({ ...base, subject }).includes('action-not-visible'), subject)
   }
+})
+
+test('硬质检：纯旁白、缺字段、Subject 抄句子必须补切；Foreground 可缺', () => {
+  assert.deepEqual(sentencePromptRepairIssues('一句旁白', '一句旁白'), ['plain-prompt'])
+  assert.ok(sentencePromptRepairIssues(
+    'Frame: 中景\nSubject: 班超\nEnvironment: 土屋',
+    '旁白。',
+  ).includes('missing-light'))
+  assert.ok(sentencePromptRepairIssues(
+    'Frame: 中景\nSubject: 旁白。\nEnvironment: 土屋\nLight: 窗光',
+    '旁白。',
+  ).includes('subject-copied'))
+  assert.deepEqual(sentencePromptRepairIssues(
+    'Frame: 中景\nSubject: 班超握住刀柄\nEnvironment: 土屋\nLight: 窗光',
+    '旁白。',
+  ), [])
 })
 
 test('跨批输入带上上一批最后几镜的构图摘要', () => {

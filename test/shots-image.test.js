@@ -59,7 +59,7 @@ test('一句一镜出图：每句一张、写回 shot.imagePath、段代表图�
           id: `shot_${n}_${k}`,
           idx: k - 1,
           text: `第${n}段第${k}句。`,
-          prompt: `测试画面 ${n}-${k}`,
+          prompt: `Frame: 中景\nSubject: 第${n}段第${k}句人物\nEnvironment: 土屋\nLight: 窗光`,
           imagePath: null,
         })),
       })),
