@@ -11,6 +11,13 @@ export function platformsForFormat(format) {
   return format === 'long' ? ['youtube'] : [...DEFAULT_TARGETS]
 }
 
+/** 平台按画幅优先：横屏就是 YouTube，竖屏才回到体裁分流。 */
+export function platformsForItem(item = {}) {
+  const settings = item.settings ?? {}
+  if (Number(settings.width) > Number(settings.height)) return ['youtube']
+  return platformsForFormat(item.format === 'long' || settings.format === 'long' ? 'long' : 'short')
+}
+
 export const PLATFORMS = {
   xiaohongshu: {
     id: 'xiaohongshu',

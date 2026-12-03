@@ -6,6 +6,7 @@ import { request as httpsRequest } from 'node:https'
 import { readFile } from 'node:fs/promises'
 
 import { VISUAL_STYLES } from './script.js'
+import { STRUCTURED_SENTENCE_PROMPT } from './shots.js'
 
 function trimSlash(value) {
   return String(value ?? '').replace(/\/+$/, '')
@@ -609,6 +610,14 @@ async function generateLocalReference({ endpoint, prompt, references, width, hei
  * 角色锁：长解说一条两百多张图，人物必须长一个样。
  * 把角色设定插在风格段之后、内容段之前——风格决定媒介，角色决定这一张里站着谁。
  */
+/**
+ * 结构化逐句提示词已经按句写过人物外貌，再叠整段角色锁会把同一个人描述两次，
+ * 长设定还会盖过场景本身。这类提示词只走 anchor 的短卡，不再走角色锁。
+ */
+export function shouldAttachCharacter(prompt) {
+  return !STRUCTURED_SENTENCE_PROMPT.test(String(prompt ?? ''))
+}
+
 export function attachCharacter(prompt, character) {
   const lock = String(character ?? '').trim().slice(0, 400)
   if (!lock) return prompt
@@ -627,7 +636,9 @@ export async function generateImage(settings, secrets, { content, spec, width, h
   const rawPrompt = spec
     ? composePrompt({ ...spec, body: spec.body ?? content }, settings.visualStyle, { width, height })
     : buildPrompt(content, settings.visualStyle, { width, height })
-  const prompt = attachCharacter(rawPrompt, settings.character)
+  const prompt = shouldAttachCharacter(rawPrompt)
+    ? attachCharacter(rawPrompt, settings.character)
+    : rawPrompt
   const refs = Array.isArray(references) ? references.filter(Boolean).slice(0, 2) : []
   try {
     // 只有本机 Qwen 原生接口吃参考图；平台通道忽略参考图，走原来的协议。

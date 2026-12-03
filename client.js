@@ -3665,12 +3665,19 @@ window.__ModuleLoader__.load({
               }, '试听')
               : null),
           h('div', { className: 'sd-hint', style: { marginTop: 6 } },
-            `BGM 从 ${data.bgmDir || 'assets/bgm'} 读取（mp3 / m4a / wav / ogg / flac）。混音在字幕压制之后，改完重新合成。`),
+            `BGM 从 ${data.bgmDir || 'assets/bgm'} 读取（mp3 / m4a / wav / ogg / flac）。长解说和横屏建议加一条；混音在字幕压制之后，响度归一在混音之后。`),
 
           h('div', { className: 'sd-row', style: { gap: 18, flexWrap: 'wrap', marginTop: 10 } },
             h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
               h('input', { type: 'checkbox', checked: Boolean(settings.burnSubtitles), onChange: event => patch({ burnSubtitles: event.target.checked }) }),
-              '字幕压进画面')),
+              '字幕压进画面'),
+            h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: settings.normalizeAudio !== false,
+                onChange: event => patch({ normalizeAudio: event.target.checked }),
+              }),
+              '响度归一到 -14 LUFS')),
           h('div', { className: 'sd-hint', style: { marginTop: 6 } },
             `${settings.intro === 'title' ? '片头用 HyperFrames 渲染，首次约 25 秒；' : ''}${settings.transition && settings.transition !== 'none' ? '转场需要逐段重编码（有硬件编码时很快）。' : ''}`.trim() || '特效在合成时生效，改完重新合成即可。'),
           settings.transition && settings.transition !== 'none'

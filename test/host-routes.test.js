@@ -203,6 +203,18 @@ test('POST create：同名并发只成功一个，缺省单段时长跟随 20 �
   assert.equal(items[0].settings.segmentSeconds, 20)
 })
 
+test('POST create：长解说默认不加独立片头，短视频默认加', async () => {
+  const long = await postJson('/create', { topic: '长解说片头默认 ' + Date.now(), format: 'long', targetMinutes: 12 })
+  assert.equal(long.status, 200)
+  const longData = await long.json()
+  assert.equal(longData.items[0].settings.intro, 'none')
+
+  const short = await postJson('/create', { topic: '短视频片头默认 ' + Date.now(), format: 'short', targetMinutes: 6 })
+  assert.equal(short.status, 200)
+  const shortData = await short.json()
+  assert.equal(shortData.items[0].settings.intro, 'title')
+})
+
 test('POST image：锁定画面可跳过重画，并在状态视图和跳过响应里明确体现', async () => {
   const locked = await postJson('/segments', {
     id: ITEM_ID,

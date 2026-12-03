@@ -93,7 +93,7 @@
 - **文案**：DSH 当前默认模型。没有可用模型时写稿会直接报错，不静默降级。
 - **旁白**：MiMo TTS，走 `chat/completions`，旁白放在 assistant 消息里，音频从 `message.audio.data` 以 base64 取回。
 - **画面**：默认本机 Qwen-Image，走 OpenAI 兼容协议（`POST {endpoint}/images/generations`），本机默认 endpoint 是 `http://127.0.0.1:30021/v1`，9 秒一张左右；平台通道同协议（MiniMax `image-01` 例外，走它自己的原生接口，见下）。
-- **装配**：本机 ffmpeg，每镜头优先用检测到的硬件编码器（NVENC / QSV / VideoToolbox / AMF），不可用时回退 libx264；音轨 aac 并补齐到镜头时长（`apad` + `atrim`），否则硬切拼接时音轨首尾相接、画面切点却多出 `SEGMENT_TAIL`，旁白会逐段提前。拼接用 concat demuxer 直接 copy 不重编码；本轮若发生过硬件→CPU 降级，则改为统一重编码拼接，避免混合编码流。
+- **装配**：本机 ffmpeg，每镜头优先用检测到的硬件编码器（NVENC / QSV / VideoToolbox / AMF），不可用时回退 libx264；音轨 aac 并补齐到镜头时长（`apad` + `atrim`），否则硬切拼接时音轨首尾相接、画面切点却多出 `SEGMENT_TAIL`，旁白会逐段提前。拼接用 concat demuxer 直接 copy 不重编码；本轮若发生过硬件→CPU 降级，则改为统一重编码拼接，避免混合编码流。成片流水线顺序：镜头拼接 → 片头/封面 → 字幕压制 → BGM 混音 → 响度归一（loudnorm -14 LUFS，只重编码音频）。
 - **一句一镜的装配**：段内每句先用 `renderShotClip` 出一个无声小镜（帧数由句界量化到 30fps），段内 concat 成无声段视频，再用 `muxSegmentAudio` 把原段 mp3 补齐到 `segmentSpan` 套回去。旁白始终是原来那一条，不逐句重配。
 - **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。中文按 17 个汉字一行；英文复用 `splitSentences` 的切句规则（3.5 / U.S. 不误切），按单词折行、绝不切单词中间，横屏 42 字符/行、竖屏 30 字符/行，并使用 `DejaVu Sans`。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
 - **背景音乐**：`settings.bgm` 只存 `assets/bgm/` 下的裸文件名；`/state` 列出可选文件，`/bgm/<name>` 供试听（拒绝目录穿越）。渲染在字幕压制之后调 `mixBackgroundMusic`：BGM 循环到成片长度、首尾淡入淡出，`bgmDuck` 打开时以旁白轨做 sidechain 自动压低音乐。文件不存在在开渲前直接 400；混音失败保留旁白版成片并写日志。

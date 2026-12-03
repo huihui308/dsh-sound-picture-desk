@@ -43,9 +43,10 @@ test('点名的人物与地点要沿用原名，才能锁住形象', () => {
   assert.match(SENTENCE_SHOT_SYSTEM, /班超、鄯善王、洛阳/)
 })
 
-test('有角色锁时要求每一句同一个主角，且不许换装', () => {
+test('有角色锁时只在主角在场时锁形象，不在场不要硬塞', () => {
   const text = buildSentenceShotSystem({ horizontal: true, character: '白色圆头小人，黑色豆眼' })
-  assert.match(text, /每一句都画同一个主角/)
+  assert.match(text, /主角在场时保持一致/)
+  assert.match(text, /不在场时不要硬塞/)
   assert.match(text, /白色圆头小人/)
   assert.match(text, /不要给主角换装/)
 })

@@ -18,16 +18,16 @@ import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, build
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
-import { IMAGE_PRESETS, generateImage, testImageChannel } from './images.js'
-import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
+import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './images.js'
+import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, visualAnchorDesc } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, visualAnchorDesc } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
 import { cancelTask, isBusy, isTaskLocked, publicTask, startTask } from './jobs.js'
-import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, countVariant, formatDuration, normalizeTargets, platformsForFormat, sanitizeVariant, validateCopy, validateVideo, variantIsEmpty } from './publish/rules.js'
+import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, countVariant, formatDuration, normalizeTargets, platformsForItem, sanitizeVariant, validateCopy, validateVideo, variantIsEmpty } from './publish/rules.js'
 import { generateCopyVariants } from './publish/copy.js'
 import { reviseCopy } from './publish/revise.js'
 import { buildExport } from './publish/export.js'
@@ -316,7 +316,7 @@ const SETTING_LIMITS = {
 }
 
 /** 改这些设置会让已成片作废（画面/声音/字幕装配方式变了）。 */
-const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'imageWidth', 'imageHeight', 'bgm', 'bgmVolume', 'bgmDuck'])
+const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'imageWidth', 'imageHeight', 'bgm', 'bgmVolume', 'bgmDuck', 'normalizeAudio'])
 
 function clampNumberSetting(key, value) {
   const n = Number(value)
@@ -335,9 +335,9 @@ function settingsFor(state) {
   return { ...DEFAULT_SETTINGS, ...state.settings }
 }
 
-/** 发布平台按体裁分流：短视频仍然小红书/X，长解说只出 YouTube。 */
+/** 发布平台按画幅优先：横屏出 YouTube，竖屏才按体裁分流。 */
 function platformsFor(item) {
-  return platformsForFormat(item.format === 'long' || item.settings?.format === 'long' ? 'long' : 'short')
+  return platformsForItem(item)
 }
 
 /**
@@ -770,6 +770,8 @@ async function createItem(store, body) {
         height,
         visualStyle: style,
         character: String(body.character ?? '').slice(0, 400),
+        // 长解说的第一帧留给冷开场；短视频仍用标题卡开场
+        intro: format === 'long' ? 'none' : 'title',
         imageWidth: height >= width ? 1152 : 2048,
         imageHeight: height >= width ? 2048 : 1152,
       }
@@ -1046,7 +1048,7 @@ async function startDerive(ctx, store, sourceId, targetLanguage) {
 
   const now = new Date().toISOString()
   const provider = state.settings?.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
-  const derivedSettings = { ...(source.settings ?? {}), format: 'long', shotMode: 'sentence' }
+  const derivedSettings = { ...(source.settings ?? {}), format: 'long', shotMode: 'sentence', intro: 'none' }
   if (target === 'en') {
     derivedSettings.voice = provider === 'minimax'
       ? 'English_expressive_narrator'
@@ -1413,7 +1415,9 @@ async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
   const width = Number(settings.imageWidth) || 1152
   const height = Number(settings.imageHeight) || 2048
   const baseContent = seg.imagePrompt || seg.text.slice(0, 400)
-  const content = `${baseContent}${anchorHint(item, baseContent)}`
+  const content = `${baseContent}${anchorHint(item, baseContent, {
+    compact: STRUCTURED_SENTENCE_PROMPT.test(baseContent),
+  })}`
   const refs = referenceImages(item, baseContent, dirs)
   const total = Math.max(1, Math.min(8, Number(count) || 4))
 
@@ -1450,9 +1454,13 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)
-  // 横屏长解说别用竖屏构图规则；角色锁也在这里交给分镜师，不然每句各画一个主角
+  // 构图按实际出图尺寸走，4:3 / 1:1 / 21:9 不再被写成 16:9；没烧字幕就不要求下部留白
+  const aspect = aspectPhrase(settings.imageWidth, settings.imageHeight)
+  const burnSubtitles = settings.burnSubtitles === true
+  // 角色锁也在这里交给分镜师，但只要求主角在场时保持一致，不在场不要硬塞
   const sentenceSystem = buildSentenceShotSystem({
-    horizontal: Number(settings.width) > Number(settings.height),
+    aspect,
+    burnSubtitles,
     character: settings.character,
     // 生图模型没有记忆：把定稿人物交给分镜师，每条提示词都重新写一遍外貌速写
     anchors: item.anchors,
@@ -1474,6 +1482,8 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   const batches = []
   for (let i = 0; i < requested.length; i += BATCH) batches.push(requested.slice(i, i + BATCH))
   let done = 0
+  // 模型一次只看得到一批；把上一批最后两镜带过去，跨批才不会重复同一个构图
+  let previousContext = ''
 
   const logProblem = async text => {
     await store.mutate(draft => {
@@ -1488,13 +1498,19 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     const sentenceCount = batch.reduce((sum, row) => sum + row.sentences.length, 0)
     const { text } = await callModel(ctx, {
       system: sentenceSystem,
-      user: buildSentenceBatchPrompt(batch.map(row => ({ text: row.seg.text, sentences: row.sentences }))),
+      user: buildSentenceBatchPrompt(
+        batch.map(row => ({ text: row.seg.text, sentences: row.sentences })),
+        { previous: previousContext },
+      ),
       // 结构化字段比原来的单段描述费 token：按每句 420 留预算，避免输出被截断
       maxTokens: 2400 + sentenceCount * 420,
       signal,
       route: item.model ?? null,
     })
-    const got = normalizeSentencePrompts(extractJson(text), batch.map(row => ({ sentences: row.sentences })))
+    const got = normalizeSentencePrompts(extractJson(text), batch.map(row => ({ sentences: row.sentences })), {
+      aspect,
+      burnSubtitles,
+    })
     for (const [index, prompts] of got) {
       const segId = batch[index].seg.id
       collected.set(segId, mergeSentencePrompts(collected.get(segId), prompts))
@@ -1512,6 +1528,14 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   }
 
   const hasAnyPrompt = row => (collected.get(row.seg.id) ?? []).some(text => String(text ?? '').trim())
+  // 上一批最后两镜的摘要，跨批注入；只带 Frame/Subject 两行，控制 token
+  const lastPromptContext = batch => {
+    for (let i = batch.length - 1; i >= 0; i -= 1) {
+      const prompts = (collected.get(batch[i].seg.id) ?? []).filter(Boolean)
+      if (prompts.length) return prompts.slice(-2).join('\n').slice(0, 400)
+    }
+    return ''
+  }
 
   // 模型坏了（持续不给 JSON）时别把每一批都重试一遍：连续三批没有可用结果就收手，
   // 否则 40 段能空转十几分钟，用户只会看到进度条不动。
@@ -1522,6 +1546,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     report(offset + done, `正在按句切分 ${done + 1}-${Math.min(requested.length, done + batch.length)} 段`)
     const err = await runBatch(batch)
     if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 80)}`)
+    previousContext = lastPromptContext(batch) || previousContext
     consecutiveEmpty = batch.some(hasAnyPrompt) ? 0 : consecutiveEmpty + 1
     done += batch.length
     report(offset + done, `已切 ${done}/${requested.length} 段`)
@@ -1557,6 +1582,22 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     }
   }
 
+  // 本地质检不花钱：缺字段/缺景别/模糊数量/否定句，先把可改进项写进项目日志
+  const weak = []
+  for (const row of requested) {
+    const prompts = collected.get(row.seg.id) ?? []
+    prompts.forEach((text, index) => {
+      const issues = auditSentencePrompt(text)
+      if (issues.length) weak.push({ seg: row.seg.idx + 1, index: index + 1, issues })
+    })
+  }
+  if (weak.length) {
+    const sample = weak.slice(0, 3)
+      .map(entry => `第 ${entry.seg} 段第 ${entry.index} 句 ${entry.issues.join('/')}`)
+      .join('；')
+    await logProblem(`提示词质检：${weak.length} 句有可改进项（${sample}${weak.length > 3 ? '…' : ''}）`)
+  }
+
   // 补问后仍缺的才退回旁白兜底，但必须留日志，不能再静默
   const stillMissing = requested
     .map(row => ({ row, indexes: missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length) }))
@@ -1575,9 +1616,13 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       const prompts = collected.get(seg.id) ?? []
       const old = new Map((seg.shots ?? []).map(shot => [shot.text, shot]))
       const base = String(seg.imagePrompt || seg.text || '').trim()
+      // 漏句兜底借同段相邻镜的骨架/环境/光，避免整段退回没有景别的旁白原句
+      const fallbackContext = prompts
+        .map(text => parseSentencePrompt(text))
+        .find(fields => fields.frame || fields.environment || fields.light) ?? {}
       seg.shots = row.sentences.map((sentence, index) => {
         // 模型漏给某句时只用这一句自己的旁白兜底，别把整段描述复制到每一句
-        const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base)
+        const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base, fallbackContext)
         const prev = old.get(sentence)
         const keep = prev && prev.prompt === prompt && prev.imagePath
         return {
@@ -1702,8 +1747,8 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
 
     const drawOne = async ({ seg, shot }) => {
       const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
-      // 一句一镜的新提示词已经自包含人物外貌，别再追加整段设定；段图仍靠 anchorHint
-      const hint = shot && STRUCTURED_SENTENCE_PROMPT.test(base) ? '' : anchorHint(item, base)
+      // 一句一镜的新提示词已经自包含人物外貌，只补一张定稿短卡，不再追加整段设定
+      const hint = anchorHint(item, base, { compact: STRUCTURED_SENTENCE_PROMPT.test(base) })
       const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
       const norm = await withTransientRetry(async () => {
         const raw = await generateImage(settings, secrets, {
@@ -1821,7 +1866,7 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
     const override = String(promptOverride ?? '').trim().slice(0, 1200)
     const base = override || String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
-    const hint = STRUCTURED_SENTENCE_PROMPT.test(base) ? '' : anchorHint(item, base)
+    const hint = anchorHint(item, base, { compact: STRUCTURED_SENTENCE_PROMPT.test(base) })
     const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
     const norm = await withTransientRetry(async () => {
       const raw = await generateImage(settings, secrets, {
@@ -2001,13 +2046,6 @@ function mentionsAnchor(row, prompt) {
 }
 
 /**
- * 结构化逐句提示词自带人物外貌速写（Frame/Subject/Environment/Foreground/Light），
- * 出图时不能再追加整段人物设定，否则两百字设定会盖过画面本身。
- * 老提示词没有这些字段，仍走 anchorHint 锁形象。
- */
-const STRUCTURED_SENTENCE_PROMPT = /(^|\n)(Frame|Subject|Environment|Foreground|Light):/i
-
-/**
  * 拼进 prompt 的形象约束。
  *
  * 只拼 prompt 点名的参考（人物名字/关键词、场景名或别名）。
@@ -2016,11 +2054,17 @@ const STRUCTURED_SENTENCE_PROMPT = /(^|\n)(Frame|Subject|Environment|Foreground|
  * 就把所有定稿人物一起塞进去。而人物描述动辄一两百字，几十字的画面描述被压成
  * 配角，模型只好把点到的角色排成一排交差——同一张「四人并排」反复出现在不同
  * 镜头里，画面和旁白自然对不上。人物的长相约束宁缺毋滥：没点名就不拼。
+ *
+ * compact：结构化逐句提示词已经写过人物外貌，这里只补一张 60 字以内的定稿短卡，
+ * 既压住逐句重写产生的漂移，又不会用两百字设定盖过画面。
  */
-function anchorHint(item, prompt = '') {
+function anchorHint(item, prompt = '', { compact = false } = {}) {
   const approved = (item.anchors ?? [])
     .filter(row => row.approved && row.desc)
-    .map(row => ({ ...row, desc: visualAnchorDesc(row.desc) }))
+    .map(row => ({
+      ...row,
+      desc: compact ? compactDesc(visualAnchorDesc(row.desc), 60) : visualAnchorDesc(row.desc),
+    }))
     .filter(row => row.desc)
   if (!approved.length) return ''
   const body = String(prompt || '').trim()
@@ -2028,6 +2072,9 @@ function anchorHint(item, prompt = '') {
   const picked = approved.filter(row => mentionsAnchor(row, body)
     || (row.kind !== 'person' && [...sceneAliases(row)].some(alias => body.includes(alias))))
   if (!picked.length) return ''
+  if (compact) {
+    return `\n\nConsistency: ${picked.map(row => `${row.name}：${row.desc}`).join('；')}`
+  }
   return `；关键形象必须与下列设定一致：${picked.map(row => `${row.name}（${row.desc}）`).join('；')}`
 }
 
@@ -2526,7 +2573,9 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   const timelineOpts = {
     overlap: hasFade ? 0.4 : 0,
     offset: (introApplied ? INTRO_SECONDS : 0) + (coverApplied ? COVER_SECONDS : 0),
-    // 英文字幕按单词换行、用拉丁字体；中文仍按 17 字一行
+    width: settings.width,
+    height: settings.height,
+    // 英文字幕按单词换行、用拉丁字体；中文横屏 24 字、竖屏 17 字
     language: item.language === 'en' ? 'en' : 'zh',
   }
   const srtFile = join(dirs.renders, 'video.srt')
@@ -2584,6 +2633,32 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
       await store.mutate(draft => {
         const target = findItem(draft, itemId)
         target.log.push({ at: new Date().toISOString(), text: `背景音乐跳过：${String(err.message ?? err).slice(0, 80)}` })
+        return null
+      })
+    }
+  }
+
+  // 响度归一放在 BGM 之后：旁白和音乐的相对电平已经定好，只把整片抬到平台目标
+  if (settings.normalizeAudio !== false) {
+    report(offset + done, '正在归一响度…')
+    const normalized = join(dirs.renders, 'video-normalized.mp4')
+    const tmpNormalized = `${normalized}.tmp.mp4`
+    try {
+      const preNormalizeSecs = await probeDuration(finalPath)
+      await normalizeLoudness(finalPath, tmpNormalized, {
+        duration: preNormalizeSecs,
+        signal,
+      })
+      await rename(tmpNormalized, normalized)
+      finalPath = normalized
+      done += 1
+    } catch (err) {
+      await rm(tmpNormalized, { force: true }).catch(() => {})
+      if (signal.aborted) throw err
+      // 归一失败不阻断成片：保留上一版，并在项目日志里说清楚
+      await store.mutate(draft => {
+        const target = findItem(draft, itemId)
+        target.log.push({ at: new Date().toISOString(), text: `响度归一跳过：${String(err.message ?? err).slice(0, 80)}` })
         return null
       })
     }
@@ -3423,7 +3498,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'kenBurns', 'burnSubtitles', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
+      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       for (const key of allowed) {
         if (!(key in patch)) continue

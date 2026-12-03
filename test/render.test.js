@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SEGMENT_TAIL, XFADE_PRESETS, buildAss, buildConcatArgs, buildSrt, layoutCues, segmentSpan, shotConcatArgs,
+  SEGMENT_TAIL, XFADE_PRESETS, buildAss, buildConcatArgs, buildSrt, cueMaxChars, layoutCues, segmentSpan, shotConcatArgs, wrapCue,
 } from '../src/render.js'
 import { markHardwareBroken, resetHardwareBroken } from '../src/encoders.js'
 
@@ -152,4 +152,28 @@ test('concatShots：本轮降级过（forceReencode）不靠全局 TTL 也强制
   assert.equal(copy[copy.indexOf('-c') + 1], 'copy')
   assert.equal(copy.includes('-c:v'), false)
   resetHardwareBroken()
+})
+
+test('横屏中文 24 字一行，长句拆成多条且每条最多两行', () => {
+  const text = '洛阳城里，一个抄书的年轻人把笔一扔，说大丈夫该去边塞立功，抄这玩意儿干什么。他叫班超。那是东汉明帝年间，北匈奴还卡着西域的商道。'
+  assert.equal(cueMaxChars(1920, 1080, 'zh'), 24)
+  assert.equal(cueMaxChars(1080, 1920, 'zh'), 17)
+
+  const cues = layoutCues([{ text, audioSecs: 12, shots: [{ text, start: 0, end: 12 }] }], 24)
+  assert.ok(cues.length >= 2, '超过两行容量的句子应该拆成多条')
+  assert.equal(cues.map(cue => cue.text).join(''), text)
+  for (const cue of cues) {
+    const lines = wrapCue(cue.text, 24, 'zh').split('\n')
+    assert.ok(lines.length <= 2, `单条字幕超过 2 行：${lines.join(' / ')}`)
+    for (const line of lines) assert.ok([...line].length <= 24, `行超过 24 字：${line}`)
+  }
+})
+
+test('横屏 ASS 描边至少 4px、阴影至少 1px', () => {
+  const ass = buildAss([{ text: '测试字幕。', audioSecs: 2 }], { width: 1920, height: 1080 })
+  const style = ass.split('\n').find(line => line.startsWith('Style: Default'))
+  assert.ok(style, '没有 Style 行')
+  const fields = style.split(',')
+  assert.ok(Number(fields[16]) >= 4, `Outline=${fields[16]}`)
+  assert.ok(Number(fields[17]) >= 1, `Shadow=${fields[17]}`)
 })

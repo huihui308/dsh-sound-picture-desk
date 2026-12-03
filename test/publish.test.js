@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   weightedLength, validateCopy, validateVideo, normalizeTargets, normalizePublish,
   sanitizeVariant, composeCopy, countVariant, clipWindow, formatDuration, formatBytes, variantIsEmpty,
-  platformsForFormat, youtubeDescription,
+  platformsForFormat, platformsForItem, youtubeDescription,
 } from '../src/publish/rules.js'
 
 test('X 加权长度按官方口径', () => {
@@ -216,4 +216,10 @@ test('小红书置顶评论：长度校验，正文提到但没写时给 warn', 
     title: '题目', body: '正文', tags: [], comment: '字'.repeat(1001),
   })
   assert.equal(over.find(row => row.id === 'comment').state, 'error')
+})
+
+test('横屏项目选 YouTube，竖屏短项目仍走小红书/X', () => {
+  assert.deepEqual(platformsForItem({ format: 'short', settings: { width: 1920, height: 1080 } }), ['youtube'])
+  assert.deepEqual(platformsForItem({ format: 'short', settings: { width: 1080, height: 1920 } }), ['xiaohongshu', 'x'])
+  assert.deepEqual(platformsForItem({ format: 'long', settings: { width: 1080, height: 1920 } }), ['youtube'])
 })

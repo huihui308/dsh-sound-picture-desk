@@ -48,6 +48,8 @@ export const DEFAULT_SETTINGS = {
   // 角色锁：写进每张图的提示词，跨几百镜保持一致；空 = 不锁
   character: '',
   burnSubtitles: false,
+  // 响度归一：成片默认抬到 -14 LUFS，短视频和长解说都更接近平台播放电平
+  normalizeAudio: true,
   kenBurns: false,
   motion: 'none',
   grade: 'none',

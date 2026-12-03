@@ -193,6 +193,10 @@ node scripts/check.js <项目id> --json
 
 **渲染会优先用硬件编码器**：Mac 的 VideoToolbox、NVIDIA 的 NVENC、Intel QSV、AMD AMF，探测到就用，没有才回退 CPU。成片页底部会显示当前用的是哪个。
 
+- 合成最后会做一次响度归一（-14 LUFS、-1 dBTP），只重编码音频，视频流不重新编码；可在「成片」页关掉。
+- 横屏中文字幕按 24 字/行、最多 2 行排版；竖屏仍是 17 字/行。
+- 横屏项目无论长短都走 YouTube 发布包；长解说新项目默认不加独立标题卡，冷开场直接起。
+
 实测同一段 10 秒素材：CPU 35.4 秒 → NVENC 3.97 秒；一条 2 分钟的片子从 640 秒降到约 100 秒。
 
 想强制用 CPU 就设环境变量 `PICTURE_DESK_ENCODER=cpu`（旧名 `STORY_DESK_ENCODER` 仍认）。

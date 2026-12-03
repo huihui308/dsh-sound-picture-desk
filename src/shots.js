@@ -123,20 +123,27 @@ export const SENTENCE_SHOT_SYSTEM = `你是纪录片分镜师，也是生图提�
 1. 一句一条提示词，数量必须和这一段的句子数完全一致；顺序与句子顺序一致。
 2. 只写这一句对应的一个定格瞬间，不要写连续动作（「拽过来又低头问」要拆成当前那一帧）；相邻两句不要用同一个构图、机位或景别。
 3. 每条提示词必须给全 5 个字段，只写看得见的东西：
-   - frame：景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少
-   - subject：画面里每个人物的外貌与定格姿态。人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；本片固定形象按文末给定写法压缩，不要照抄整段设定。
+   - frame：景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少；景别对应镜头：全景 24–35mm / 中景 50mm / 近景 85mm / 特写 100mm 微距
+   - subject：点名或主要人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；群像和背景人物只写人数、位置、服装主色与剪影，不写五官；本片固定形象按文末给定写法压缩，不要照抄整段设定。
    - environment：地点、时间、两三件关键陈设
    - foreground：前景遮挡或压边（没有就留空）
-   - light：光源方向与色温
+   - light：主光类型（窗光/火光/月光/阴天）+ 方向 + 色温 + 明暗比 + 暗部还看得见什么
 4. 竖屏构图，主体偏中上，画面下部留给字幕；不要写任何文字、招牌、印章、字幕。
 5. 不写风格词（电影感、胶片、画风），风格由程序追加；不写"氛围紧张"这类情绪词，写让人感到紧张的具体东西。
 6. 评论句、判断句没有可拍的东西时，画它指向的事实或后果，不要硬堆空镜。
 7. 时代细节用形状写：军装形制、帽型、绑腿、武器形制；不要用朝代名代替。
 8. 人数与动作要写具体："只有一人"、"共三人"；不要用否定句去消除人。
 9. 旁白里点名的人、地点、物件，提示词沿用原名（班超、鄯善王、洛阳），不要改写成"一名男子""某个王城"。
+10. 不要自行添加旁白没写到的现代物件（拉链、手表、眼镜、电线、塑料、水泥）；只有旁白明确写到才画。时代场面优先用皮革、铁、木、麻、丝绸这些材料写。
 
 只输出 JSON，不要解释：
 {"segments":[{"idx":0,"prompts":[{"frame":"景别+机位+主体占比","subject":"人物外貌与定格姿态","environment":"地点、时间、陈设","foreground":"前景遮挡","light":"光源方向与色温"}]}]}`
+
+/**
+ * 结构化逐句提示词的识别标记。
+ * 这类提示词已经自带人物外貌，出图时不能再追加整段角色锁，否则同一个人会被描述两次。
+ */
+export const STRUCTURED_SENTENCE_PROMPT = /(^|\n)(Frame|Subject|Environment|Foreground|Light):/i
 
 /**
  * 参考图重画时写进 desc 的「调整：…」是给画师的修改指令，不是可画的外观。
@@ -151,22 +158,50 @@ export function visualAnchorDesc(desc) {
 }
 
 /**
+ * 画幅短语 → 中文构图句。
+ * 以前只分横/竖两档，4:3、1:1、21:9 都会被写成「横屏 16:9」，和实际请求尺寸打架。
+ */
+export function framingPhrase(aspect = '', burnSubtitles = true) {
+  const text = String(aspect ?? '').toLowerCase()
+  const ratio = (text.match(/\d+:\d+/) || [])[0] || ''
+  const withRatio = ratio ? ` ${ratio} ` : ''
+  const lower = burnSubtitles ? '，画面下部留给字幕' : ''
+  if (text.includes('square')) return `方形${withRatio}构图，主体居中，四周留出空间`
+  if (text.includes('vertical') || text.includes('portrait')) return `竖屏${withRatio}构图，主体偏中上${lower}`
+  if (text.includes('wide') || text.includes('landscape') || text.includes('ultrawide')) {
+    return `横屏${withRatio}构图，主体居中，四周留出空间`
+  }
+  return `构图居中，主体占画面三分之一${lower}`
+}
+
+/**
  * 一句一镜的系统提示按画幅、角色锁和固定形象改写。
  * 长解说默认横屏：原文那条「画面下部留给字幕」是竖屏规矩，横屏照抄会把主体顶到上半屏。
  * 参考图页定稿的人物/场景也要交给分镜师：生图模型没有记忆，每条提示词都得把
  * 在场人物的外貌重新写一遍，但只写可画的速写，不能把两百字设定整段抄进去。
  */
-export function buildSentenceShotSystem({ horizontal = false, character = '', anchors = [] } = {}) {
+export function buildSentenceShotSystem(options = {}) {
+  const {
+    horizontal = false,
+    aspect = '',
+    burnSubtitles = true,
+    character = '',
+    anchors = [],
+  } = options
   let text = SENTENCE_SHOT_SYSTEM
-  if (horizontal) {
-    text = text.replace(
-      '竖屏构图，主体偏中上，画面下部留给字幕',
-      '横屏 16:9 构图，主体居中，四周留出空间（不要按竖屏给下部留白）',
+  // 只有显式改了画幅/字幕时才替换，默认调用必须与原文逐字一致。
+  const wantsFraming = 'aspect' in options || 'horizontal' in options
+    || ('burnSubtitles' in options && options.burnSubtitles !== undefined)
+  if (wantsFraming) {
+    const target = framingPhrase(
+      aspect || (horizontal ? 'wide 16:9 cinematic framing' : 'vertical 9:16 composition'),
+      burnSubtitles,
     )
+    text = text.replace('竖屏构图，主体偏中上，画面下部留给字幕', target)
   }
   const lock = String(character ?? '').trim().slice(0, 400)
   if (lock) {
-    text += `\n\n角色锁：每一句都画同一个主角——${lock}。主角的形制、比例、配色一律不许变，只改动作、朝向和所在场景；相邻两句不要给主角换装。`
+    text += `\n\n角色锁：主角在场时保持一致——${lock}。主角的形制、比例、配色一律不许变，只改动作、朝向和所在场景；不在场时不要硬塞，只画旁白里的人和物；相邻两句不要给主角换装。`
   }
   const looks = (Array.isArray(anchors) ? anchors : [])
     .filter(row => row && row.approved && row.name && row.desc)
@@ -180,29 +215,115 @@ export function buildSentenceShotSystem({ horizontal = false, character = '', an
   return text
 }
 
-/** 拼一批段落的输入；句子带序号，模型才知道要给几句。 */
-export function buildSentenceBatchPrompt(segments) {
-  return (segments ?? []).map((row, index) => {
+/**
+ * 拼一批段落的输入；句子带序号，模型才知道要给几句。
+ * previous 是上一批最后两镜的摘要：模型看不到上一批，规则里的「相邻段落不要撞构图」才落得了地。
+ */
+export function buildSentenceBatchPrompt(segments, { previous = '' } = {}) {
+  const body = (segments ?? []).map((row, index) => {
     const lines = [`【第 ${index} 段】整段：${String(row.text ?? '').trim()}`]
     ;(row.sentences ?? []).forEach((sentence, i) => lines.push(`[${i}] ${sentence}`))
     return lines.join('\n')
   }).join('\n\n')
+  const carry = String(previous ?? '').trim()
+  if (!carry) return body
+  return [
+    '上一批最后几镜（别重复它们的构图与人物站位）：',
+    carry.slice(0, 400),
+    '',
+    body,
+  ].join('\n')
 }
 
 /**
- * 模型漏给某句提示词时的兜底：只用这一句自己的旁白。
- *
- * 以前是「这一句 + 整段提示词」，一段里漏几条就会重复同一段长描述：
- * 连着的几张画面长得一样，而且各自那句的内容反而被压掉了。旁白再短，
- * 也比拿别的句子的描述顶替更贴近这一句。
+ * 模型漏给某句提示词时的兜底：用这一句自己的旁白当 Subject，
+ * 骨架/环境/光借同段相邻镜，避免退化成一句没有景别、没有光的旁白。
+ * 没有相邻镜可借时仍只返回原句，不凭空编场景。
  */
-export function fallbackSentencePrompt(sentence, base = '') {
+export function fallbackSentencePrompt(sentence, base = '', context = {}) {
   const text = String(sentence ?? '').trim() || String(base ?? '').trim()
-  return text.slice(0, 300)
+  if (!text) return ''
+  const frame = String(context?.frame ?? '').trim()
+  const environment = String(context?.environment ?? '').trim()
+  const light = String(context?.light ?? '').trim()
+  if (!frame && !environment && !light) return text.slice(0, 300)
+  return composeSentencePrompt({
+    frame: frame || '中景，机位平视，主体占画面三分之一',
+    subject: text,
+    environment,
+    light: light || '自然侧光，中性色温',
+  })
 }
 
-/** 逐句提示词上限：5 个字段都写全后的总长度。 */
-export const SENTENCE_PROMPT_MAX = 500
+/**
+ * 逐句提示词上限：5 个字段都写全后的总长度。
+ * 字段预算合计 740 + 标签约 52，必须留得下 Light —— 旧上限 500 会从尾部把光整段截掉。
+ */
+export const SENTENCE_PROMPT_MAX = 800
+
+const SENTENCE_FIELD_MAX = {
+  frame: 120,
+  subject: 300,
+  environment: 130,
+  foreground: 70,
+  light: 120,
+}
+
+/** 从拼好的结构化提示词里拆回字段；不是结构化格式就返回空对象。 */
+export function parseSentencePrompt(value) {
+  const text = String(value ?? '').trim()
+  if (!text) return {}
+  const fields = {}
+  for (const line of text.split(/\n+/)) {
+    const hit = /^(Frame|Subject|Environment|Foreground|Light):\s*(.*)$/i.exec(line.trim())
+    if (!hit) continue
+    fields[hit[1].toLowerCase()] = hit[2].trim()
+  }
+  return fields
+}
+
+const VAGUE_QUANTITY = /许多|大量|成百上千|无数|众多/
+const NEGATIVE_SUBJECT = /没有[^，。；\n]{0,8}(士兵|军队|人|船|车)|空无一人/
+const SHOT_SIZE_WORDS = /全景|远景|中景|近景|特写|wide|medium|close|detail/i
+
+/** 本地质检：不花钱，把「字段缺项 / 缺景别 / 模糊数量 / 否定句」标出来。 */
+export function auditSentencePrompt(value) {
+  const fields = value && typeof value === 'object' && !Array.isArray(value)
+    ? {
+        frame: String(value.frame ?? '').trim(),
+        subject: String(value.subject ?? '').trim(),
+        environment: String(value.environment ?? '').trim(),
+        foreground: String(value.foreground ?? '').trim(),
+        light: String(value.light ?? '').trim(),
+      }
+    : parseSentencePrompt(value)
+  const issues = []
+  if (!fields.frame) issues.push('missing-frame')
+  if (!fields.subject) issues.push('missing-subject')
+  if (!fields.environment) issues.push('missing-environment')
+  if (!fields.light) issues.push('missing-light')
+  if (fields.frame && !SHOT_SIZE_WORDS.test(fields.frame)) issues.push('missing-shot-size')
+  const all = Object.values(fields).join(' ')
+  if (VAGUE_QUANTITY.test(all)) issues.push('vague-quantity')
+  if (NEGATIVE_SUBJECT.test(all)) issues.push('negative-phrasing')
+  return issues
+}
+
+/** 把长设定压成可注入的短卡：优先在标点处收尾，不切在词中间。 */
+export function compactDesc(desc, max = 60) {
+  const text = String(desc ?? '').trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  const cut = Math.max(
+    head.lastIndexOf('，'),
+    head.lastIndexOf('。'),
+    head.lastIndexOf('；'),
+    head.lastIndexOf('、'),
+  )
+  const kept = cut >= Math.floor(max * 0.4) ? head.slice(0, cut) : head
+  return kept.trim().replace(/[，。；、\s]+$/, '')
+}
 
 /** 单字段清洗：压成一行、去掉首尾空白。 */
 function promptField(value, max) {
@@ -222,11 +343,11 @@ export function composeSentencePrompt(raw) {
       const text = promptField(value, max)
       if (text) parts.push(`${label}: ${text}`)
     }
-    push('Frame', raw.frame, 120)
-    push('Subject', raw.subject, 320)
-    push('Environment', raw.environment, 140)
-    push('Foreground', raw.foreground, 100)
-    push('Light', raw.light, 100)
+    push('Frame', raw.frame, SENTENCE_FIELD_MAX.frame)
+    push('Subject', raw.subject, SENTENCE_FIELD_MAX.subject)
+    push('Environment', raw.environment, SENTENCE_FIELD_MAX.environment)
+    push('Foreground', raw.foreground, SENTENCE_FIELD_MAX.foreground)
+    push('Light', raw.light, SENTENCE_FIELD_MAX.light)
     return parts.join('\n').slice(0, SENTENCE_PROMPT_MAX)
   }
   return promptField(raw, SENTENCE_PROMPT_MAX)
@@ -251,8 +372,39 @@ export function mergeSentencePrompts(previous, next) {
     String(after[i] ?? '').trim() || String(before[i] ?? '').trim())
 }
 
+/**
+ * 模型仍可能抄「竖屏构图 / 下方留白」的老规则。
+ * 出图前按真实画幅改写构图句；字幕没开时不再要求给下部留白。
+ * 结构化提示词用换行分段，这里只压行内空白，不能把换行也抹掉。
+ */
+export function normalizeFraming(prompt, options = {}) {
+  const opts = typeof options === 'boolean' ? { horizontal: options } : (options ?? {})
+  let text = String(prompt ?? '')
+    .split('\n')
+    .map(line => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+  const hasFraming = opts.horizontal === true || Boolean(opts.aspect) || opts.burnSubtitles !== undefined
+  if (!hasFraming) return text
+  const burnSubtitles = opts.burnSubtitles !== false
+  const target = framingPhrase(
+    opts.aspect || (opts.horizontal ? 'wide 16:9 cinematic framing' : 'vertical 9:16 composition'),
+    burnSubtitles,
+  )
+  text = text.replace(
+    /(?:竖屏|横屏|方形|方图)\s*(?:\d+:\d+\s*)?构图[^。；;\n]*[。；;]?/g,
+    `${target}。`,
+  )
+  if (!burnSubtitles) {
+    text = text
+      .replace(/[，,]?\s*(画面)?下部(留白|留给字幕)/g, '')
+      .replace(/[，,]?\s*下方留白/g, '')
+  }
+  return text.trim()
+}
+
 /** 清洗模型给的逐句提示词：按 idx 对上，缺的留空由调用方兜底。 */
-export function normalizeSentencePrompts(parsed, requested) {
+export function normalizeSentencePrompts(parsed, requested, { horizontal = false, aspect = '', burnSubtitles } = {}) {
   const rows = Array.isArray(parsed?.segments) ? parsed.segments : []
   const out = new Map()
   for (const row of rows) {
@@ -262,7 +414,8 @@ export function normalizeSentencePrompts(parsed, requested) {
     const prompts = Array.isArray(row?.prompts) ? row.prompts : []
     const clean = []
     for (let i = 0; i < want; i += 1) {
-      clean.push(composeSentencePrompt(prompts[i]))
+      // 没传 burnSubtitles 时不触发画幅改写，保持老调用方的行为
+      clean.push(normalizeFraming(composeSentencePrompt(prompts[i]), { horizontal, aspect, burnSubtitles }))
     }
     if (clean.some(Boolean)) out.set(idx, clean)
   }

@@ -592,6 +592,32 @@ export function segmentSpan(audioSecs) {
 /** 字幕行宽：中文 17 个汉字，英文 42 个字符（约两行 21 词的节奏）。 */
 export const CUE_MAX_CHARS = { zh: 17, en: 42 }
 
+/** 一条字幕最多几行、每行几个字；横屏中文字可以放宽，竖屏仍按 17 字。 */
+export function cueMaxChars(width = 1080, height = 1920, language = 'zh') {
+  const wide = Number(width) > Number(height)
+  if (language === 'en') return wide ? CUE_MAX_CHARS.en : 30
+  return wide ? 24 : CUE_MAX_CHARS.zh
+}
+
+/**
+ * 长句按标点拆成多条 cue 的内容，每块最多 maxChars*maxLines 字。
+ * 标点跟着前一块走；单个超长 token 再按上限硬切。
+ */
+export function splitDisplayChunks(text, maxChars, maxLines = 2, language = 'zh') {
+  const source = String(text ?? '').trim()
+  if (!source) return []
+  // 直接按最终折行结果分组：先排好行，再把最多 maxLines 行并成一条 cue。
+  // 这样不会再出现「一条 cue 字数没超、但排版出来三行」的情况。
+  const lines = wrapCue(source, maxChars, language).split('\n')
+  if (lines.length <= maxLines) return [source]
+  const join = language === 'en' ? ' ' : ''
+  const chunks = []
+  for (let i = 0; i < lines.length; i += maxLines) {
+    chunks.push(lines.slice(i, i + maxLines).join(join))
+  }
+  return chunks
+}
+
 export function layoutCues(segments, maxChars = CUE_MAX_CHARS.zh, { overlap = 0, offset = 0, language = 'zh' } = {}) {
   const cues = []
   let cursor = offset
@@ -600,13 +626,20 @@ export function layoutCues(segments, maxChars = CUE_MAX_CHARS.zh, { overlap = 0,
     const span = segmentSpan(row.audioSecs)
     const shots = Array.isArray(row.shots) ? row.shots : []
     if (shots.length) {
-      // 一句一镜：直接用合成时算出的句界，不再按字数比例猜
+      // 一句一镜：直接用合成时算出的句界；超过两行的句子拆成多条，时长按字数分
       for (const shot of shots) {
         const cueText = String(shot.text ?? '').trim()
         if (!cueText) continue
         const start = Math.max(0, Number(shot.start) || 0)
         const end = Math.min(span, Math.max(start + 0.2, Number(shot.end) || 0))
-        cues.push({ start: cursor + start, end: cursor + end, text: cueText })
+        const chunks = splitDisplayChunks(cueText, maxChars, 2, language)
+        const total = chunks.reduce((sum, chunk) => sum + [...chunk].length, 0) || 1
+        let at = start
+        for (const chunk of chunks) {
+          const slice = ((end - start) * [...chunk].length) / total
+          cues.push({ start: cursor + at, end: cursor + Math.min(end, at + Math.max(0.2, slice)), text: chunk })
+          at += slice
+        }
       }
     } else if (text) {
       const parts = splitCues(text, maxChars, language)
@@ -690,7 +723,7 @@ function wrapEnglishWords(text, maxChars) {
 /** 按分段拼一条 SRT。 */
 export function buildSrt(segments, options = {}) {
   const language = options.language === 'en' ? 'en' : 'zh'
-  const maxChars = CUE_MAX_CHARS[language]
+  const maxChars = cueMaxChars(options.width, options.height, language)
   return layoutCues(segments, maxChars, { ...options, language })
     .map((cue, index) => [
       String(index + 1),
@@ -701,36 +734,29 @@ export function buildSrt(segments, options = {}) {
     .join('\n')
 }
 
-function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
+export function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
   const source = String(text)
   if (language === 'en') return wrapEnglishWords(source, maxChars).join('\n')
   const lines = []
-  // 先按句末标点断句，标点跟着前一句走，不会单独占一行
-  for (const sentence of source.match(/[^。！？…]+[。！？…]*/g) ?? [source]) {
-    const head = sentence.trim()
-    if (!head) continue
-    if (head.length <= maxChars) {
-      lines.push(head)
-      continue
+  // 尽量装满一行：标点跟着前一个分句走，不按句号强制换行，
+  // 否则 24 字一行时短句会被拆成很多半行。
+  const tokens = source.match(/[^，、；：。！？…]+[，、；：。！？…]*/g) ?? [source]
+  let current = ''
+  for (const token of tokens) {
+    if (current && [...current].length + [...token].length > maxChars) {
+      lines.push(current)
+      current = token
+    } else {
+      current += token
     }
-    // 单句过长，按逗号一档再分；没有标点的长分句再按 maxChars 硬切。
-    // 一句一镜的 cue 直接来自 shot.text，不经过 splitCues，这里必须兜住，否则 ASS 不自动折行会溢出。
-    let current = ''
-    for (const part of head.match(/[^，、；：]+[，、；：]?/g) ?? [head]) {
-      if (current && current.length + part.length > maxChars) {
-        lines.push(current)
-        current = part
-      } else {
-        current += part
-      }
-      while (current.length > maxChars) {
-        lines.push(current.slice(0, maxChars))
-        current = current.slice(maxChars)
-      }
+    while ([...current].length > maxChars) {
+      const chars = [...current]
+      lines.push(chars.slice(0, maxChars).join(''))
+      current = chars.slice(maxChars).join('')
     }
-    if (current) lines.push(current)
   }
-  return lines.join('\n')
+  if (current) lines.push(current)
+  return (lines.length ? lines : [source.trim()]).join('\n')
 }
 
 function assTime(seconds) {
@@ -750,8 +776,8 @@ function assTime(seconds) {
 export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0, language = 'zh' } = {}) {
   const lang = language === 'en' ? 'en' : 'zh'
   // 英文字幕用拉丁字体：WenQuanYi 有拉丁字形，但字重和标点间距是按中文调的。
-  // 行宽跟着画幅走：横屏 42 字符是字幕行业惯例，竖屏 42 字符会横向溢出。
-  const maxChars = lang === 'en' ? (width > height ? CUE_MAX_CHARS.en : 30) : CUE_MAX_CHARS.zh
+  // 行宽跟着画幅走：横屏中文 24 字、英文 42 字符；竖屏中文 17 字、英文 30 字符。
+  const maxChars = cueMaxChars(width, height, lang)
   const font = lang === 'en' ? 'DejaVu Sans' : 'WenQuanYi Zen Hei'
   const fontSize = Math.round(Math.min(width, height) * (lang === 'en' ? 0.048 : 0.052))
   const marginV = Math.round(height * 0.125)
@@ -766,7 +792,7 @@ export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, o
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(fontSize * 0.06))},0,2,${marginH},${marginH},${marginV},1`,
+    `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(4, Math.round(fontSize * 0.09))},${Math.max(1, Math.round(fontSize * 0.02))},2,${marginH},${marginH},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -830,6 +856,29 @@ export async function mixBackgroundMusic(input, output, { file, volume = 0.18, d
     '-movflags', '+faststart',
     output,
   ], { signal })
+  return output
+}
+
+/**
+ * 响度归一：平台按约 -14 LUFS 播放，源片偏小会被整体拉响，动态和手机外放都吃亏。
+ * 只重编码音频，视频流直接 copy；单遍 loudnorm 对旁白足够，不额外跑测量遍。
+ */
+export async function normalizeLoudness(input, output, {
+  target = -14, truePeak = -1, lra = 11, duration, signal,
+} = {}) {
+  const secs = Number(duration) > 0 ? Number(duration) : await probeDuration(input)
+  const args = [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', input,
+    '-map', '0:v:0', '-map', '0:a:0',
+    '-af', `loudnorm=I=${target}:TP=${truePeak}:LRA=${lra}`,
+    '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+  ]
+  // 音频滤镜可能吐出零点几秒的尾巴；用原时长裁掉，音画才不会越到后面越差
+  if (secs > 0) args.push('-t', secs.toFixed(3))
+  args.push('-movflags', '+faststart', output)
+  await run(FFMPEG, args, { signal })
   return output
 }
 

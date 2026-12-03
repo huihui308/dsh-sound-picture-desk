@@ -146,7 +146,7 @@ test('结构化字段缺项时不产生空标签，超长字段按上限截断',
   const out = got.get(0)[0]
   assert.match(out, /^Subject: /)
   assert.doesNotMatch(out, /Frame:|Environment:|Foreground:|Light:/)
-  assert.ok(out.length <= 500, `长度 ${out.length}`)
+  assert.ok(out.length <= 800, `长度 ${out.length}`)
 })
 
 test('漏句检测与补问合并：新给的优先，没给的保留旧值', async () => {
@@ -163,4 +163,22 @@ test('参考图描述里的「调整：」指令剥掉，不把修改意见当�
   assert.equal(visualAnchorDesc('疏勒城，土坯城墙'), '疏勒城，土坯城墙')
   assert.equal(visualAnchorDesc('调整：全是修改意见'), '')
   assert.equal(visualAnchorDesc(''), '')
+})
+
+test('横屏清洗：去掉竖屏构图和下方留白，换成横屏构图', async () => {
+  const { normalizeFraming, normalizeSentencePrompts } = await import('../src/shots.js')
+  assert.equal(
+    normalizeFraming('帐中近景，一人立起。竖屏构图，人物偏中上，下方留白。', true),
+    '帐中近景，一人立起。横屏 16:9 构图，主体居中，四周留出空间。',
+  )
+  assert.equal(
+    normalizeFraming('帐中近景。竖屏构图，下方留白。', false),
+    '帐中近景。竖屏构图，下方留白。',
+  )
+  const got = normalizeSentencePrompts(
+    { segments: [{ idx: 0, prompts: ['一人立起。竖屏构图，下方留白。'] }] },
+    [{ sentences: ['一人立起。'] }],
+    { horizontal: true },
+  )
+  assert.equal(got.get(0)[0], '一人立起。横屏 16:9 构图，主体居中，四周留出空间。')
 })
