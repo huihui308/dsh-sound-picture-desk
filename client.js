@@ -3545,7 +3545,11 @@ window.__ModuleLoader__.load({
               ? h('button', {
                 className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
                 title: '会重新切句并清空这一版按句的图',
-                onClick: () => onAction('shots/plan', { id: item.id, force: true }, null),
+                onClick: () => {
+                  const total = item.segments?.length ?? 0
+                  if (window.confirm && !window.confirm(`会重新切全部 ${total} 段，可能要 10–20 分钟；只想补坏提示词请用「补切缺提示词」。继续？`)) return
+                  onAction('shots/plan', { id: item.id, force: true }, null)
+                },
               }, '重新切句')
               : null,
             shotMode && repairIds.length

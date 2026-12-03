@@ -1446,6 +1446,57 @@ async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
 }
 
 /**
+ * 把已完成的分句提示词写回项目。
+ * - onlyComplete: true 用于批间落盘，只写整段都拿到提示词的段，没齐的留给下一次；
+ * - onlyComplete: false 用于最终收尾，缺句用旁白兜底。
+ * 返回写入的段数，调用方据此决定要不要起一次 store.mutate。
+ */
+export function applySentenceShotRows(target, rows, collected, { onlyComplete = false } = {}) {
+  let written = 0
+  for (const row of rows) {
+    const seg = target.segments.find(one => one.id === row.seg.id)
+    if (!seg) continue
+    const prompts = collected.get(seg.id) ?? []
+    // 批间落盘不写半成品：否则下一次会把它当成已切好，永远补不上缺句。
+    if (onlyComplete && missingSentenceIndexes(prompts, row.sentences.length).length) continue
+    const old = new Map((seg.shots ?? []).map(shot => [shot.text, shot]))
+    const base = String(seg.imagePrompt || seg.text || '').trim()
+    // 漏句兜底借同段相邻镜的骨架/环境/光，避免整段退回没有景别的旁白原句
+    const fallbackContext = prompts
+      .map(text => parseSentencePrompt(text))
+      .find(fields => fields.frame || fields.environment || fields.light) ?? {}
+    seg.shots = row.sentences.map((sentence, index) => {
+      // 模型漏给某句时只用这一句自己的旁白兜底，别把整段描述复制到每一句
+      const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base, fallbackContext)
+      const prev = old.get(sentence)
+      const keep = prev && prev.prompt === prompt && prev.imagePath
+      return {
+        id: prev?.id ?? newId('shot'),
+        idx: index,
+        text: sentence,
+        prompt,
+        imagePath: keep ? prev.imagePath : null,
+        imageAt: keep ? prev.imageAt ?? null : null,
+        imageSize: keep ? prev.imageSize ?? null : null,
+        error: null,
+      }
+    })
+    // 段上那张旧图不再代表第一句，清掉，避免封面/计数拿错
+    const first = seg.shots.find(shot => shot.imagePath)
+    seg.imagePath = first?.imagePath ?? null
+    seg.imageAt = first?.imageAt ?? null
+    seg.imageSize = first?.imageSize ?? null
+    seg.imageLocked = false
+    written += 1
+  }
+  if (written) {
+    target.render = null
+    target.updatedAt = new Date().toISOString()
+  }
+  return written
+}
+
+/**
  * 一句一镜：把每段旁白按句切开，给每句写一条画面提示词。
  * 只切不画，结果写进 seg.shots；旁白不重配，时间轴在合成时从段音频推断。
  */
@@ -1505,6 +1556,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       maxTokens: 2400 + sentenceCount * 420,
       signal,
       route: item.model ?? null,
+      reasoningPreference: 'structured',
     })
     let parsed
     try {
@@ -1551,6 +1603,15 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     }
     return ''
   }
+  // 每批完成就落盘：任务超时/被停止时，已切好的段不会跟着一起丢。
+  const saveBatch = async batch => {
+    const { result: saved } = await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      return applySentenceShotRows(target, batch, collected, { onlyComplete: true })
+    })
+    if (saved) report(offset + done, `已保存 ${saved} 段`)
+    return saved
+  }
 
   // 模型坏了（持续不给 JSON）时别把每一批都重试一遍：连续三批没有可用结果就收手，
   // 否则 40 段能空转十几分钟，用户只会看到进度条不动。
@@ -1562,6 +1623,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     const err = await runBatch(batch)
     if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 600)}`)
     previousContext = lastPromptContext(batch) || previousContext
+    await saveBatch(batch)
     consecutiveEmpty = batch.some(hasAnyPrompt) ? 0 : consecutiveEmpty + 1
     done += batch.length
     report(offset + done, `已切 ${done}/${requested.length} 段`)
@@ -1586,6 +1648,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
         sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
       const err = await runBatch(batch)
       if (err) await logProblem(`补切提示词失败：${String(err?.message ?? err).slice(0, 600)}`)
+      await saveBatch(batch)
       const after = batch.reduce((sum, row) =>
         sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
       retryStall = (err || after >= before) ? retryStall + 1 : 0
@@ -1623,43 +1686,9 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     await logProblem(`按句切分缺 ${count} 句（第 ${segs} 段），已用旁白兜底`)
   }
 
-  const { state: next } = await store.mutate(draft => {
+  await store.mutate(draft => {
     const target = findItem(draft, itemId)
-    for (const row of requested) {
-      const seg = target.segments.find(one => one.id === row.seg.id)
-      if (!seg) continue
-      const prompts = collected.get(seg.id) ?? []
-      const old = new Map((seg.shots ?? []).map(shot => [shot.text, shot]))
-      const base = String(seg.imagePrompt || seg.text || '').trim()
-      // 漏句兜底借同段相邻镜的骨架/环境/光，避免整段退回没有景别的旁白原句
-      const fallbackContext = prompts
-        .map(text => parseSentencePrompt(text))
-        .find(fields => fields.frame || fields.environment || fields.light) ?? {}
-      seg.shots = row.sentences.map((sentence, index) => {
-        // 模型漏给某句时只用这一句自己的旁白兜底，别把整段描述复制到每一句
-        const prompt = String(prompts[index] || '').trim() || fallbackSentencePrompt(sentence, base, fallbackContext)
-        const prev = old.get(sentence)
-        const keep = prev && prev.prompt === prompt && prev.imagePath
-        return {
-          id: prev?.id ?? newId('shot'),
-          idx: index,
-          text: sentence,
-          prompt,
-          imagePath: keep ? prev.imagePath : null,
-          imageAt: keep ? prev.imageAt ?? null : null,
-          imageSize: keep ? prev.imageSize ?? null : null,
-          error: null,
-        }
-      })
-      // 段上那张旧图不再代表第一句，清掉，避免封面/计数拿错
-      const first = seg.shots.find(shot => shot.imagePath)
-      seg.imagePath = first?.imagePath ?? null
-      seg.imageAt = first?.imageAt ?? null
-      seg.imageSize = first?.imageSize ?? null
-      seg.imageLocked = false
-    }
-    target.render = null
-    target.updatedAt = new Date().toISOString()
+    applySentenceShotRows(target, requested, collected)
     return null
   })
   return { segments: requested.length, shots: requested.reduce((sum, row) => sum + row.sentences.length, 0) }
@@ -3338,7 +3367,7 @@ async function route(ctx, store, req, res) {
         const summary = await planSentenceShots(ctx, store, id, { onlyIds: only, force: body.force === true, signal, report })
         report(total, `切完：${summary.segments} 段 → ${summary.shots} 句`, Math.max(1, summary.segments))
         return summary
-      }, { timeoutMs: 15 * 60 * 1000 })
+      }, { timeoutMs: 30 * 60 * 1000 })
       return json(res, 200, { task: publicTask(id) })
     }
     case 'image/shot': {
