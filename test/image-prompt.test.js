@@ -35,11 +35,17 @@ test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
   assert.doesNotMatch(VISUAL_STYLES.flatStory.suffix, /9:16|16:9/)
 })
 
-test('白板手绘：白纸马克笔，不带画幅词，和扁平解说分开', () => {
+test('白板手绘：暖白纸、蜡笔底色、纯线火柴人，和扁平解说分开', () => {
   const style = VISUAL_STYLES.whiteboard
   assert.equal(style.aspectless, true)
-  assert.match(style.suffix, /whiteboard doodle/)
-  assert.match(style.suffix, /white paper/)
+  assert.match(style.suffix, /whiteboard explainer doodle/)
+  assert.match(style.suffix, /warm off-white paper/)
+  assert.match(style.suffix, /pastel crayon wash/)
+  assert.match(style.suffix, /expressive mouths/)
+  assert.match(style.suffix, /open-line bodies/)
+  assert.match(style.suffix, /no filled clothing/)
+  assert.match(style.suffix, /colour only in the background wash/)
+  assert.match(style.suffix, /ground line/)
   assert.match(style.suffix, /stick figures/)
   assert.match(style.suffix, /no text/)
   assert.doesNotMatch(style.suffix, /9:16|16:9/)

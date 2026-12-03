@@ -49,13 +49,14 @@ export const VISUAL_STYLES = {
       'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
   },
   // 2026-12-03 点赞里的白板手绘（Soozify / Life Made Better 那一类）：
-  // 白纸、黑马克笔、圆头火柴人，颜色只做少量蜡笔点缀，画面靠留白撑住。
-  // 和 flatExplain 的区别在「手绘感」：线是抖的、上色是少的、背景是纸不是场景。
+  // 暖白纸、粗黑马克笔、圆头火柴人；背景有一层单色蜡笔擦痕，场景靠几笔桌柜和地线站住。
+  // 和 flatExplain 的区别在「手绘感」：线是抖的、有纸纹和蜡笔底色、人物有表情。
+  // 2026-12-04 对参考片：身体是纯线不填色，蜡笔色只给背景和道具，避免画成彩色 T 恤。
   whiteboard: {
     label: '白板手绘',
     aspectless: true,
     suffix:
-      'hand-drawn whiteboard doodle, black marker ink on clean white paper, simple round-headed stick figures with dot eyes and minimal faces, slightly wobbly hand-drawn outlines, at most one muted crayon colour accent, generous white negative space, no shading, no gradients, no 3D, no text, no lettering, no watermark',
+      'hand-drawn whiteboard explainer doodle, thick black marker ink on warm off-white paper with subtle paper grain, a soft single-hue pastel crayon wash behind the scene, simple round-headed stick figures with dot eyes, eyebrows and expressive mouths, thin open-line bodies with no filled clothing, confident slightly wobbly outlines, pastel crayon colour only in the background wash and a few props, simple staged scene with a few bold props and a hand-drawn ground line, small scribbled shadows, generous margins, no gradients, no 3D, no text, no lettering, no watermark',
   },
 }
 
