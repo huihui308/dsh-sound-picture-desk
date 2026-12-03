@@ -1443,7 +1443,7 @@ async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
   const baseContent = seg.imagePrompt || seg.text.slice(0, 400)
   const compact = STRUCTURED_SENTENCE_PROMPT.test(baseContent)
   const content = withAnchorHint(baseContent, anchorHint(item, baseContent, { compact }), { compact })
-  const refs = referenceImages(item, baseContent, dirs)
+  const refs = referenceImages(item, baseContent, dirs, settings)
   const total = Math.max(1, Math.min(8, Number(count) || 4))
 
   return startTask(itemId, 'image-candidates', total, async ({ report, signal }) => {
@@ -1917,7 +1917,7 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
         : withAnchorHint(base, hint, { compact })
       const norm = await withTransientRetry(async () => {
         const raw = await generateImage(settings, secrets, {
-          content, width, height, references: referenceImages(item, base, dirs), signal: inner.signal,
+          content, width, height, references: referenceImages(item, base, dirs, settings), signal: inner.signal,
         })
         return normalizeImageBuffer(raw, dirs, width, height, inner.signal)
       }, { signal: inner.signal })
@@ -2044,7 +2044,7 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
       : withAnchorHint(base, hint, { compact })
     const norm = await withTransientRetry(async () => {
       const raw = await generateImage(settings, secrets, {
-        content, width, height, references: referenceImages(item, base, dirs), signal,
+        content, width, height, references: referenceImages(item, base, dirs, settings), signal,
       })
       return normalizeImageBuffer(raw, dirs, width, height, signal)
     }, { signal })
@@ -2274,17 +2274,22 @@ export function withAnchorHint(prompt, hint, { compact = false } = {}) {
 }
 
 /**
- * 出图参考图：只用手动上传的照片，且只在该镜点名了这个参考时用。
- * 文本描述解决不了「日军军装被画成中国军装」这类形制问题，一张真照片最直接。
+ * 出图参考图：定稿的人物标准像，且只在该镜点名了这个人物时用。
+ * 文本描述解决不了「同一个人每镜换脸」，一张定稿图最直接；实测同一 seed
+ * 挂图后服饰形制与脸都对得上（约慢一倍）。
+ *
+ * 三条边界：只挂人物（场景图会连构图/光线一起锁死）、只挂定稿（approved 是文件路径，
+ * 没定稿就没有可挂的图）、每镜最多 1 张。云端通道在 generateImage 里会忽略这些图。
  */
-function referenceImages(item, prompt, dirs) {
+export function referenceImages(item, prompt, dirs, settings) {
+  if (settings && settings.anchorRefs === false) return []
   const body = String(prompt || '').trim()
   if (!body) return []
   return (item.anchors ?? [])
-    .filter(row => row.source === 'upload' && row.approved && row.desc !== undefined)
-    .filter(row => mentionsAnchor(row, body) || (row.kind !== 'person' && [...sceneAliases(row)].some(alias => body.includes(alias))))
+    .filter(row => row.kind === 'person' && row.approved)
+    .filter(row => mentionsAnchor(row, body))
     .map(row => join(dirs.base, row.approved))
-    .slice(0, 2)
+    .slice(0, 1)
 }
 
 /**
@@ -2478,7 +2483,7 @@ async function tryShots(ctx, store, secrets, itemId, segIdx, signal) {
       content: shot.prompt || shot.desc,
       width: wantW,
       height: wantH,
-      references: referenceImages(item, shot.prompt || shot.desc, dirs),
+      references: referenceImages(item, shot.prompt || shot.desc, dirs, settings),
       signal,
     })
     const { buffer } = await normalizeImageBuffer(raw, dirs, wantW, wantH, signal)
@@ -3519,14 +3524,14 @@ async function route(ctx, store, req, res) {
       startTask(id, 'shots-plan', total, async ({ report, signal }) => {
         report(0, '正在按句切分…', total)
         const summary = await planSentenceShots(ctx, store, id, { onlyIds: only, force: body.force === true, signal, report })
+        if (summary.incomplete) {
+          throw new Error(`切句未完成：已保存 ${summary.saved} 段，还缺 ${summary.incomplete} 句（第 ${summary.missingSegs} 段）。充值或换模型后点「补切缺提示词」继续`)
+        }
         report(total, `切完：${summary.segments} 段 → ${summary.shots} 句`, Math.max(1, summary.segments))
         return summary
       }, { timeoutMs: 30 * 60 * 1000 })
       return json(res, 200, { task: publicTask(id) })
     }
-        if (summary.incomplete) {
-          throw new Error(`切句未完成：已保存 ${summary.saved} 段，还缺 ${summary.incomplete} 句（第 ${summary.missingSegs} 段）。充值或换模型后点「补切缺提示词」继续`)
-        }
     case 'image/shot': {
       const secrets = await store.readSecrets()
       const id = String(body.id ?? '')
@@ -3726,7 +3731,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
+      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       for (const key of allowed) {
         if (!(key in patch)) continue

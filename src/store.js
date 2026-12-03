@@ -42,6 +42,8 @@ export const DEFAULT_SETTINGS = {
   height: 1920,
   imageWidth: 1152,
   imageHeight: 2048,
+  // 定稿人物图当生图参考：只在本机端点生效（平台通道走纯文生图），每镜最多 1 张
+  anchorRefs: true,
   // 一句一镜：出图前把每段按句切开；老项目没有这个字段时仍按段出图
   shotMode: 'segment',
   // 体裁：short = 竖屏短视频（默认），long = 长解说（10–30 分钟，先大纲再扩写）

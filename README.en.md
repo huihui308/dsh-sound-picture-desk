@@ -126,9 +126,11 @@ Changing text invalidates that segment's audio and image.
 Click **Extract characters and scenes**. The model picks out characters and key locations that **actually recur**, with image-ready descriptions.
 
 - Draw them one at a time; unhappy with one? Type "too young", "armor too bright" and hit **Redraw with this note** — the change accumulates.
-- Happy? Hit **Approve**. The approved description is appended to every following shot.
+- Happy? Hit **Approve**. The approved description is appended to every following shot, and the approved **portrait** is passed as an image reference to shots that name this character (one per shot, local Qwen endpoint only; toggle it under Storyboard → "Approved character as reference").
 
-> Note: consistency is currently at the **text level** — the image model receives the description, not the reference image. True image-level consistency needs an img2img-capable channel.
+> Two layers of consistency: the description is the text layer (every channel); the portrait is the image layer — local Qwen only, at most one per shot, and only when the shot names the character. Cloud channels use the text layer alone. Measured with the same seed: ~2× slower (12s → 25s), but clothing and face match the approved portrait far better. Scene images are never passed (they would lock composition and lighting too).
+>
+> Unapproved entries take effect in neither layer.
 
 ### ④ Voice
 

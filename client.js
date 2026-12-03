@@ -3333,6 +3333,19 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------ ④ 参考图
 
     /**
+     * 一键定稿要处理哪些：还没定稿、但已经画过候选的。
+     * 已经定过的不动（用户挑过的那张不能被批量覆盖），还没画的不动（没图可定）。
+     */
+    function anchorsToFinalize(anchors) {
+      return (anchors ?? []).filter(row => !row.approved && (row.candidates ?? []).length)
+    }
+
+    /** 批量定稿统一取最新画出来的那张，和单条 approve 不传 candidate 时的默认一致。 */
+    function latestAnchorCandidate(row) {
+      return (row?.candidates ?? []).slice(-1)[0] ?? null
+    }
+
+    /**
      * 关键参考：把反复出现的人物和场景先定成一张标准像。
      * 定稿后它的形象描述会拼进每段分镜的 prompt，人物才不会一张一个样。
      */
@@ -3350,8 +3363,9 @@ window.__ModuleLoader__.load({
       const extracting = task?.running && task.kind === 'anchor-extract'
       const approvedCount = anchors.filter(row => row.approved).length
 
-      // 待画 = 没定稿且一张都没有的
+      // 待画 = 没定稿且一张都没有的；待定稿 = 有图但还没定稿的
       const pendingAnchors = anchors.filter(row => !row.approved && !(row.candidates ?? []).length).length
+      const pendingApprove = anchorsToFinalize(anchors)
 
       const call = async (path, payload, id) => {
         setBusyId(id ?? 'extract')
@@ -3366,12 +3380,37 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 一键定稿：逐条走已有的 approve 接口，每条取最新一张候选。
+      // 不另开后台任务——几条很小的写请求，跑完刷一次就够；中途失败也先把已定的显示出来。
+      const approveAll = async () => {
+        if (!pendingApprove.length) return
+        setBusyId('approve-all')
+        setError(null)
+        try {
+          for (const row of pendingApprove) {
+            await post('anchors/approve', {
+              id: item.id, anchorId: row.id, candidate: latestAnchorCandidate(row),
+            })
+          }
+          await onReload()
+        } catch (err) {
+          setError(err.message)
+          await onReload().catch(() => {})
+        } finally {
+          setBusyId(null)
+        }
+      }
+
       return h(React.Fragment, null,
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '人物与场景参考'),
           h('div', { className: 'sd-hint' },
             `关键形象先定一张标准像，之后每段分镜都会照着它画${item.counts.segments ? '' : '。建议先在「② 稿子」确认稿件，再来抽角色'}。`),
-          h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
+          anchors.some(row => !row.approved)
+            ? h('div', { className: 'sd-hint', style: { marginTop: 4, color: 'var(--dsw-alias-state-warning-primary)' } },
+              `还有 ${anchors.filter(row => !row.approved).length} 条没定稿：没定稿的参考不会拼进提示词，也不会当参考图，定稿后才生效。`)
+            : null,
+          h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, flexWrap: 'wrap' } },
             h('button', {
               className: 'sd-btn', 'data-kind': anchors.length ? undefined : 'primary', type: 'button',
               disabled: busy || Boolean(busyId) || extracting,
@@ -3385,6 +3424,18 @@ window.__ModuleLoader__.load({
               }, busyId === 'draw-all'
                 ? '正在画…'
                 : pendingAnchors ? `生成全部（${pendingAnchors} 条待画）` : '全部都有图了')
+              : null,
+            anchors.length
+              ? h('button', {
+                className: 'sd-btn', 'data-kind': pendingApprove.length ? 'primary' : undefined, type: 'button',
+                title: '每条还没定稿的参考都用最新一张候选定稿；已经定过的、还没画的不动',
+                disabled: busy || Boolean(busyId) || extracting || !pendingApprove.length,
+                onClick: approveAll,
+              }, busyId === 'approve-all'
+                ? '定稿中…'
+                : pendingApprove.length
+                  ? `一键定稿（${pendingApprove.length} 条）`
+                  : approvedCount === anchors.length ? '全部已定稿' : '还没有可定稿的图')
               : null,
 
             h('button', {
@@ -3707,6 +3758,21 @@ window.__ModuleLoader__.load({
             h('div', { style: { flex: 2, paddingBottom: 6 } },
               h('div', { className: 'sd-hint' },
                 `已出 ${imageDone}/${imageTotal} 张；改分辨率只影响之后出的图。`))),
+
+          // 定稿人物图当参考：本机端点才认 images 参数，云端走纯文生图
+          h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, alignItems: 'center' } },
+            h('label', {
+              className: 'sd-hint',
+              style: { display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' },
+            },
+              h('input', {
+                type: 'checkbox', checked: settings.anchorRefs !== false,
+                disabled: busy,
+                onChange: event => patch({ anchorRefs: event.target.checked }),
+              }),
+              '定稿人物当参考图'),
+            h('div', { className: 'sd-hint', style: { flex: 1 } },
+              '只在该镜点名了这位人物时挂 1 张；只对本机生图生效，云端通道会忽略。挂图后出图约慢一倍。')),
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
 
           h('div', { className: 'sd-hint', style: { marginTop: 8 } },
@@ -6879,7 +6945,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, projectThumb, segmentsNeedingPromptRepair },
+      __test: { createSerialSaveRunner, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

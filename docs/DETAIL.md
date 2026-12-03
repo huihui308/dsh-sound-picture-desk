@@ -153,8 +153,8 @@ MiniMax 按模型名自动分两条协议：`image-01` / `image-01-live` 走原�
 
 - **提取是后台任务**：`anchors/extract` 不再同步等模型，而是 `startTask(id, 'anchor-extract', …)` 后立即返回 `{task}`；`/state` 轮询显示「正在读稿 / 模型已写 N 字」，完成后 anchors 随状态刷新出现。单次模型调用仍有 3 分钟上限（超时写入 `task.error`），用户点停止走任务取消，两者都不会再把「还在跑」误报成 60 秒请求超时。
 
-- **文字层**：`anchorHint(item, prompt)` 先找 prompt 里点名的条目（名字或 `keywords`）；点名了就只拼这些，一个都没点名才退回宽匹配（人物词/场景别名）。这样中国守军与日军士兵不会同时出现在一条约束里。
-- **图像层**：`referenceImages(item, prompt, dirs)` 只取 `source: 'upload'` 的定稿照片，且只在 prompt 点名该条时使用，最多 2 张。当前仅本机 Qwen 生效：`images.js` 的 `generateLocalReference` 走原生 `POST {base}/generate`（JSON，`images` 传绝对路径，`return_b64`），不是 OpenAI 兼容端点；失败自动退回纯文生图，不阻断出图。平台通道仍只有文字层。
+- **文字层**：`anchorHint(item, prompt)` 先找 prompt 里点名的条目（名字或 `keywords`）；点名了就只拼这些，没点名就不拼（不再按「他/一名」这类泛称宽匹配）。这样中国守军与日军士兵不会同时出现在一条约束里。
+- **图像层**：`referenceImages(item, prompt, dirs, settings)` 只挂 `kind: 'person'` 且已定稿（`approved` 是相对项目目录的图片路径，提取生成与上传都算）的图，且只在 prompt 点名该人物时使用，每镜最多 1 张；项目设置 `anchorRefs: false` 可整体关闭（分镜图页「定稿人物当参考图」）。场景图不当参考（会连构图/光线一起锁死）。当前仅本机 Qwen 生效：`images.js` 的 `generateLocalReference` 走原生 `POST {base}/generate`（JSON，`images` 传绝对路径，`return_b64`），不是 OpenAI 兼容端点；失败自动退回纯文生图，不阻断出图。平台通道仍只有文字层，`generateImage` 里直接忽略 references。
 - 手动上传通过 `anchors/add`（JSON 里的 data URL，png/jpeg/webp/gif，上限 8MB）落成 `anchors/manual-*.png`，同时作为该条的 `approved`。上传图会强烈影响构图，适合军装/形制必须准确的镜头。
 
 ## 导出
