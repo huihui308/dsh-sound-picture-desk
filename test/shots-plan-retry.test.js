@@ -39,7 +39,8 @@ async function mountHost(respond, texts = TEXTS) {
       config: {},
       stream: async function* () {
         calls += 1
-        yield { type: 'text-delta', text: JSON.stringify(respond(calls)) }
+        const output = respond(calls)
+        yield { type: 'text-delta', text: typeof output === 'string' ? output : JSON.stringify(output) }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     }),
@@ -144,6 +145,21 @@ test('补问仍失败时退回旁白兜底，并写日志不再静默', { timeou
     assert.deepEqual(item.segments[1].shots.map(shot => shot.prompt), ['第二段第一句。', '第二段第二句。'])
     const log = item.log.map(row => row.text).join('\n')
     assert.match(log, /按句切分缺 4 句（第 1、2 段），已用旁白兜底/)
+  } finally {
+    await host.cleanup()
+  }
+})
+
+test('模型返回坏 JSON 时，日志留下 finish、长度和头尾片段', { timeout: 30_000 }, async () => {
+  const host = await mountHost(() => '{"segments": [')
+  try {
+    await plan(host)
+    const item = (await host.state()).items[0]
+    const log = item.log.map(row => row.text).join('\n')
+    assert.match(log, /模型没有返回可解析的 JSON/)
+    assert.match(log, /finish=stop/)
+    assert.match(log, /输出 \d+ 字/)
+    assert.match(log, /segments/)
   } finally {
     await host.cleanup()
   }

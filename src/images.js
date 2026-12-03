@@ -25,7 +25,7 @@ export function aspectPhrase(width, height) {
   const ratio = w / h
   const near = (target, tol = 0.03) => Math.abs(ratio - target) <= tol
   if (near(9 / 16)) return ASPECT_FALLBACK
-  if (near(16 / 9)) return 'wide 16:9 cinematic framing'
+  if (near(16 / 9)) return 'wide 16:9 framing'
   if (near(1)) return 'square 1:1 composition'
   if (near(4 / 3)) return 'landscape 4:3 composition'
   if (near(3 / 4)) return 'portrait 3:4 composition'
@@ -53,7 +53,9 @@ export function buildPrompt(content, styleId, { width, height } = {}) {
 export function composePrompt(spec, styleId, { width, height } = {}) {
   const src = typeof spec === 'string' ? { body: spec } : (spec ?? {})
   const style = VISUAL_STYLES[styleId] ?? VISUAL_STYLES.cinematic
-  const body = String(src.body ?? '').trim().replace(/\s+/g, ' ')
+  // 保留结构化正文的换行：字段边界本身就是提示词的一部分，压成一行会让
+  // 「50mm Subject:」「Light: … Consistency:」粘在一起，动作更难被读到。
+  const body = String(src.body ?? '').trim().replace(/\n{3,}/g, '\n\n')
   const blocks = [style.suffix]
   if (src.lighting) blocks.push(`Lighting: ${String(src.lighting).trim()}`)
   if (src.frame) blocks.push(`Frame: ${String(src.frame).trim()}`)
@@ -94,7 +96,7 @@ export function truncatePrompt(prompt, suffix, max = MINIMAX_PROMPT_MAX) {
     aspect = `Aspect: ${aspectLine[1].trim()}`
     middle = middle.slice(0, aspectLine.index).trim()
   } else {
-    const oldAspect = middle.match(/(?:^|[,.\s])((?:vertical 9:16 composition|wide 16:9 cinematic framing|square 1:1 composition|landscape 4:3 composition|portrait 3:4 composition|ultrawide 21:9 cinematic framing|(?:vertical|landscape) \d+x\d+ composition))\s*$/i)
+    const oldAspect = middle.match(/(?:^|[,.\s])((?:vertical 9:16 composition|wide 16:9 (?:cinematic )?framing|square 1:1 composition|landscape 4:3 composition|portrait 3:4 composition|ultrawide 21:9 cinematic framing|(?:vertical|landscape) \d+x\d+ composition))\s*$/i)
     if (oldAspect) {
       aspect = `Aspect: ${oldAspect[1]}`
       middle = middle.slice(0, oldAspect.index).replace(/[.。；;，,\s]+$/, '')

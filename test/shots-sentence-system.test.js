@@ -38,6 +38,14 @@ test('人物每出现一次就要写一次外貌速写，每人 40–60 字', ()
   assert.doesNotMatch(SENTENCE_SHOT_SYSTEM, /25–60/)
 })
 
+test('动作要写成动作峰值的可见几何，小物件动作要靠近景/特写', () => {
+  assert.match(SENTENCE_SHOT_SYSTEM, /动作峰值/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /五指张开/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /笔尖与竹简之间留出/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /小物件动作/)
+  assert.match(SENTENCE_SHOT_SYSTEM, /不要写「抬头直视前方」/)
+})
+
 test('点名的人物与地点要沿用原名，才能锁住形象', () => {
   assert.match(SENTENCE_SHOT_SYSTEM, /沿用原名/)
   assert.match(SENTENCE_SHOT_SYSTEM, /班超、鄯善王、洛阳/)

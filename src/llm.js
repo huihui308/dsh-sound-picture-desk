@@ -180,7 +180,7 @@ export async function callModel(ctx, { system, user, maxTokens = 8000, signal, r
       : ''
     throw new Error(`模型「${info.model}」没有返回正文${reason}${hint}`)
   }
-  return { text: result.text, model: info.model }
+  return { text: result.text, model: info.model, stopped: result.stopped }
 }
 
 /** 从模型输出里取 JSON，容忍前后有说明文字或包了代码块。 */

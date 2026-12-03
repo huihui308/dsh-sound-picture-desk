@@ -59,7 +59,7 @@ test('六段超长 prompt 截断后保留每个结构字段、风格和横屏画
   assert.match(out, /Subject:/)
   assert.match(out, /Background:/)
   assert.match(out, /\n\nBody x/)
-  assert.match(out, /Aspect: wide 16:9 cinematic framing$/)
+  assert.match(out, /Aspect: wide 16:9 framing$/)
   assert.equal(out.split(suffix).length - 1, 1, '风格后缀只能出现一次')
 })
 

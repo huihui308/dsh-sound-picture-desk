@@ -5,7 +5,7 @@ import { VISUAL_STYLES } from '../src/script.js'
 
 test('画幅按宽高算：竖屏、横屏、方图、容差', () => {
   assert.equal(aspectPhrase(1080, 1920), 'vertical 9:16 composition')
-  assert.equal(aspectPhrase(2048, 1152), 'wide 16:9 cinematic framing')
+  assert.equal(aspectPhrase(2048, 1152), 'wide 16:9 framing')
   assert.equal(aspectPhrase(1024, 1024), 'square 1:1 composition')
   // 1024×1792 不是精确 9:16，容差要认
   assert.equal(aspectPhrase(1024, 1792), 'vertical 9:16 composition')
@@ -27,7 +27,7 @@ test('六段拼装：风格在最前，画幅在最后', () => {
   assert.match(lines[3], /^Subject: /)
   assert.match(lines[4], /^Background: /)
   assert.equal(lines[5], 'night raid')
-  assert.equal(lines[lines.length - 1], 'Aspect: wide 16:9 cinematic framing')
+  assert.equal(lines[lines.length - 1], 'Aspect: wide 16:9 framing')
 })
 
 test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
@@ -74,8 +74,16 @@ test('所有画风在横屏请求里都不再要求竖屏', () => {
   for (const styleId of Object.keys(VISUAL_STYLES)) {
     const out = buildPrompt('a scene', styleId, { width: 2048, height: 1152 })
     assert.doesNotMatch(out, /vertical|9:16/i, `${styleId} 仍包含竖屏约束`)
-    assert.match(out, /Aspect: wide 16:9 cinematic framing/, styleId)
+    assert.match(out, /Aspect: wide 16:9 framing/, styleId)
   }
+})
+
+test('composePrompt 保留正文换行，字段不会粘成一行', () => {
+  const body = 'Frame: 中景，50mm\nSubject: 班超握着笔\nEnvironment: 土屋\nLight: 窗光'
+  const out = composePrompt({ body }, 'gongbi', { width: 2048, height: 1152 })
+  assert.match(out, /Frame: 中景，50mm\nSubject: 班超握着笔/)
+  assert.doesNotMatch(out, /50mm Subject:/)
+  assert.match(out, /Light: 窗光/)
 })
 
 test('seed 只在传了整数时才进请求体', async () => {

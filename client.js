@@ -1474,6 +1474,43 @@ window.__ModuleLoader__.load({
      * 不能写死 images/s001.png——一句一镜的图叫 s001-1.png / s001-2.png，
      * 写死会 404，卡片就成空白。没有分镜图才退回成片封面。
      */
+    // 与 src/shots.js 的 actionVisibilityIssue 同源：客户端是独立 bundle，不能直接 import 服务端模块。
+    const TRANSIENT_ACTION = /扔|掷|甩|松开(?!的)|脱手(?!的)|落向|拔出|砍|按倒/
+    const ACTION_GEOMETRY = /五指|掌心|手中空|空无一物|手中没有|手里空|悬空|半空|笔尖|刀尖|接触|空隙|缝隙|墨点|溅|绳圈|绕腕|血|衣摆|脚印|投影|压住|反拧|贴地|横在|抵在|架在/
+
+    /** Subject 只有事件、没有可见几何时，也要补切。 */
+    function subjectActionNotVisible(subject) {
+      const text = String(subject ?? '').trim()
+      if (!text) return false
+      return TRANSIENT_ACTION.test(text) && !ACTION_GEOMETRY.test(text)
+    }
+
+    /**
+     * 哪些段需要补切提示词：还没切、还停在旁白兜底、缺字段，或动作只有事件没有可见几何。
+     * Foreground 可以为空；Subject 与句子一模一样，说明是兜底时把旁白抄进了 Subject，也要重切。
+     */
+    function segmentsNeedingPromptRepair(item) {
+      const required = ['Frame', 'Subject', 'Environment', 'Light']
+      const out = []
+      for (const seg of item?.segments ?? []) {
+        if (!String(seg.text ?? '').trim()) continue
+        const shots = Array.isArray(seg.shots) ? seg.shots : []
+        if (!shots.length) { out.push(seg.id); continue }
+        const bad = shots.some(shot => {
+          const prompt = String(shot.prompt ?? '').trim()
+          if (!prompt) return true
+          if (required.some(label => !new RegExp(`(^|\\n)${label}:`, 'i').test(prompt))) return true
+          const subject = (prompt.match(/(?:^|\n)Subject:\s*([^\n]*)/i) || [])[1]?.trim() ?? ''
+          const line = String(shot.text ?? '').trim()
+          // 兜底会把长旁白截到 300 字，Subject 可能只是原句的前缀
+          if (line && (subject === line || (subject.length >= 20 && line.startsWith(subject)))) return true
+          return subjectActionNotVisible(subject)
+        })
+        if (bad) out.push(seg.id)
+      }
+      return out
+    }
+
     function projectThumb(item) {
       for (const seg of item.segments ?? []) {
         for (const shot of seg.shots ?? []) {
@@ -3333,6 +3370,8 @@ window.__ModuleLoader__.load({
       const missing = Math.max(0, imageTotal - imageDone)
       const shotMode = (settings.shotMode ?? 'segment') === 'sentence'
       const shotCount = item.counts.shots ?? 0
+      // 只补切提示词坏掉的段，其他段一个字都不动
+      const repairIds = shotMode ? segmentsNeedingPromptRepair(item) : []
 
       if (!item.counts.segments) {
         return h(NeedPrev, { text: '还没有稿子，先写稿再来出图。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
@@ -3508,6 +3547,18 @@ window.__ModuleLoader__.load({
                 title: '会重新切句并清空这一版按句的图',
                 onClick: () => onAction('shots/plan', { id: item.id, force: true }, null),
               }, '重新切句')
+              : null,
+            shotMode && repairIds.length
+              ? h('button', {
+                className: 'sd-btn', type: 'button',
+                disabled: busy || Boolean(item.task?.running),
+                title: '只重切缺提示词的段，其他段不动',
+                onClick: () => {
+                  const rest = Math.max(0, (item.segments?.length ?? 0) - repairIds.length)
+                  if (window.confirm && !window.confirm(`只补切 ${repairIds.length} 段缺提示词的画面，其他 ${rest} 段不动。继续？`)) return
+                  onAction('shots/plan', { id: item.id, only: repairIds, force: true }, null)
+                },
+              }, `补切缺提示词 ${repairIds.length} 段`)
               : null,
             styleKeys.length ? h('span', { className: 'sd-hint' }, '补缺图只画没出过的；全部重出才会覆盖已有画面') : null)),
 
@@ -6439,7 +6490,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage, projectThumb },
+      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage, projectThumb, segmentsNeedingPromptRepair },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

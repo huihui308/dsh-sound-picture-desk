@@ -121,10 +121,13 @@ export const SENTENCE_SHOT_SYSTEM = `你是纪录片分镜师，也是生图提�
 
 规则：
 1. 一句一条提示词，数量必须和这一段的句子数完全一致；顺序与句子顺序一致。
-2. 只写这一句对应的一个定格瞬间，不要写连续动作（「拽过来又低头问」要拆成当前那一帧）；相邻两句不要用同一个构图、机位或景别。
+2. 只写这一句对应的一个定格瞬间，不要写连续动作（「拽过来又低头问」要拆成当前那一帧）；定格瞬间 = 动作峰值的那一帧，不是动作前的摆拍，也不是动作后的结果。相邻两句不要用同一个构图、机位或景别。
 3. 每条提示词必须给全 5 个字段，只写看得见的东西：
    - frame：景别（全景/中景/近景/特写）+ 机位高低 + 主体占画面多少；景别对应镜头：全景 24–35mm / 中景 50mm / 近景 85mm / 特写 100mm 微距
-   - subject：点名或主要人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；群像和背景人物只写人数、位置、服装主色与剪影，不写五官；本片固定形象按文末给定写法压缩，不要照抄整段设定。
+   - subject：先写这一帧正在发生的动作和可见几何（手是张开还是握紧、物件是否已离手或悬空、物件与桌面/地面的空隙、墨点/绳圈/血迹等后果），再写点名或主要人物每出现一次就要写一次外貌（年龄体态、脸型胡须、发型头饰、服装主色与形制、标志物），每人 40–60 字；群像和背景人物只写人数、位置、服装主色与剪影，不写五官；本片固定形象按文末给定写法压缩，不要照抄整段设定。
+   - 动作反例：「右手刚松开笔，笔正落向竹简」只会画出握笔写字。正例：「右手五指张开、掌心朝下、手中空无一物；一支毛笔脱手悬在案上方的半空，笔尖朝下，笔尖与竹简之间留出两指宽的空隙」。
+   - 小物件动作（笔、刀、碗、绳、木牍、钱、信、印）必须让物件在画面里看得清：frame 优先近景/特写，或写明物件占画面高度至少五分之一；不要用中景/全景只拍人。
+   - 手部动作不要写「抬头直视前方」「目光直视镜头」；视线看向动作发生的位置。
    - environment：地点、时间、两三件关键陈设
    - foreground：前景遮挡或压边（没有就留空）
    - light：主光类型（窗光/火光/月光/阴天）+ 方向 + 色温 + 明暗比 + 暗部还看得见什么
@@ -286,6 +289,24 @@ const VAGUE_QUANTITY = /许多|大量|成百上千|无数|众多/
 const NEGATIVE_SUBJECT = /没有[^，。；\n]{0,8}(士兵|军队|人|船|车)|空无一人/
 const SHOT_SIZE_WORDS = /全景|远景|中景|近景|特写|wide|medium|close|detail/i
 
+// 瞬态动作：只写「刚松开/正落向」这类事件，图像模型会退化成最常见的持握姿态。
+// 只收高置信度的动作，避免「放下/摆/扶」这类持续或半持续动作把补切按钮刷满。
+const TRANSIENT_ACTION = /扔|掷|甩|松开(?!的)|脱手(?!的)|落向|拔出|砍|按倒/
+// 可画的定格几何：手型、物件离手/悬空、物件与接触面之间的空隙、可见后果。
+const ACTION_GEOMETRY = /五指|掌心|手中空|空无一物|手中没有|手里空|悬空|半空|笔尖|刀尖|接触|空隙|缝隙|墨点|溅|绳圈|绕腕|血|衣摆|脚印|投影|压住|反拧|贴地|横在|抵在|架在/
+
+/**
+ * 动作可画性检查：Subject 里有瞬态动作，却没有写出手型/离手/悬空/空隙等可见状态。
+ * 只查 Subject；Environment 里的「血/绳」不能抵消动作本身的缺失。
+ */
+export function actionVisibilityIssue(subject) {
+  const text = String(subject ?? '').trim()
+  if (!text) return null
+  if (!TRANSIENT_ACTION.test(text)) return null
+  if (ACTION_GEOMETRY.test(text)) return null
+  return 'action-not-visible'
+}
+
 /** 本地质检：不花钱，把「字段缺项 / 缺景别 / 模糊数量 / 否定句」标出来。 */
 export function auditSentencePrompt(value) {
   const fields = value && typeof value === 'object' && !Array.isArray(value)
@@ -303,6 +324,8 @@ export function auditSentencePrompt(value) {
   if (!fields.environment) issues.push('missing-environment')
   if (!fields.light) issues.push('missing-light')
   if (fields.frame && !SHOT_SIZE_WORDS.test(fields.frame)) issues.push('missing-shot-size')
+  const actionIssue = actionVisibilityIssue(fields.subject)
+  if (actionIssue) issues.push(actionIssue)
   const all = Object.values(fields).join(' ')
   if (VAGUE_QUANTITY.test(all)) issues.push('vague-quantity')
   if (NEGATIVE_SUBJECT.test(all)) issues.push('negative-phrasing')

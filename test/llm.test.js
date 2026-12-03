@@ -41,6 +41,7 @@ test('DSH 归一化失败码 TRANSPORT 视为瞬时：重试后成功', async ()
     : ok('重试成功'))
   const result = await callModel(ctxFor(llm), request)
   assert.equal(result.text, '重试成功')
+  assert.equal(result.stopped, 'stop')
   assert.equal(llm.calls.length, 2)
 })
 

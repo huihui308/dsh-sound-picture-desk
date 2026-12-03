@@ -1415,9 +1415,8 @@ async function startImageCandidates(store, secrets, itemId, segId, count = 4) {
   const width = Number(settings.imageWidth) || 1152
   const height = Number(settings.imageHeight) || 2048
   const baseContent = seg.imagePrompt || seg.text.slice(0, 400)
-  const content = `${baseContent}${anchorHint(item, baseContent, {
-    compact: STRUCTURED_SENTENCE_PROMPT.test(baseContent),
-  })}`
+  const compact = STRUCTURED_SENTENCE_PROMPT.test(baseContent)
+  const content = withAnchorHint(baseContent, anchorHint(item, baseContent, { compact }), { compact })
   const refs = referenceImages(item, baseContent, dirs)
   const total = Math.max(1, Math.min(8, Number(count) || 4))
 
@@ -1496,7 +1495,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   // 一次模型调用；失败返回错误而不是抛出，方便补问时继续处理其他段
   const askBatch = async batch => {
     const sentenceCount = batch.reduce((sum, row) => sum + row.sentences.length, 0)
-    const { text } = await callModel(ctx, {
+    const { text, stopped } = await callModel(ctx, {
       system: sentenceSystem,
       user: buildSentenceBatchPrompt(
         batch.map(row => ({ text: row.seg.text, sentences: row.sentences })),
@@ -1507,7 +1506,23 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       signal,
       route: item.model ?? null,
     })
-    const got = normalizeSentencePrompts(extractJson(text), batch.map(row => ({ sentences: row.sentences })), {
+    let parsed
+    try {
+      parsed = extractJson(text)
+    } catch (err) {
+      // 解析失败时不要把证据丢掉：finish（stop/length）、长度和头尾片段是定位截断/坏引用的关键
+      const compact = String(text ?? '').replace(/\s+/g, ' ').trim()
+      const head = compact.slice(0, 200)
+      const tail = compact.length > 200 ? compact.slice(-200) : ''
+      const detail = [
+        `finish=${stopped ?? 'unknown'}`,
+        `输出 ${String(text ?? '').length} 字`,
+        head && `头：${head}`,
+        tail && `尾：${tail}`,
+      ].filter(Boolean).join('；')
+      throw new Error(`${err.message}（${detail}）`)
+    }
+    const got = normalizeSentencePrompts(parsed, batch.map(row => ({ sentences: row.sentences })), {
       aspect,
       burnSubtitles,
     })
@@ -1545,7 +1560,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     if (signal?.aborted) throw new Error('已停止')
     report(offset + done, `正在按句切分 ${done + 1}-${Math.min(requested.length, done + batch.length)} 段`)
     const err = await runBatch(batch)
-    if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 80)}`)
+    if (err) await logProblem(`按句切分失败：${String(err?.message ?? err).slice(0, 600)}`)
     previousContext = lastPromptContext(batch) || previousContext
     consecutiveEmpty = batch.some(hasAnyPrompt) ? 0 : consecutiveEmpty + 1
     done += batch.length
@@ -1570,7 +1585,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
       const before = batch.reduce((sum, row) =>
         sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
       const err = await runBatch(batch)
-      if (err) await logProblem(`补切提示词失败：${String(err?.message ?? err).slice(0, 80)}`)
+      if (err) await logProblem(`补切提示词失败：${String(err?.message ?? err).slice(0, 600)}`)
       const after = batch.reduce((sum, row) =>
         sum + missingSentenceIndexes(collected.get(row.seg.id), row.sentences.length).length, 0)
       retryStall = (err || after >= before) ? retryStall + 1 : 0
@@ -1748,8 +1763,11 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
     const drawOne = async ({ seg, shot }) => {
       const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
       // 一句一镜的新提示词已经自包含人物外貌，只补一张定稿短卡，不再追加整段设定
-      const hint = anchorHint(item, base, { compact: STRUCTURED_SENTENCE_PROMPT.test(base) })
-      const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
+      const compact = STRUCTURED_SENTENCE_PROMPT.test(base)
+      const hint = anchorHint(item, base, { compact })
+      const content = fix
+        ? withAnchorHint(`画面要求：${fix}。${base}`, hint, { compact })
+        : withAnchorHint(base, hint, { compact })
       const norm = await withTransientRetry(async () => {
         const raw = await generateImage(settings, secrets, {
           content, width, height, references: referenceImages(item, base, dirs), signal: inner.signal,
@@ -1866,8 +1884,11 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
     const override = String(promptOverride ?? '').trim().slice(0, 1200)
     const base = override || String(shot.prompt || seg.imagePrompt || shot.text || '').slice(0, 1200)
     const fix = String(note ?? '').trim().slice(0, 300)
-    const hint = anchorHint(item, base, { compact: STRUCTURED_SENTENCE_PROMPT.test(base) })
-    const content = fix ? `画面要求：${fix}。${base}${hint}` : `${base}${hint}`
+    const compact = STRUCTURED_SENTENCE_PROMPT.test(base)
+    const hint = anchorHint(item, base, { compact })
+    const content = fix
+      ? withAnchorHint(`画面要求：${fix}。${base}`, hint, { compact })
+      : withAnchorHint(base, hint, { compact })
     const norm = await withTransientRetry(async () => {
       const raw = await generateImage(settings, secrets, {
         content, width, height, references: referenceImages(item, base, dirs), signal,
@@ -2058,9 +2079,12 @@ function mentionsAnchor(row, prompt) {
  * compact：结构化逐句提示词已经写过人物外貌，这里只补一张 60 字以内的定稿短卡，
  * 既压住逐句重写产生的漂移，又不会用两百字设定盖过画面。
  */
-function anchorHint(item, prompt = '', { compact = false } = {}) {
+export function anchorHint(item, prompt = '', { compact = false } = {}) {
   const approved = (item.anchors ?? [])
     .filter(row => row.approved && row.desc)
+    // 结构化逐句提示词的 Environment 已经写了场景；再把「洛阳城门与街市」
+    // 这类场景卡塞进室内镜头，会和「抄书廊房」打架。短卡只补人物。
+    .filter(row => !compact || row.kind === 'person')
     .map(row => ({
       ...row,
       desc: compact ? compactDesc(visualAnchorDesc(row.desc), 60) : visualAnchorDesc(row.desc),
@@ -2073,9 +2097,27 @@ function anchorHint(item, prompt = '', { compact = false } = {}) {
     || (row.kind !== 'person' && [...sceneAliases(row)].some(alias => body.includes(alias))))
   if (!picked.length) return ''
   if (compact) {
-    return `\n\nConsistency: ${picked.map(row => `${row.name}：${row.desc}`).join('；')}`
+    return `Consistency: ${picked.map(row => `${row.name}：${row.desc}`).join('；')}`
   }
   return `；关键形象必须与下列设定一致：${picked.map(row => `${row.name}（${row.desc}）`).join('；')}`
+}
+
+/**
+ * 把形象约束放进去：短卡插在 Subject 之后、Environment 之前，
+ * 不占句尾（句尾是模型最后读到的位置，长卡放那里会压过动作）。
+ * 老提示词没有 Subject 段时退回末尾追加。
+ */
+export function withAnchorHint(prompt, hint, { compact = false } = {}) {
+  const base = String(prompt ?? '')
+  const block = String(hint ?? '').trim()
+  if (!block) return base
+  if (!compact) return `${base}${block}`
+  // 结构化正文的字段之间可能是单换行，也可能是空行分段；按行找 Subject 最稳。
+  const lines = base.split('\n')
+  const at = lines.findIndex(line => /^Subject:/i.test(line.trim()))
+  if (at < 0) return `${base}\n\n${block}`
+  lines.splice(at + 1, 0, '', block)
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
 /**

@@ -84,6 +84,43 @@ test('auditSentencePrompt 能发现缺字段、缺景别、模糊数量和否定
   assert.ok(auditSentencePrompt({ frame: '中景', subject: '一个人', environment: '街' }).includes('missing-light'))
 })
 
+test('动作只有事件、没有可见几何时质检能报出来', () => {
+  const base = { frame: '中景，50mm', environment: '抄书廊房', light: '窗光' }
+  assert.ok(auditSentencePrompt({
+    ...base,
+    subject: '班超坐在案后，右手刚松开笔，笔正落向案上竹简，抬头直视前方',
+  }).includes('action-not-visible'))
+
+  // 有可见几何：张开的手、脱手悬空、笔尖、空隙
+  assert.ok(!auditSentencePrompt({
+    ...base,
+    subject: '班超右手五指张开、掌心朝下、手中空无一物；一支毛笔脱手悬在案上方的半空，笔尖朝下，笔尖与竹简之间留出两指宽的空隙',
+  }).includes('action-not-visible'))
+
+  // 持续姿态不算瞬态动作
+  assert.ok(!auditSentencePrompt({
+    ...base,
+    subject: '班超右手按刀而立，目光落在远处',
+  }).includes('action-not-visible'))
+
+  // 几何写在 Environment 里不能抵消 Subject 缺几何
+  assert.ok(auditSentencePrompt({
+    ...base,
+    subject: '班超右手刚松开笔，笔正落向竹简',
+    environment: '笔尖与竹简之间有空隙',
+  }).includes('action-not-visible'))
+
+  // 常见误伤：绑腿是名词、松开的麻绳是状态、压住/横在颈前已经是可见几何
+  for (const subject of [
+    '田虑小腿缠麻布绑腿，一手勒缰，上身前倾',
+    '兜题腕上还留着松开的麻绳，扭头往院门走',
+    '田虑单膝压住对方后腰、双手反拧对方右臂',
+    '黎弇右手拔出环首短刀横在颈前',
+  ]) {
+    assert.ok(!auditSentencePrompt({ ...base, subject }).includes('action-not-visible'), subject)
+  }
+})
+
 test('跨批输入带上上一批最后几镜的构图摘要', () => {
   const msg = buildSentenceBatchPrompt(
     [{ text: 'A。', sentences: ['A。'] }],
