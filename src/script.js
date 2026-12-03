@@ -48,6 +48,15 @@ export const VISUAL_STYLES = {
     suffix:
       'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
   },
+  // 2026-12-03 点赞里的白板手绘（Soozify / Life Made Better 那一类）：
+  // 白纸、黑马克笔、圆头火柴人，颜色只做少量蜡笔点缀，画面靠留白撑住。
+  // 和 flatExplain 的区别在「手绘感」：线是抖的、上色是少的、背景是纸不是场景。
+  whiteboard: {
+    label: '白板手绘',
+    aspectless: true,
+    suffix:
+      'hand-drawn whiteboard doodle, black marker ink on clean white paper, simple round-headed stick figures with dot eyes and minimal faces, slightly wobbly hand-drawn outlines, at most one muted crayon colour accent, generous white negative space, no shading, no gradients, no 3D, no text, no lettering, no watermark',
+  },
 }
 
 export function styleLabel(id) {

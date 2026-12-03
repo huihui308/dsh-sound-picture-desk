@@ -140,10 +140,10 @@ This tab only picks the voice — bulk dubbing happens in the final step.
 
 ### ⑤ Storyboard
 
-Choose **visual style** (cinematic / gongbi / comic / ink / dark mystery) and **aspect ratio**, then **Fill missing images**. It only requests shots that have no image yet; to overwrite existing images, click **Regenerate all**.
+Choose **visual style** (cinematic / gongbi / comic / ink / flat story / flat explainer / whiteboard / dark mystery) and **aspect ratio**, then **Fill missing images**. It only requests shots that have no image yet; to overwrite existing images, click **Regenerate all**.
 
 - Generation runs 3 shots in parallel by default, with automatic backoff/retry on 500s, rate limits and timeouts. Failed shots are marked; click **Fill missing images** again to retry only those.
-- **Preview 5 styles** renders the same line in all five styles so you can pick before batch generation.
+- **Preview all styles** renders the same line in every available style so you can pick before batch generation.
 - Regenerate any single segment. Click an image for a zoomable viewer. When **one shot per sentence** is on, each sub-shot can be regenerated separately.
 
 ### ⑥ Final cut

@@ -3684,7 +3684,7 @@ window.__ModuleLoader__.load({
             h('button', {
               className: 'sd-btn', type: 'button', disabled: busy || drawing,
               onClick: () => onAction('style-samples', { id: item.id }, null),
-            }, drawing ? `试画 ${task.done}/${task.total}` : styleKeys.length ? '换风格重看' : '看 5 种')),
+            }, drawing ? `试画 ${task.done}/${task.total}` : styleKeys.length ? '换风格重看' : `看 ${(data.styles ?? []).length} 种`)),
 
           // 角色锁：长解说一条两百多张图，没有它人物每镜都换脸
           h('div', { className: 'sd-field', style: { marginTop: 10 } },
@@ -3784,7 +3784,7 @@ window.__ModuleLoader__.load({
 
           styleKeys.length
             ? h('div', { className: 'sd-samples' },
-              h('div', { className: 'sd-hint', style: { marginBottom: 7 } }, '同一段文字，五种画法。点一张定风格；已经出过的分镜图不会自动重画。'),
+              h('div', { className: 'sd-hint', style: { marginBottom: 7 } }, `同一段文字，${(data.styles ?? []).length} 种画法。点一张定风格；已经出过的分镜图不会自动重画。`),
               h('div', { className: 'sd-style-row' },
                 (data.styles ?? []).map(row => h('button', {
                   key: row.id, type: 'button', className: 'sd-style',

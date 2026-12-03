@@ -2077,7 +2077,7 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
 }
 
 /**
- * 五种画面风格各画一张同一题材的样图，摆在一起让用户挑。
+ * 每种画面风格各画一张同一题材的样图，摆在一起让用户挑。
  * 只看「电影写实」四个字选不出风格，看到图才知道哪张配这本书。
  */
 async function startStyleSamples(store, secrets, itemId) {

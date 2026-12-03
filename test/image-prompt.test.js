@@ -35,6 +35,20 @@ test('扁平风格不带画幅词，画幅由 composePrompt 追加', () => {
   assert.doesNotMatch(VISUAL_STYLES.flatStory.suffix, /9:16|16:9/)
 })
 
+test('白板手绘：白纸马克笔，不带画幅词，和扁平解说分开', () => {
+  const style = VISUAL_STYLES.whiteboard
+  assert.equal(style.aspectless, true)
+  assert.match(style.suffix, /whiteboard doodle/)
+  assert.match(style.suffix, /white paper/)
+  assert.match(style.suffix, /stick figures/)
+  assert.match(style.suffix, /no text/)
+  assert.doesNotMatch(style.suffix, /9:16|16:9/)
+  assert.notEqual(style.suffix, VISUAL_STYLES.flatExplain.suffix)
+  const out = buildPrompt('一个人在桌前发呆', 'whiteboard', { width: 2048, height: 1152 })
+  assert.ok(out.startsWith(style.suffix))
+  assert.match(out, /Aspect: wide 16:9 framing$/)
+})
+
 test('所有画风都使用同一画幅字段，且不重复追加', () => {
   const out = composePrompt({ body: 'a scene' }, 'cinematic', { width: 1080, height: 1920 })
   assert.equal(out.match(/9:16/g)?.length, 1, '画幅只出现一次')
