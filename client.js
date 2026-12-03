@@ -524,6 +524,30 @@ window.__ModuleLoader__.load({
 .sd-bar i{display:block;height:100%;background:var(--dsw-alias-brand-primary)}
 .sd-pn{padding:9px 13px 11px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+/* ---- 首页：系列与单条项目分层 ---- */
+.sd-home-section{margin-bottom:24px}
+.sd-section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.sd-section-head h2{font-size:13px;font-weight:650;margin:0}
+.sd-section-head span{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-series-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:14px}
+.sd-series-card{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.sd-series-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 65%,var(--dsw-alias-border-l1))}
+.sd-series-main{display:flex;width:100%;gap:14px;padding:13px;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sd-series-cover{width:122px;aspect-ratio:16/9;flex:0 0 122px;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center}
+.sd-series-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-series-glyph{font-size:28px;color:var(--dsw-alias-brand-primary);opacity:.75}
+.sd-series-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.sd-series-info b{font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-series-info s{font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sd-series-meta,.sd-series-counts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sd-series-meta em,.sd-series-counts em{font-style:normal;font-size:9.5px;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}
+.sd-series-counts em{background:transparent;padding:0 2px}
+.sd-series-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:0 13px 13px}
+.sd-series-progress{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:8px 0 0;color:var(--dsw-alias-label-tertiary);font-size:10.5px}
+.sd-home-empty{border:1px dashed var(--dsw-alias-border-l2);border-radius:9px;padding:18px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.7}
+.sd-ep-tag{display:inline-block;margin-right:6px;font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12);color:rgba(241,230,211,.78);vertical-align:1px}
+.sd-attach-list{display:flex;flex-direction:column;gap:7px;max-height:48vh;overflow:auto;margin-top:12px}
+
 /* ---- 全局页：人物库 / 发布 / 数据 ---- */
 .sd-facegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
 .sd-facecard{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1);font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -751,6 +775,11 @@ window.__ModuleLoader__.load({
       const [deletingBusy, setDeletingBusy] = useState(false)
       const [trashOpen, setTrashOpen] = useState(false)
       const [view, setView] = useState('home')
+      const [currentSeriesId, setCurrentSeriesId] = useState(null)
+      const [creatingSeries, setCreatingSeries] = useState(false)
+      const [editingSeries, setEditingSeries] = useState(false)
+      const [attachingSeries, setAttachingSeries] = useState(null)
+      const [creatingForSeries, setCreatingForSeries] = useState(null)
       // 从选题池点「用它开项目」时，把标题带进新建弹窗
       const [newTopic, setNewTopic] = useState('')
       const [newIdea, setNewIdea] = useState(null)
@@ -814,6 +843,10 @@ window.__ModuleLoader__.load({
         () => data?.items?.find(row => row.id === currentId) ?? null,
         [data, currentId],
       )
+      const currentSeries = useMemo(
+        () => data?.series?.find(row => row.id === currentSeriesId) ?? null,
+        [data, currentSeriesId],
+      )
 
       const run = useCallback(async (path, payload, label) => {
         setBusy(true)
@@ -859,6 +892,12 @@ window.__ModuleLoader__.load({
         setView('project')
       }, [])
 
+      const openSeries = useCallback(id => {
+        setNotice(null)
+        setCurrentSeriesId(id)
+        setView('series')
+      }, [])
+
       const clearChat = useCallback(async () => {
         try {
           await post('chat/clear', {})
@@ -890,7 +929,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-root', 'data-theme': theme },
           h(Rail, {
             items: data.items, view, onView: setView,
-            onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
+            onCreate: () => { setNotice(null); setNewIdea(null); setCreatingForSeries(null); setCreating(true) },
             trashCount: data.trashCount ?? 0,
             onOpenTrash: () => setTrashOpen(true),
             onSettings: () => setSettingsOpen(true),
@@ -898,10 +937,45 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-pane' },
             view === 'home'
               ? h(HomeView, {
-                items: data.items, onOpen: openItem,
-                onCreate: () => { setNotice(null); setNewIdea(null); setCreating(true) },
+                series: data.series ?? [],
+                items: data.items,
+                onOpen: openItem,
+                onOpenSeries: openSeries,
+                onAddEpisode: seriesId => {
+                  const row = (data.series ?? []).find(item => item.id === seriesId)
+                  if (!row) return
+                  setNotice(null)
+                  setNewIdea(null)
+                  setNewTopic('')
+                  setCreatingForSeries(row)
+                  setCreating(true)
+                },
+                onCreate: () => { setNotice(null); setNewIdea(null); setCreatingForSeries(null); setCreating(true) },
+                onCreateSeries: () => { setNotice(null); setCreatingSeries(true) },
                 onDelete: item => { setNotice(null); setPendingDelete(item) },
               })
+              : view === 'series'
+                ? currentSeries
+                  ? h(SeriesView, {
+                    series: currentSeries,
+                    episodes: data.items.filter(item => item.seriesId === currentSeries.id),
+                    standalone: data.items.filter(item => !item.seriesId),
+                    onOpen: openItem,
+                    onBack: () => setView('home'),
+                    onAddEpisode: () => {
+                      setNotice(null)
+                      setNewIdea(null)
+                      setNewTopic('')
+                      setCreatingForSeries(currentSeries)
+                      setCreating(true)
+                    },
+                    onAttach: () => setAttachingSeries(currentSeries),
+                    onEditSeries: () => setEditingSeries(true),
+                  })
+                  : h(EmptyState, {
+                    onCreate: () => { setNotice(null); setCreatingForSeries(null); setCreating(true) },
+                    model: data.model,
+                  })
               : view === 'ideas' ? h(IdeasView, {
                 data,
                 onUse: idea => { setNotice(null); setNewIdea(idea); setNewTopic(idea?.title ?? ''); setCreating(true) },
@@ -951,26 +1025,70 @@ window.__ModuleLoader__.load({
             onClose: () => setSettingsOpen(false),
             onSaved: async () => { await load(); setSettingsOpen(false) },
           }) : null,
+          creatingSeries || editingSeries ? h(SeriesDialog, {
+            initial: editingSeries ? currentSeries : null,
+            styles: data.styles ?? [],
+            structures: data.structures ?? [],
+            onClose: () => { setCreatingSeries(false); setEditingSeries(false) },
+            onSave: async payload => {
+              try {
+                const result = await post('series', {
+                  op: editingSeries ? 'update' : 'create',
+                  ...(editingSeries ? { id: currentSeries.id } : {}),
+                  series: payload,
+                })
+                await load()
+                setCreatingSeries(false)
+                setEditingSeries(false)
+                setCurrentSeriesId(result.series.id)
+                setView('series')
+                setNotice(editingSeries ? '系列设置已保存' : '系列建好了，添加第一集开始')
+              } catch (err) {
+                setNotice({ tone: 'error', text: err.message })
+                throw err
+              }
+            },
+          }) : null,
+          attachingSeries ? h(AttachProjectDialog, {
+            series: attachingSeries,
+            items: data.items.filter(item => !item.seriesId),
+            onClose: () => setAttachingSeries(null),
+            onAttach: async itemId => {
+              await post('series', { op: 'attach', id: attachingSeries.id, itemId })
+              setAttachingSeries(null)
+              await load()
+              setNotice('项目已归入系列')
+            },
+          }) : null,
           creating ? h(NewDialog, {
             // 创建失败时就地提示，不用去头部找被遮罩盖住的 notice
             error: notice?.tone === 'error' ? notice.text : null,
             initialTopic: newTopic,
             initialIdea: newIdea,
+            initialSeries: creatingForSeries,
             styles: data.styles ?? [],
             structures: data.structures ?? [],
-            onClose: () => { setCreating(false); setNewTopic(''); setNewIdea(null) },
+            onClose: () => { setCreating(false); setNewTopic(''); setNewIdea(null); setCreatingForSeries(null) },
             onCreate: async payload => {
               try {
                 const result = await post('create', payload)
                 setCreating(false)
                 setNewTopic('')
                 setNewIdea(null)
+                const seriesId = creatingForSeries?.id ?? null
+                setCreatingForSeries(null)
                 await load()
                 if (result?.id) {
                   // 建完直接进去，别让人在主页上再找一遍
                   setCurrentId(result.id)
-                  setView('project')
-                  setNotice('项目建好了，点「写稿」开始')
+                  if (seriesId) {
+                    setCurrentSeriesId(seriesId)
+                    setView('series')
+                    setNotice('分集建好了，点进去开始写稿')
+                  } else {
+                    setView('project')
+                    setNotice('项目建好了，点「写稿」开始')
+                  }
                 }
               } catch (err) {
                 setNotice({ tone: 'error', text: err.message })
@@ -1551,7 +1669,9 @@ window.__ModuleLoader__.load({
             : null,
           h('span', { className: 'sd-tag', 'data-k': item.task?.running ? 'run' : done ? 'done' : '' }, tag),
           h('span', { className: 'sd-pt' },
-            h('b', null, item.title || '未命名',
+            h('b', null,
+              item.episodeNo ? h('span', { className: 'sd-ep-tag' }, `EP ${String(item.episodeNo).padStart(2, '0')}`) : null,
+              item.title || '未命名',
               item.language === 'en' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, 'EN')
                 : item.language === 'zh' ? h('span', { className: 'sd-tag', style: { marginLeft: 6 } }, '中') : null),
             h('s', null, item.counts.segments ? `${item.counts.segments} 段 · ${formatSecs(item.totalSecs || 0)}` : '草稿'),
@@ -1565,23 +1685,125 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function HomeView({ items, onOpen, onCreate, onDelete }) {
+    function SeriesCard({ series, episodes, onOpen, onAddEpisode = () => {} }) {
+      const ordered = [...episodes].sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
+      const first = ordered.find(item => projectThumb(item)) ?? ordered[0]
+      const cover = first ? projectThumb(first) : null
+      const done = ordered.filter(item => item.render).length
+      const running = ordered.filter(item => item.task?.running).length
+      const started = ordered.filter(item => item.counts?.segments).length
+      const pending = Math.max(0, ordered.length - started)
+      const pct = ordered.length ? Math.round((done / ordered.length) * 100) : 0
+      const aspect = series.height >= series.width ? '9:16' : '16:9'
+      return h('div', { className: 'sd-series-card' },
+        h('button', { className: 'sd-series-main', type: 'button', onClick: () => onOpen(series.id) },
+          h('span', { className: 'sd-series-cover' },
+            cover && first
+              ? h('img', {
+                src: mediaUrl(first.id, cover.src,
+                  typeof cover.at === 'number' ? cover.at : (cover.at ? Date.parse(cover.at) : undefined)),
+                alt: '', loading: 'lazy',
+              })
+              : h('span', { className: 'sd-series-glyph' }, '辑')),
+          h('span', { className: 'sd-series-info' },
+            h('b', null, series.name || '未命名系列'),
+            h('s', null, series.brief || series.motif || '还没有写系列简介'),
+            h('span', { className: 'sd-series-meta' },
+              h('em', null, `${series.targetMinutes || 0} 分钟`),
+              h('em', null, aspect),
+              h('em', null, series.format === 'long' ? '长解说' : '短视频'),
+              series.motif ? h('em', null, series.motif) : null),
+            h('span', { className: 'sd-series-counts' },
+              h('em', null, `${ordered.length} 集`),
+              h('em', null, `${done} 成片`),
+              h('em', null, `${running} 制作中`),
+              h('em', null, `${pending} 未开工`)),
+            h('span', { className: 'sd-bar' }, h('i', { style: { width: `${pct}%` } })))),
+        h('div', { className: 'sd-series-actions' },
+          h('button', { className: 'sd-btn', type: 'button', onClick: () => onOpen(series.id) }, '打开系列'),
+          h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: () => onAddEpisode(series.id) }, '添加一集')))
+    }
+
+    function SeriesView({
+      series, episodes = [], standalone = [], onOpen, onAddEpisode,
+      onAttach, onEditSeries, onBack,
+    }) {
+      const ordered = [...episodes].sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
+      const done = ordered.filter(item => item.render).length
+      const running = ordered.filter(item => item.task?.running).length
+      const drafted = ordered.filter(item => item.counts?.segments && !item.render).length
+      const aspect = series.height >= series.width ? '9:16' : '16:9'
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('div', { className: 'sd-head-row' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onBack }, '← 我的作品'),
+            h('div', { className: 'sd-head-title' },
+              h('h1', { className: 'sd-h1' }, series.name || '未命名系列'),
+              h('div', { className: 'sd-sub' },
+                `${series.brief || '还没有写系列简介'} · ${series.targetMinutes || 0} 分钟 · ${aspect} · ${series.format === 'long' ? '长解说' : '短视频'}`)),
+            h('div', { className: 'sd-actions' },
+              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEditSeries }, '系列设置'),
+              h('button', {
+                className: 'sd-btn', type: 'button', onClick: onAttach, disabled: !standalone.length,
+                title: standalone.length ? '' : '没有可导入的单条项目',
+              }, '导入已有项目'),
+              h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onAddEpisode }, '添加一集'))),
+          h('div', { className: 'sd-series-progress' },
+            h('span', null, `${ordered.length} 集`),
+            h('span', null, `${done} 已成片`),
+            h('span', null, `${running} 制作中`),
+            h('span', null, `${drafted} 有稿`),
+            series.motif ? h('span', null, `母题：${series.motif}`) : null)),
+        h('div', { className: 'sd-body' },
+          ordered.length
+            ? h('div', { className: 'sd-wall' }, ordered.map(item => h(ProjectCard, { key: item.id, item, onOpen })))
+            : h('div', { className: 'sd-empty' },
+              h('div', null, '系列还没有分集。'),
+              h('div', null, '先添加第 1 集，或者把已有单条项目导入这个系列。'),
+              h('div', { style: { marginTop: 12 } },
+                h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onAddEpisode }, '添加第 1 集')))))
+    }
+
+    function HomeView({ series = [], items = [], onOpen, onOpenSeries, onAddEpisode, onCreate, onCreateSeries, onDelete }) {
       const done = items.filter(item => item.render).length
       const secs = items.reduce((n, item) => n + (item.totalSecs || 0), 0)
+      const standalone = items.filter(item => !item.seriesId)
       return h('div', { className: 'sd-pane' },
         h('div', { className: 'sd-head' },
           h('div', { className: 'sd-head-row' },
             h('div', { className: 'sd-head-title' },
-              h('h1', { className: 'sd-h1' }, '我的项目'),
+              h('h1', { className: 'sd-h1' }, '我的作品'),
               h('div', { className: 'sd-sub' },
-                `${items.length} 个项目 · ${done} 条已成片 · 总旁白 ${formatSecs(secs)}`)),
-            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreate }, '新建项目'))),
+                `${series.length} 个系列 · ${items.length} 个项目 · ${done} 条已成片 · 总旁白 ${formatSecs(secs)}`)),
+            h('div', { className: 'sd-actions' },
+              h('button', { className: 'sd-btn', type: 'button', onClick: onCreate }, '新建单条'),
+              h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreateSeries }, '新建系列')))),
         h('div', { className: 'sd-body' },
-          items.length
-            ? h('div', { className: 'sd-wall' }, items.map(item => h(ProjectCard, { key: item.id, item, onOpen, onDelete })))
+          series.length || standalone.length
+            ? h(React.Fragment, null,
+              series.length
+                ? h('section', { className: 'sd-home-section' },
+                  h('div', { className: 'sd-section-head' },
+                    h('h2', null, '系列'),
+                    h('span', null, '统一格式、共享默认值的连续作品')),
+                  h('div', { className: 'sd-series-grid' }, series.map(row => h(SeriesCard, {
+                    key: row.id,
+                    series: row,
+                    episodes: items.filter(item => item.seriesId === row.id),
+                    onOpen: onOpenSeries,
+                    onAddEpisode,
+                  }))))
+                : null,
+              h('section', { className: 'sd-home-section' },
+                h('div', { className: 'sd-section-head' },
+                  h('h2', null, '单条项目'),
+                  h('span', null, standalone.length ? '不属于系列的作品' : '还没有单独建立的项目')),
+                standalone.length
+                  ? h('div', { className: 'sd-wall' }, standalone.map(item => h(ProjectCard, { key: item.id, item, onOpen, onDelete })))
+                  : h('div', { className: 'sd-home-empty' }, '新建单条，或从系列里添加一集。')))
             : h('div', { className: 'sd-empty' },
-              h('div', null, '还没有项目。'),
-              h('div', null, '给它一个主题（比如「九子夺嫡」「安史之乱怎么爆的」），剩下的它自己往下做。'))))
+              h('div', null, '还没有作品。'),
+              h('div', null, '建一个系列，或者先从一条单集开始。'))))
     }
 
     // ------------------------------------------------------------------ 全局页（人物 / 素材 / 发布 / 数据）
@@ -5834,22 +6056,183 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ 新建
 
-    function NewDialog({ error, onClose, onCreate, initialTopic = '', initialIdea = null, styles = [], structures = [] }) {
+    /** 系列自身的共享设置。每集仍是独立项目，这里只决定新建分集的默认值。 */
+    function SeriesDialog({ initial = null, error = null, onClose, onSave, styles = [], structures = [] }) {
+      const [name, setName] = useState(initial?.name ?? '')
+      const [brief, setBrief] = useState(initial?.brief ?? '')
+      const [motif, setMotif] = useState(initial?.motif ?? '')
+      const [format, setFormat] = useState(initial?.format === 'short' ? 'short' : 'long')
+      const [minutes, setMinutes] = useState(String(initial?.targetMinutes ?? 14))
+      const [structure, setStructure] = useState(initial?.structure || 'thesis')
+      const [visualStyle, setVisualStyle] = useState(initial?.visualStyle || 'flatExplain')
+      const [language, setLanguage] = useState(initial?.language === 'en' ? 'en' : 'zh')
+      const [aspect, setAspect] = useState(
+        initial?.height >= initial?.width && initial?.width ? '1080x1920' : '1920x1080',
+      )
+      const [busy, setBusy] = useState(false)
+      const [formError, setFormError] = useState(null)
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const submit = async () => {
+        if (!name.trim()) { setFormError('先写系列名'); return }
+        const [width, height] = aspect.split('x').map(Number)
+        setBusy(true)
+        setFormError(null)
+        try {
+          await onSave({
+            name: name.trim(),
+            brief: brief.trim(),
+            motif: motif.trim(),
+            format,
+            targetMinutes: Number(minutes) || 14,
+            structure: format === 'long' ? structure : '',
+            segmentSeconds: format === 'long' ? 90 : 20,
+            visualStyle,
+            width,
+            height,
+            language,
+          })
+        } catch (err) {
+          setFormError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': initial ? '编辑系列' : '新建系列', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, initial ? '编辑系列' : '新建系列'),
+          h('div', { className: 'sd-hint' }, '系列保存统一格式和默认值；每一集仍然拥有自己的稿子、图片、声音和成片。'),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-series-name' }, '系列名'),
+            h('input', {
+              id: 'sd-series-name', className: 'sd-input', value: name, autoFocus: true,
+              placeholder: '例：机器来了以后',
+              onChange: event => setName(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-series-brief' }, '一句话格式'),
+            h('input', {
+              id: 'sd-series-brief', className: 'sd-input', value: brief,
+              placeholder: '例：机器出现后，消失的是什么？',
+              onChange: event => setBrief(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-series-motif' }, '贯穿意象'),
+            h('input', {
+              id: 'sd-series-motif', className: 'sd-input', value: motif,
+              placeholder: '例：手、工具与机器',
+              onChange: event => setMotif(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', null, '默认体裁'),
+            h('div', { className: 'sd-dur' },
+              [['long', '长解说'], ['short', '短视频']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': format === value ? '1' : '0',
+                onClick: () => setFormat(value),
+              }, label)))),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-series-minutes' }, '默认时长'),
+            h('div', { className: 'sd-dur' },
+              [10, 12, 14, 16, 18, 20].map(n => h('button', {
+                key: n, className: 'sd-dur-chip', type: 'button',
+                'data-on': Number(minutes) === n ? '1' : '0',
+                onClick: () => setMinutes(String(n)),
+              }, `${n} 分`)),
+              h('input', {
+                id: 'sd-series-minutes', className: 'sd-input sd-dur-input', type: 'number', min: 1, max: 30,
+                value: minutes, onChange: event => setMinutes(event.target.value),
+              }))),
+          format === 'long' ? h('div', { className: 'sd-field' },
+            h('label', null, '默认结构'),
+            h('div', { className: 'sd-dur' },
+              (structures.length ? structures : DEFAULT_STRUCTURES).map(row => h('button', {
+                key: row.id, className: 'sd-dur-chip', type: 'button',
+                'data-on': structure === row.id ? '1' : '0',
+                title: row.note ?? '',
+                onClick: () => setStructure(row.id),
+              }, row.label)))) : null,
+          h('div', { className: 'sd-field' },
+            h('label', null, '默认画面风格'),
+            h('select', {
+              className: 'sd-select', value: visualStyle,
+              onChange: event => setVisualStyle(event.target.value),
+            }, (styles.length ? styles : [{ id: 'flatExplain', label: '扁平解说' }])
+              .map(row => h('option', { key: row.id, value: row.id }, row.label)))),
+          h('div', { className: 'sd-field' },
+            h('label', null, '默认画幅'),
+            h('div', { className: 'sd-dur' },
+              [['1920x1080', '16:9 横屏'], ['1080x1920', '9:16 竖屏']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': aspect === value ? '1' : '0',
+                onClick: () => setAspect(value),
+              }, label)))),
+          h('div', { className: 'sd-field' },
+            h('label', null, '默认语言'),
+            h('div', { className: 'sd-dur' },
+              [['zh', '中文'], ['en', 'English']].map(([value, label]) => h('button', {
+                key: value, className: 'sd-dur-chip', type: 'button',
+                'data-on': language === value ? '1' : '0',
+                onClick: () => setLanguage(value),
+              }, label)))),
+          (error || formError) ? h('div', { className: 'sd-error' }, error || formError) : null,
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onClose, disabled: busy }, '取消'),
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: submit, disabled: busy },
+              busy ? '正在保存…' : '保存系列'))))
+    }
+
+    function AttachProjectDialog({ series, items = [], onClose, onAttach }) {
+      const boxRef = useRef(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      useDialog(onClose, boxRef)
+      const attach = async itemId => {
+        setBusy(true)
+        setError(null)
+        try {
+          await onAttach(itemId)
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '导入已有项目', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, `导入到「${series.name}」`),
+          h('div', { className: 'sd-hint' }, '只改变归属，不移动文件，也不会清掉已有稿子或成片。'),
+          items.length
+            ? h('div', { className: 'sd-attach-list' }, items.map(item => h('div', { key: item.id, className: 'sd-rowitem' },
+              h('span', { className: 'sd-rowitem-t' }, item.title || '未命名'),
+              h('span', { className: 'sd-rowitem-m' }, item.stageLabel || item.stage || '草稿'),
+              h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: busy, onClick: () => attach(item.id) }, '加入系列'))))
+            : h('div', { className: 'sd-home-empty' }, '没有可导入的单条项目。'),
+          error ? h('div', { className: 'sd-error' }, error) : null,
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onClose, disabled: busy }, '关闭'))))
+    }
+
+    function NewDialog({ error, onClose, onCreate, initialTopic = '', initialIdea = null, initialSeries = null, styles = [], structures = [] }) {
       // 从选题池带过来的题：预填体裁/时长/结构/语言，别让用户再选一遍
-      const initialLong = initialIdea?.format === 'long' || Boolean(initialIdea?.structure) || Boolean(initialIdea?.chapters?.length)
+      const initialLong = initialIdea?.format === 'long' || Boolean(initialIdea?.structure) || Boolean(initialIdea?.chapters?.length) || initialSeries?.format === 'long'
       const [topic, setTopic] = useState(initialIdea?.title || initialTopic)
-      const [minutes, setMinutes] = useState(initialIdea?.minutes ? String(initialIdea.minutes) : (initialLong ? '18' : '5'))
+      const [minutes, setMinutes] = useState(initialIdea?.minutes
+        ? String(initialIdea.minutes)
+        : String(initialSeries?.targetMinutes || (initialLong ? '18' : '5')))
       // 语言从立项就定：它决定写稿、配音指令和字幕口径，后面再改等于重做
-      const [language, setLanguage] = useState(initialIdea?.language === 'en' ? 'en' : 'zh')
+      const [language, setLanguage] = useState((initialIdea?.language || initialSeries?.language) === 'en' ? 'en' : 'zh')
       // 画面节奏：一段多少秒 = 画面多久换一次。15 秒偏快，40 秒偏慢
-      const [segSeconds, setSegSeconds] = useState(initialLong ? 90 : 20)
+      const [segSeconds, setSegSeconds] = useState(initialSeries?.segmentSeconds || (initialLong ? 90 : 20))
       // 画面风格与比例也是「这部片子长什么样」，跟着项目定
-      const [visualStyle, setVisualStyle] = useState('cinematic')
-      const [aspect, setAspect] = useState(initialLong ? '1920x1080' : '1080x1920')
+      const [visualStyle, setVisualStyle] = useState(initialSeries?.visualStyle || 'cinematic')
+      const [aspect, setAspect] = useState(initialSeries
+        ? `${initialSeries.width}x${initialSeries.height}`
+        : (initialLong ? '1920x1080' : '1080x1920'))
       // 体裁：短视频一次写完；长解说先搭大纲再逐章扩写，节奏、画幅、时长都另有一套默认
       const [format, setFormat] = useState(initialLong ? 'long' : 'short')
       // 长解说的结构只在创建时定；生成大纲后只读
-      const [structure, setStructure] = useState(initialIdea?.structure || 'entireHistory')
+      const [structure, setStructure] = useState(initialIdea?.structure || initialSeries?.structure || 'entireHistory')
       // 时长不再默认 5 分钟：题目输完后按它估一个，用户可改
       const [durAdvice, setDurAdvice] = useState(null)
       const [durBusy, setDurBusy] = useState(false)
@@ -5899,6 +6282,7 @@ window.__ModuleLoader__.load({
             segmentSeconds: segSeconds, visualStyle, width: aspectW, height: aspectH,
             // 新项目默认一句一镜；老项目没有 shotMode 仍按段出图
             shotMode: 'sentence',
+            ...(initialSeries?.id ? { seriesId: initialSeries.id } : {}),
           })
         } catch (err) {
           setFormError(err.message)
@@ -5909,7 +6293,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
         h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '新建项目', 'aria-modal': 'true', ref: boxRef },
-          h('h3', null, '新建项目'),
+          h('h3', null, initialSeries ? `添加分集 · ${initialSeries.name}` : '新建单条'),
           h('div', { className: 'sd-hint' }, '给一个主题就行。有现成材料就展开贴上，稿子会照着材料写。'),
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-topic' }, '主题 / 书名'),
@@ -5922,7 +6306,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-minutes' }, '目标时长'),
             h('div', { className: 'sd-dur' },
-              [5, 8, 10, 15, 20].map(n => h('button', {
+              (format === 'long' ? [12, 14, 16, 18, 20] : [5, 8, 10, 15, 20]).map(n => h('button', {
                 key: n, className: 'sd-dur-chip', type: 'button',
                 'data-on': Number(minutes) === n ? '1' : '0',
                 onClick: () => pickMinutes(String(n)),
@@ -6494,7 +6878,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView, PublishPage, projectThumb, segmentsNeedingPromptRepair },
+      __test: { createSerialSaveRunner, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, projectThumb, segmentsNeedingPromptRepair },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

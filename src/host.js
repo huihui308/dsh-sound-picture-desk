@@ -11,7 +11,7 @@ import { isIP } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
-import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, stageOf } from './store.js'
+import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, normalizeSeriesRow, stageOf } from './store.js'
 import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeLongScript, writeScript } from './script.js'
 import { normalizeStructuredOutline, structureList, structureOf } from './structures.js'
 import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, buildTranslateSystem, groupShotsIntoSegments, normalizeShotLines, normalizeTranslatedOutline } from './derive.js'
@@ -276,6 +276,8 @@ function itemView(item) {
     targetMinutes: item.targetMinutes ?? 5,
     format: item.format === 'long' || item.settings?.format === 'long' ? 'long' : 'short',
     language: item.language === 'en' ? 'en' : 'zh',
+    seriesId: item.seriesId ?? null,
+    episodeNo: Number(item.episodeNo) || null,
     derivedFrom: item.derivedFrom ?? null,
     derivedMode: item.derivedMode ?? null,
     shotPlanCount: Array.isArray(item.shotPlan) ? item.shotPlan.length : 0,
@@ -735,30 +737,40 @@ async function createItem(store, body) {
   const topic = String(body.topic ?? '').trim()
   if (!topic) throw Object.assign(new Error('先写一个题材或书名'), { status: 400 })
   const rawText = String(body.rawText ?? '').trim().slice(0, 200_000)
-  const targetMinutes = Math.max(1, Math.min(30, Number(body.targetMinutes) || 5))
-  const language = body.language === 'en' ? 'en' : 'zh'
   const initial = await store.read()
+  const seriesId = String(body.seriesId ?? '').trim()
+  const series = seriesId
+    ? (initial.series ?? []).find(row => row.id === seriesId)
+    : null
+  if (seriesId && !series) {
+    throw Object.assign(new Error('找不到这个系列'), { status: 404 })
+  }
+  const format = (body.format ?? series?.format) === 'long' ? 'long' : 'short'
+  const language = (body.language ?? series?.language) === 'en' ? 'en' : 'zh'
+  const targetMinutes = Math.max(1, Math.min(30, Number(body.targetMinutes ?? series?.targetMinutes ?? 5) || 5))
   const provider = initial.settings?.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
   const defaultVoice = provider === 'minimax'
     ? (language === 'en' ? 'English_expressive_narrator' : 'presenter_male')
     : DEFAULT_SETTINGS.voice
   // 体裁：长解说走「先大纲再扩写」，段长按章走，不按短视频的 20 秒
-  const format = body.format === 'long' ? 'long' : 'short'
   // 结构只在创建时定：生成大纲后只读，避免「换了结构但旧大纲还在」
-  const structure = format === 'long' ? structureOf(body.structure).id : ''
+  const structure = format === 'long' ? structureOf(body.structure ?? series?.structure).id : ''
   // 节奏跟着项目走：一段多少秒决定画面多久换一次，不该只有一个全局值
+  const requestedSegSeconds = body.segmentSeconds ?? series?.segmentSeconds
   const segSeconds = format === 'long'
-    ? Math.max(60, Math.min(90, Number(body.segmentSeconds) || 90))
-    : Math.max(12, Math.min(90, Number(body.segmentSeconds) || DEFAULT_SETTINGS.segmentSeconds))
+    ? Math.max(60, Math.min(90, Number(requestedSegSeconds) || 90))
+    : Math.max(12, Math.min(90, Number(requestedSegSeconds) || DEFAULT_SETTINGS.segmentSeconds))
   const item = {
     id: newId('bk'),
     title: topic.slice(0, 60),
     topic,
     language,
+    ...(seriesId ? { seriesId } : {}),
     settings: (() => {
-      const width = Math.max(240, Math.min(4320, Math.round((Number(body.width) || 1080) / 2) * 2))
-      const height = Math.max(240, Math.min(4320, Math.round((Number(body.height) || 1920) / 2) * 2))
-      const style = VISUAL_STYLES[body.visualStyle] ? body.visualStyle : DEFAULT_SETTINGS.visualStyle
+      const width = Math.max(240, Math.min(4320, Math.round((Number(body.width ?? series?.width) || 1080) / 2) * 2))
+      const height = Math.max(240, Math.min(4320, Math.round((Number(body.height ?? series?.height) || 1920) / 2) * 2))
+      const requestedStyle = body.visualStyle ?? series?.visualStyle
+      const style = VISUAL_STYLES[requestedStyle] ? requestedStyle : DEFAULT_SETTINGS.visualStyle
       return {
         segmentSeconds: segSeconds,
         format,
@@ -794,6 +806,15 @@ async function createItem(store, body) {
         new Error(`已经有一个「${dup.title}」了。想接着做就回主页点它；确实要建新的，把题目改一个字（比如加个副标题）`),
         { status: 409 },
       )
+    }
+    if (seriesId) {
+      const target = (draft.series ?? []).find(row => row.id === seriesId)
+      if (!target) throw Object.assign(new Error('找不到这个系列'), { status: 404 })
+      const maxEpisode = draft.items
+        .filter(row => !row.deletedAt && row.seriesId === seriesId)
+        .reduce((max, row) => Math.max(max, Number(row.episodeNo) || 0), 0)
+      item.episodeNo = maxEpisode + 1
+      target.updatedAt = new Date().toISOString()
     }
     draft.items.unshift(item)
     // 顺手把这题记进选题池，免得以后想起某条片却找不到当初的题
@@ -3149,6 +3170,7 @@ async function route(ctx, store, req, res) {
       const model = modelInfo(ctx)
       return json(res, 200, {
         items: state.items.filter(item => !item.deletedAt).map(itemView),
+        series: state.series ?? [],
         settings: publicSettings(settings),
         secrets: { ttsKey: Boolean(secrets.ttsKey), imageKey: Boolean(secrets.imageKey) },
         voices: TTS_VOICES,
@@ -3798,6 +3820,78 @@ async function route(ctx, store, req, res) {
         return json(res, 200, { ideas: state.ideas })
       }
       return json(res, 400, { error: `不认识的选题操作：${op}` })
+    }
+    case 'series': {
+      const op = String(body.op ?? 'list')
+      if (op === 'list') {
+        const state = await store.read()
+        return json(res, 200, { series: state.series ?? [] })
+      }
+      if (op === 'create') {
+        const now = new Date().toISOString()
+        const raw = body.series && typeof body.series === 'object' ? body.series : {}
+        const series = normalizeSeriesRow({
+          ...raw,
+          id: newId('sr'),
+          createdAt: now,
+          updatedAt: now,
+        })
+        if (!series) return json(res, 400, { error: '先写系列名' })
+        const { state } = await store.mutate(draft => {
+          draft.series = Array.isArray(draft.series) ? draft.series : []
+          if (draft.series.some(row => row.name === series.name)) {
+            throw Object.assign(new Error(`已经有一个「${series.name}」系列了`), { status: 409 })
+          }
+          draft.series.unshift(series)
+          return null
+        })
+        return json(res, 200, { series, all: state.series })
+      }
+      if (op === 'update') {
+        const id = String(body.id ?? '').trim()
+        if (!id) return json(res, 400, { error: '缺少系列 id' })
+        const patch = body.series && typeof body.series === 'object' ? body.series : {}
+        const { result, state } = await store.mutate(draft => {
+          const hit = (draft.series ?? []).find(row => row.id === id)
+          if (!hit) throw Object.assign(new Error('找不到这个系列'), { status: 404 })
+          const next = normalizeSeriesRow({
+            ...hit,
+            ...patch,
+            id: hit.id,
+            createdAt: hit.createdAt,
+            updatedAt: new Date().toISOString(),
+          })
+          if (!next) throw Object.assign(new Error('系列名不能为空'), { status: 400 })
+          if (draft.series.some(row => row.id !== id && row.name === next.name)) {
+            throw Object.assign(new Error(`已经有一个「${next.name}」系列了`), { status: 409 })
+          }
+          Object.assign(hit, next)
+          return hit
+        })
+        return json(res, 200, { series: result, all: state.series })
+      }
+      if (op === 'attach') {
+        const id = String(body.id ?? '').trim()
+        const itemId = String(body.itemId ?? '').trim()
+        if (!id || !itemId) return json(res, 400, { error: '缺少系列或项目 id' })
+        const { result, state } = await store.mutate(draft => {
+          const series = (draft.series ?? []).find(row => row.id === id)
+          if (!series) throw Object.assign(new Error('找不到这个系列'), { status: 404 })
+          const item = draft.items.find(row => row.id === itemId && !row.deletedAt)
+          if (!item) throw Object.assign(new Error('找不到这个项目'), { status: 404 })
+          if (item.seriesId === id && item.episodeNo) return item
+          const maxEpisode = draft.items
+            .filter(row => !row.deletedAt && row.seriesId === id)
+            .reduce((max, row) => Math.max(max, Number(row.episodeNo) || 0), 0)
+          item.seriesId = id
+          item.episodeNo = maxEpisode + 1
+          item.updatedAt = new Date().toISOString()
+          series.updatedAt = item.updatedAt
+          return item
+        })
+        return json(res, 200, { item: itemView(result), series: state.series })
+      }
+      return json(res, 400, { error: `不认识的系列操作：${op}` })
     }
     case 'create': {
       const { id, state } = await createItem(store, body)

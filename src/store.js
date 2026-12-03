@@ -5,6 +5,7 @@ import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { normalizePublish } from './publish/rules.js'
+import { structureOf } from './structures.js'
 
 export function dshHome(env = process.env) {
   return env.DSH_HOME || join(homedir(), '.dsh')
@@ -85,7 +86,36 @@ export function stageOf(item) {
 }
 
 export function emptyState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [] }
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [], series: [] }
+}
+
+function clampSeriesInt(value, min, max, fallback) {
+  const n = Math.round(Number(value))
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
+}
+
+/** 系列只保存共享默认值；分集仍是 items，不能在这里复制项目正文或媒体。 */
+export function normalizeSeriesRow(row = {}) {
+  const id = String(row.id ?? '').trim()
+  const name = String(row.name ?? '').trim().slice(0, 80)
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !name) return null
+  const format = row.format === 'short' ? 'short' : 'long'
+  return {
+    id,
+    name,
+    brief: String(row.brief ?? '').trim().slice(0, 300),
+    motif: String(row.motif ?? '').trim().slice(0, 80),
+    language: row.language === 'en' ? 'en' : 'zh',
+    format,
+    targetMinutes: clampSeriesInt(row.targetMinutes, 1, 30, format === 'long' ? 14 : 5),
+    structure: format === 'long' ? structureOf(row.structure).id : '',
+    segmentSeconds: clampSeriesInt(row.segmentSeconds, 12, 90, format === 'long' ? 90 : 20),
+    visualStyle: String(row.visualStyle ?? '').trim().slice(0, 40) || (format === 'long' ? 'flatExplain' : 'cinematic'),
+    width: Math.round(clampSeriesInt(row.width, 240, 4320, format === 'long' ? 1920 : 1080) / 2) * 2,
+    height: Math.round(clampSeriesInt(row.height, 240, 4320, format === 'long' ? 1080 : 1920) / 2) * 2,
+    createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : '',
+  }
 }
 
 /** 老的或无字段的 state 补齐结构，读一次就够。 */
@@ -109,6 +139,9 @@ export function migrateState(raw) {
   delete state.settings.platformImageEndpoint
   delete state.settings.platformImageModel
   state.items = Array.isArray(state.items) ? state.items : []
+  state.series = (Array.isArray(state.series) ? state.series : [])
+    .map(normalizeSeriesRow)
+    .filter(Boolean)
   // 选题池：跨项目的灵感清单，老状态里没有就补一个空数组
   // 项目语言：影响写稿、配音指令与字幕口径；老项目一律按中文
   state.items.forEach(item => {
@@ -123,6 +156,37 @@ export function migrateState(raw) {
     row.hook = typeof row.hook === 'string' ? row.hook : ''
     row.source = typeof row.source === 'string' ? row.source : ''
   })
+  // 系列分集序号：已有合法序号保留；缺失时按当前顺序补。这里不要求 seriesId
+  // 必须能在 series 里找到，兼容旧数据先有项目归属、后补系列主体的中间态。
+  const usedEpisodes = new Map()
+  const pendingEpisodes = []
+  for (const item of state.items) {
+    const seriesId = typeof item.seriesId === 'string' ? item.seriesId.trim() : ''
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(seriesId)) {
+      delete item.seriesId
+      delete item.episodeNo
+      continue
+    }
+    item.seriesId = seriesId
+    const used = usedEpisodes.get(seriesId) ?? new Set()
+    const requested = Math.round(Number(item.episodeNo) || 0)
+    if (requested > 0 && !used.has(requested)) {
+      item.episodeNo = requested
+      used.add(requested)
+      usedEpisodes.set(seriesId, used)
+    } else {
+      pendingEpisodes.push({ item, seriesId })
+    }
+  }
+  // 两遍走：先保住所有显式编号，再给缺号/撞号的分集补最小空洞。
+  for (const { item, seriesId } of pendingEpisodes) {
+    const used = usedEpisodes.get(seriesId) ?? new Set()
+    let episodeNo = 1
+    while (used.has(episodeNo)) episodeNo += 1
+    item.episodeNo = episodeNo
+    used.add(episodeNo)
+    usedEpisodes.set(seriesId, used)
+  }
   for (const item of state.items) {
     item.segments = Array.isArray(item.segments) ? item.segments : []
     item.log = Array.isArray(item.log) ? item.log : []
