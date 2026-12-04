@@ -22,7 +22,7 @@ import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
 import { splitSentences } from './sentences.js'
 import { chapterTimeline, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
@@ -2014,6 +2014,81 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
 }
 
 /**
+ * 只重写某一句的画面描述，不自动重画。
+ * 图一多，批量切句偶尔会漏句，兜底成旁白原句；这个接口按当前风格/角色/参考图
+ * 单独补写这一条，写回 shot.prompt，用户确认后再点「重出」。
+ */
+async function rewriteShotPrompt(ctx, store, itemId, segId, shotId) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = effectiveSettings(state, item)
+  const seg = (item.segments ?? []).find(row => row.id === segId)
+  const shots = Array.isArray(seg?.shots) ? seg.shots : []
+  const index = shots.findIndex(row => row.id === shotId)
+  const shot = index >= 0 ? shots[index] : null
+  if (!seg || !shot) throw Object.assign(new Error('找不到这一句'), { status: 404 })
+  if (!String(shot.text ?? '').trim()) throw Object.assign(new Error('这一句没有旁白，无法重写提示词'), { status: 400 })
+
+  const aspect = aspectPhrase(settings.imageWidth, settings.imageHeight)
+  const burnSubtitles = settings.burnSubtitles === true
+  const system = buildSentenceShotSystem({
+    aspect,
+    burnSubtitles,
+    style: settings.visualStyle,
+    character: settings.character,
+    anchors: item.anchors,
+  })
+  const prev = index > 0 ? shots[index - 1] : null
+  const next = index < shots.length - 1 ? shots[index + 1] : null
+  const prevPrompt = STRUCTURED_SENTENCE_PROMPT.test(String(prev?.prompt ?? ''))
+    ? String(prev.prompt).slice(0, 500)
+    : ''
+  const { text, model } = await callModel(ctx, {
+    system,
+    user: buildSingleSentencePrompt({
+      text: seg.text,
+      sentence: shot.text,
+      index,
+      total: shots.length,
+      prevText: prev?.text ?? '',
+      nextText: next?.text ?? '',
+      prevPrompt,
+    }),
+    maxTokens: 1600,
+    route: item.model ?? null,
+    reasoningPreference: 'structured',
+  })
+  let parsed
+  try {
+    parsed = extractJson(text)
+  } catch (err) {
+    throw new Error(`模型没有返回可解析的 JSON（${err.message}）`)
+  }
+  const normalized = normalizeSentencePrompts(parsed, [{ sentences: [shot.text] }], { aspect, burnSubtitles })
+  const prompt = String((normalized.get(0) ?? [])[0] ?? '').trim()
+  if (!prompt) throw new Error('模型没有返回这一句的提示词，再点一次重写')
+  const issues = sentencePromptRepairIssues(prompt, shot.text)
+  if (issues.length) throw new Error(`模型返回的提示词仍不可用（${issues.join('、')}），再点一次重写`)
+
+  await store.mutate(draft => {
+    const target = findItem(draft, itemId)
+    const row = (target.segments ?? []).find(one => one.id === segId)
+    const hit = (row?.shots ?? []).find(one => one.id === shotId)
+    if (!hit) throw Object.assign(new Error('这一句已被删除，刷新后再试'), { status: 404 })
+    hit.prompt = prompt
+    hit.promptSource = 'model'
+    hit.needsRepair = false
+    hit.error = null
+    target.log.push({
+      at: new Date().toISOString(),
+      text: `重写第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句的画面描述`,
+    })
+    return null
+  })
+  return { shotId, prompt, model }
+}
+
+/**
  * 重出某一句的画面：只画这一张，不动同段其他句。
  * promptOverride 是用户在「提示词」里改过的正文；给了就以它为准并写回该句，
  * 下次直接点「重出」也继续用新提示词，而不是退回模型原来写的那句。
@@ -3533,6 +3608,16 @@ async function route(ctx, store, req, res) {
         return summary
       }, { timeoutMs: 30 * 60 * 1000 })
       return json(res, 200, { task: publicTask(id) })
+    }
+    case 'shot/prompt': {
+      // 只重写这一句的画面描述；不占用出图任务锁，但同一项目有任务在跑时先拒绝
+      const id = String(body.id ?? '')
+      const segId = String(body.segId ?? '')
+      const shotId = String(body.shotId ?? '')
+      if (!segId || !shotId) throw Object.assign(new Error('缺少分段或句子 id'), { status: 400 })
+      assertNotBusy(id)
+      const result = await rewriteShotPrompt(ctx, store, id, segId, shotId)
+      return json(res, 200, result)
     }
     case 'image/shot': {
       const secrets = await store.readSecrets()

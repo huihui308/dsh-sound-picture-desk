@@ -291,6 +291,35 @@ export function buildSentenceBatchPrompt(segments, { previous = '' } = {}) {
 }
 
 /**
+ * 单句重写：只给这一句的上下文，让模型只回一条提示词。
+ * 批量提示词在图多时会被上下文挤掉，某些句就退化成旁白原句；这里按句补写，
+ * 但仍然带上同一段的前后句和上一镜，避免重写出一个和邻居撞构图的孤立镜头。
+ */
+export function buildSingleSentencePrompt({
+  text,
+  sentence,
+  index = 0,
+  total = 1,
+  prevText = '',
+  nextText = '',
+  prevPrompt = '',
+} = {}) {
+  const lines = [
+    `请只重写这一段里的第 ${Number(index) + 1} 句（共 ${Number(total)} 句），其他句子不要输出。`,
+    `段落完整旁白：${String(text ?? '').trim()}`,
+    `本句：[0] ${String(sentence ?? '').trim()}`,
+  ]
+  const prev = String(prevText ?? '').trim()
+  const next = String(nextText ?? '').trim()
+  if (prev) lines.push(`上一句旁白：${prev}`)
+  if (next) lines.push(`下一句旁白：${next}`)
+  const carry = String(prevPrompt ?? '').trim()
+  if (carry) lines.push(`上一句已经用过的画面（不要重复构图，人物造型保持一致）：\n${carry.slice(0, 500)}`)
+  lines.push('按系统规则只输出这一句：{"segments":[{"idx":0,"prompts":[{"frame":"…","subject":"…","environment":"…","foreground":"…","light":"…"}]}]}')
+  return lines.join('\n\n')
+}
+
+/**
  * 模型漏给某句提示词时的兜底：用这一句自己的旁白当 Subject，
  * 骨架/环境/光借同段相邻镜，避免退化成一句没有景别、没有光的旁白。
  * 没有相邻镜可借时仍只返回原句，不凭空编场景。

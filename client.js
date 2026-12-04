@@ -56,6 +56,7 @@ window.__ModuleLoader__.load({
 .sd-shottext{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .sd-shotbtn{font-size:10px;padding:1px 5px;align-self:flex-start}
 .sd-shotbtns{display:flex;gap:4px;flex-wrap:wrap}
+.sd-shotwarn{font-size:9.5px;line-height:1.3;color:#a15c00;background:#fff3dd;border-radius:4px;padding:1px 4px;align-self:flex-start}
 .sd-shotprompt{flex:1 1 100%;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:9px 10px;margin-top:2px}
 .sd-shotmeta{display:flex;gap:4px;align-items:center;font-size:10px;color:var(--dsw-alias-label-tertiary)}
 .sd-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
@@ -5864,6 +5865,7 @@ window.__ModuleLoader__.load({
       // 每句一条提示词：点图下的「提示词」打开，改完只重画这一张
       const [editShotId, setEditShotId] = useState(null)
       const [promptDraft, setPromptDraft] = useState('')
+      const [rewritingId, setRewritingId] = useState(null)
       const [saveError, setSaveError] = useState(null)
       const dirty = mode === 'script' && (text !== seg.text || prompt !== seg.imagePrompt)
       // 图页没有保存按钮：输入框里的提示词和上次保存的不同，就还算未保存
@@ -5871,8 +5873,16 @@ window.__ModuleLoader__.load({
       const shots = Array.isArray(seg.shots) ? seg.shots : []
       const hasShots = shots.length > 0
       const editingShot = editShotId ? shots.find(shot => shot.id === editShotId) ?? null : null
-      // 这句上次用的画面描述（不含程序追加的风格后缀与画幅）；老数据没有 lastPrompt 就退回模型写的提示词
-      const shotPromptText = shot => shot.lastPrompt || shot.prompt || seg.imagePrompt || shot.text || ''
+      // 优先用结构化的 shot.prompt（干净的五段正文），老数据没有它才退回 lastPrompt；
+      // lastPrompt 是上次真正发出去的整条（含风格后缀与画幅），更适合排查而不是编辑。
+      const isStructuredPrompt = value => /(^|\n)(Frame|Subject|Environment|Foreground|Light):/i.test(String(value ?? ''))
+      const shotPromptText = shot => {
+        const own = String(shot.prompt ?? '').trim()
+        const last = String(shot.lastPrompt ?? '').trim()
+        if (isStructuredPrompt(own)) return own
+        if (isStructuredPrompt(last)) return last
+        return own || last || seg.imagePrompt || shot.text || ''
+      }
 
       useEffect(() => { setText(seg.text) }, [seg.text])
       useEffect(() => { setPrompt(seg.imagePrompt) }, [seg.imagePrompt])
@@ -5905,6 +5915,24 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const rewritePrompt = async shot => {
+        if (disabled || seg.imageLocked || rewritingId) return
+        setRewritingId(shot.id)
+        setSaveError(null)
+        try {
+          const result = await post('shot/prompt', {
+            id: item.id, segId: seg.id, shotId: shot.id,
+          }, { timeoutMs: 180000 })
+          setEditShotId(shot.id)
+          setPromptDraft(result.prompt)
+          await onReload()
+        } catch (err) {
+          setSaveError('重写提示词失败：' + err.message)
+        } finally {
+          setRewritingId(null)
+        }
+      }
+
       const voiced = Boolean(seg.audioPath && seg.audioSecs > 0)
       return h('div', { className: 'sd-card', 'data-mode': mode, 'data-seg': seg.id },
         // 图只在分镜图页出现：稿子页、旁白页只管自己的事，不渲染缩略图也不占位。
@@ -5934,16 +5962,27 @@ window.__ModuleLoader__.load({
                 }, shot.imagePath ? '重出' : '出图'),
                 h('button', {
                   className: 'sd-btn sd-shotbtn',
+                  'data-kind': shot.needsRepair ? 'primary' : 'ghost',
+                  type: 'button',
+                  disabled: disabled || seg.imageLocked || Boolean(rewritingId),
+                  title: '让模型按这一句重新写画面描述；写好后可先看，再决定重画',
+                  onClick: () => rewritePrompt(shot),
+                }, rewritingId === shot.id ? '重写中' : '重写'),
+                h('button', {
+                  className: 'sd-btn sd-shotbtn',
                   'data-kind': editingShot?.id === shot.id ? 'primary' : 'ghost',
                   type: 'button',
                   disabled,
-                  title: '查看并修改这一张上次用的提示词',
+                  title: '查看并修改这一张的画面描述',
                   onClick: () => {
                     if (editingShot?.id === shot.id) { setEditShotId(null); return }
                     setEditShotId(shot.id)
                     setPromptDraft(shotPromptText(shot))
                   },
-                }, '提示词')))))
+                }, '提示词')),
+              shot.needsRepair
+                ? h('div', { className: 'sd-shotwarn', title: '这一句的提示词过简或还是旁白兜底，建议先点「重写」再出图' }, '词待修')
+                : null)))
             : seg.imagePath
               ? h('img', {
                 className: onZoom ? 'sd-thumb sd-imgzoom' : 'sd-thumb',
@@ -5976,6 +6015,12 @@ window.__ModuleLoader__.load({
                   setEditShotId(null)
                 },
               }, `按新提示词重画第 ${editingShot.idx + 1} 句`),
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                disabled: disabled || seg.imageLocked || Boolean(rewritingId),
+                title: '让模型按这一句重新写一版，写好后仍可修改',
+                onClick: () => rewritePrompt(editingShot),
+              }, rewritingId === editingShot.id ? '重写中…' : '重新生成提示词'),
               h('button', {
                 className: 'sd-btn', type: 'button',
                 onClick: () => setEditShotId(null),

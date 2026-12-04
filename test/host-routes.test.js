@@ -23,6 +23,7 @@ let base = ''
 let savedEnv = {}
 // 提取参考图要调模型：这两项让测试能控制「模型返回什么」和「慢多久」
 let llmReply = 'anchors'
+let llmText = ''
 let llmDelayMs = 0
 
 const ANCHOR_REPLY = JSON.stringify({
@@ -86,6 +87,9 @@ before(async () => {
       render: { path: 'renders/video.mp4', secs: 12, at: new Date().toISOString() },
       segments: [{
         id: 'seg_1', idx: 0, text: '第一段', imagePrompt: '画面', audioPath: null, audioSecs: 0, imagePath: 'images/s001.png',
+        shots: [{
+          id: 'shot_1', idx: 0, text: '第一句。', prompt: '第一句。', promptSource: 'fallback', needsRepair: true,
+        }],
       }],
     }],
   }))
@@ -105,7 +109,7 @@ before(async () => {
         if (llmReply === 'timeout') {
           throw Object.assign(new Error('模型调用超时'), { name: 'TimeoutError' })
         }
-        yield { type: 'text-delta', text: ANCHOR_REPLY }
+        yield { type: 'text-delta', text: llmText || ANCHOR_REPLY }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     }),
@@ -254,6 +258,43 @@ test('POST anchors/extract：模型超时会落成任务错误，而不是前端
   } finally {
     llmReply = 'anchors'
   }
+})
+
+test('POST shot/prompt：只重写这一句并写回状态', async () => {
+  llmText = JSON.stringify({
+    segments: [{
+      idx: 0,
+      prompts: [{
+        frame: '中景，平视，主体占画面一半',
+        subject: '一个人站在门口，右手推门，门缝里透出光',
+        environment: '石墙房间，木桌，一盏灯',
+        foreground: '没有',
+        light: '左侧窗光，平光暖白',
+      }],
+    }],
+  })
+  try {
+    const res = await postJson('/shot/prompt', { id: ITEM_ID, segId: 'seg_1', shotId: 'shot_1' })
+    const bodyText = await res.text()
+    assert.equal(res.status, 200, bodyText)
+    const data = JSON.parse(bodyText)
+    assert.equal(data.shotId, 'shot_1')
+    assert.match(data.prompt, /Frame: 中景/)
+    assert.match(data.prompt, /Subject: 一个人站在门口/)
+
+    const state = await (await probe('/state')).json()
+    const shot = state.items.find(row => row.id === ITEM_ID).segments[0].shots[0]
+    assert.equal(shot.promptSource, 'model')
+    assert.equal(shot.needsRepair, false)
+    assert.match(shot.prompt, /Environment: 石墙房间/)
+  } finally {
+    llmText = ''
+  }
+})
+
+test('POST shot/prompt：找不到句子时 404，不误写别的段', async () => {
+  const res = await postJson('/shot/prompt', { id: ITEM_ID, segId: 'seg_1', shotId: 'shot_nope' })
+  assert.equal(res.status, 404)
 })
 
 test('POST settings：segmentSeconds 超出 12–90 会被夹住', async () => {
