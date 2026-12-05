@@ -2560,6 +2560,34 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ① 选题
 
+    // 本集必现事实：存在原始材料抬头，不额外占服务端字段，写稿、扩写、切镜都读得到
+    const FACTS_MARK = '【本集必现事实 · 写稿必须出现】'
+
+    function splitFacts(text) {
+      const src = String(text ?? '')
+      if (!src.startsWith(FACTS_MARK)) return { facts: '', body: src }
+      const rest = src.slice(FACTS_MARK.length)
+      const cut = rest.indexOf('\n\n')
+      if (cut < 0) return { facts: rest.trim(), body: '' }
+      return { facts: rest.slice(0, cut).trim(), body: rest.slice(cut + 2) }
+    }
+
+    function joinFacts(facts, body) {
+      const lines = String(facts ?? '').split('\n').map(row => row.trim()).filter(Boolean)
+      if (!lines.length) return String(body ?? '')
+      const block = lines.map(row => (row.startsWith('-') ? row : `- ${row}`)).join('\n')
+      return `${FACTS_MARK}\n${block}\n\n${String(body ?? '')}`
+    }
+
+    /** 材料体检：只数年份和数字，不猜内容。给「材料只到 2025」这类坑一个当场可见的提示。 */
+    function factStats(text) {
+      const src = String(text ?? '')
+      const years = src.match(/\b(?:19|20)\d{2}\b/g) ?? []
+      const latest = years.length ? Math.max(...years.map(Number)) : 0
+      const numbers = src.match(/\d+(?:\.\d+)?\s*(?:亿|万|千亿|千万|%|美元|港元|倍)/g) ?? []
+      return { chars: src.length, years: years.length, latest, numbers: numbers.length }
+    }
+
     function IdeaPage({ item, data, busy, onAction, onReload, onGoTab }) {
       // 这个组件的父级是 Project，拿不到它的局部变量，设置要自己算一份
       const settings = { ...data.settings, ...(item.settings ?? {}) }
@@ -2577,6 +2605,9 @@ window.__ModuleLoader__.load({
       // 原始材料拉取失败时给个提示：本次保存不带 rawText，不会拿空串冲掉服务端材料
       const [rawLoadError, setRawLoadError] = useState(null)
       const [rawBase, setRawBase] = useState('')
+      const [facts, setFacts] = useState('')
+      const [factsBase, setFactsBase] = useState('')
+      const [title, setTitle] = useState(item.title ?? '')
       const savePromiseRef = useRef(null)
       const running = Boolean(item.task?.running)
 
@@ -2586,6 +2617,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { setTopic(item.topic ?? '') }, [item.topic])
       useEffect(() => { setMinutes(item.targetMinutes ?? 5) }, [item.targetMinutes])
+      useEffect(() => { setTitle(item.title ?? '') }, [item.title])
       useEffect(() => { setRefs(serverRefsKey) }, [serverRefsKey])
       useEffect(() => { setModelKey(serverModelKey) }, [serverModelKey])
 
@@ -2596,8 +2628,11 @@ window.__ModuleLoader__.load({
         post('item-raw', { id: item.id })
           .then(body => {
             if (!alive) return
-            setRaw(body?.rawText ?? '')
-            setRawBase(body?.rawText ?? '')
+            const parts = splitFacts(body?.rawText ?? '')
+            setRaw(parts.body)
+            setRawBase(parts.body)
+            setFacts(parts.facts)
+            setFactsBase(parts.facts)
             setRawLoaded(true)
             setRawLoadError(null)
           })
@@ -2620,6 +2655,11 @@ window.__ModuleLoader__.load({
         }
         return rows
       }, [data.engines])
+
+      // 系列上下文：这一页要能看见自己属于哪一系列、第几集、系列默认是什么
+      const series = (data.series ?? []).find(row => row.id === item.seriesId) ?? null
+      const stats = useMemo(() => factStats(raw), [raw])
+      const currentYear = new Date().getFullYear()
 
       const saveInfo = async () => {
         // 同一时刻只留一个保存请求：输入框失焦和点「生成稿件」会连着触发，后者等前者回来再按最新输入存一次
@@ -2655,12 +2695,13 @@ window.__ModuleLoader__.load({
             const payload = {
               id: item.id,
               topic,
+              title: String(title ?? '').trim(),
               targetMinutes: Number(minutes) || 5,
               references,
               model: provider && model ? { provider, model } : null,
             }
             // 没拉到原始材料时不要带 rawText：空串会把服务端的长材料冲掉
-            if (rawLoaded) payload.rawText = raw
+            if (rawLoaded) payload.rawText = joinFacts(facts, raw)
             await post('item-info', payload)
             // 新链接抓一次标题；抓不到也要把 error 落下来，否则每次保存都会重抓失败链接
             const fresh = references.filter(row => !row.title && !row.error)
@@ -2676,6 +2717,7 @@ window.__ModuleLoader__.load({
             }
             if (fresh.length) await post('item-info', { id: item.id, references })
             setRawBase(raw)
+            setFactsBase(facts)
             await onReload()
             return true
           } catch (err) {
@@ -2702,6 +2744,8 @@ window.__ModuleLoader__.load({
       // 切镜预览放在稿子页：它验证的是稿子能不能拆成一镜一画面
       const dirty = topic !== (item.topic ?? '')
         || Number(minutes) !== (item.targetMinutes ?? 5)
+        || title !== (item.title ?? '')
+        || facts !== factsBase
         || (rawLoaded && raw !== rawBase) // 材料没拉到时不计入，免得把空串当成改动
         || refs !== serverRefsKey
         || modelKey !== serverModelKey
@@ -2714,11 +2758,31 @@ window.__ModuleLoader__.load({
       const refDropped = unsavedRefLineCount(refs)
 
       return h(React.Fragment, null,
+        h('div', { className: 'sd-card', style: { padding: 10, marginBottom: 12, borderLeft: '3px solid var(--dsw-alias-link)' } },
+          series
+            ? h(React.Fragment, null,
+              h('div', { className: 'sd-row', style: { gap: 8, alignItems: 'baseline', flexWrap: 'wrap' } },
+                h('b', null, series.name),
+                h('span', { className: 'sd-hint' }, item.episodeNo ? `第 ${item.episodeNo} 集` : '系列分集'),
+                h('span', { className: 'sd-hint' }, `${series.targetMinutes} 分钟 · ${series.visualStyle} · ${series.width}×${series.height}`)),
+              h('div', { className: 'sd-hint', style: { marginTop: 4 } }, series.brief || '系列还没写简介'),
+              series.motif
+                ? h('div', { className: 'sd-hint', style: { marginTop: 2 } }, `贯穿意象：${series.motif}`)
+                : null)
+            : h('div', { className: 'sd-hint' }, '未归入系列：这一条会独立发布。')),
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '这一期讲什么'),
         null,
           h('div', { className: 'sd-field' },
-            h('label', null, '主题 / 书名'),
+            h('label', null, '标题（列表和封面显示）'),
+            h('input', {
+              className: 'sd-input', value: title, maxLength: 60,
+              placeholder: '例：阿里巴巴 1999-2026',
+              onChange: event => setTitle(event.target.value),
+              onBlur: autoSave,
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', null, '主题'),
             h('input', {
               className: 'sd-input', value: topic,
               placeholder: '例：九子夺嫡 / 安史之乱 / 一场暴雨是怎么形成的',
@@ -2786,6 +2850,20 @@ window.__ModuleLoader__.load({
                 `约 ${Math.max(1, Math.round((Number(minutes) || 5) * 60 / segSeconds))} 段`))),
 
           h('div', { className: 'sd-field' },
+            h('label', null, '必现事实（一行一条，可选）'),
+            h('textarea', {
+              className: 'sd-input sd-textarea', value: facts, rows: 4, disabled: !rawLoaded,
+              placeholder: '这一集必须出现的数字和事实，会钉在材料抬头里。\n例：1999-06-28 十八个人，杭州湖畔花园\n例：2021-04-10 罚 182.28 亿',
+              onChange: event => setFacts(event.target.value),
+              onBlur: autoSave,
+            }),
+            facts.trim()
+              ? h('div', { className: 'sd-hint', style: { paddingTop: 5 } },
+                `${facts.split('\n').filter(row => row.trim()).length} 条 · 写稿、扩写、切镜都会读到`)
+              : h('div', { className: 'sd-hint', style: { paddingTop: 5 } },
+                rawLoaded ? '留空也可以：模型会自己从材料里挑数字，但不如钉死稳。' : '材料还没加载完，先等着。')),
+
+          h('div', { className: 'sd-field' },
             h('label', null, `参考视频${refRows.length ? `（已登记 ${refRows.length} 条）` : '（可选）'}`),
             h('textarea', {
               className: 'sd-input sd-textarea', value: refs, rows: 4,
@@ -2815,6 +2893,22 @@ window.__ModuleLoader__.load({
             }),
             rawLoadError
               ? h('div', { className: 'sd-hint', style: { paddingTop: 5, color: 'var(--dsw-alias-state-warn-primary)' } }, rawLoadError)
+              : null,
+            rawLoaded
+              ? h('div', { className: 'sd-hint', style: { paddingTop: 5 } },
+                `${stats.chars.toLocaleString()} 字 · ${stats.years} 处年份 · ${stats.numbers} 处数字${stats.latest ? ` · 最晚 ${stats.latest}` : ''}`)
+              : null,
+            rawLoaded && stats.latest && stats.latest < currentYear
+              ? h('div', { className: 'sd-hint', style: { paddingTop: 5, color: 'var(--dsw-alias-state-warn-primary)' } },
+                `材料最晚只到 ${stats.latest} 年：大纲大概率写不到 ${currentYear}。补一条当年的数字，或在上面「必现事实」里钉一句。`)
+              : null,
+            rawLoaded
+              ? h('div', { className: 'sd-row', style: { paddingTop: 5, gap: 8, alignItems: 'center' } },
+                h('span', { className: 'sd-hint', style: { flex: 1 } }, '材料最后一年的语气会被模型当成收尾：补一句「写到今年」最省事。'),
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => setRaw(prev => `${String(prev).trimEnd()}\n\n【硬性要求】最后一章必须落在 ${currentYear} 年的现状，并给出该年的具体数字；冷开场与结尾要闭合。\n`),
+                }, '补「写到今年」要求'))
               : null),
 
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error.startsWith('保存') ? error : '保存失败：' + error) : null,
@@ -6515,7 +6609,7 @@ window.__ModuleLoader__.load({
 
       const submit = async () => {
         if (submitLockRef.current) return
-        if (!topic.trim()) { setFormError('先写一个主题或书名'); return }
+        if (!topic.trim()) { setFormError('先写一个主题'); return }
         submitLockRef.current = true
         setBusy(true)
         setFormError(null)
@@ -6542,7 +6636,7 @@ window.__ModuleLoader__.load({
           h('h3', null, initialSeries ? `添加分集 · ${initialSeries.name}` : '新建单条'),
           h('div', { className: 'sd-hint' }, '给一个主题就行。有现成材料就展开贴上，稿子会照着材料写。'),
           h('div', { className: 'sd-field' },
-            h('label', { htmlFor: 'sd-topic' }, '主题 / 书名'),
+            h('label', { htmlFor: 'sd-topic' }, '主题'),
             h('input', {
               id: 'sd-topic', className: 'sd-input', value: topic, autoFocus: true, disabled: busy,
               placeholder: '例：九子夺嫡 / 安史之乱 / 一场暴雨是怎么形成的',
