@@ -4122,6 +4122,67 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 一键出片：切镜 → 配音 → 出图 → 合成，按顺序跑；页面关掉会停在当前这一步，
+      // 再点一次会从没做完的那一步接着走（每一步都是幂等的：已完成的会跳过）。
+      const [pipeline, setPipeline] = useState({ running: false, done: false, step: '', message: '', error: '' })
+      const pipelineRef = useRef(false)
+
+      const waitTask = async (id, kind, label) => {
+        const deadline = Date.now() + 90 * 60 * 1000
+        let last = ''
+        while (Date.now() < deadline) {
+          const state = await api('state')
+          const current = (state.items ?? []).find(row => row.id === id)
+          const task = current?.task
+          if (task && task.kind === kind && !task.running) {
+            if (task.error) throw new Error(task.error)
+            return current
+          }
+          const message = task?.message || ''
+          if (message && message !== last) {
+            last = message
+            setPipeline(prev => ({ ...prev, step: label, message }))
+          }
+          await new Promise(resolve => setTimeout(resolve, 4000))
+        }
+        throw new Error(`${label}等待超时（90 分钟）`)
+      }
+
+      const runPipeline = async () => {
+        if (pipelineRef.current) return
+        pipelineRef.current = true
+        setPipeline({ running: true, done: false, step: '准备', message: '', error: '' })
+        try {
+          let state = await api('state')
+          let current = (state.items ?? []).find(row => row.id === item.id)
+          const shotMode = current.settings?.shotMode ?? 'segment'
+          if (shotMode === 'sentence' && !current.counts.shots) {
+            setPipeline(prev => ({ ...prev, step: '切镜' }))
+            await post('shots/plan', { id: item.id })
+            current = await waitTask(item.id, 'shots-plan', '切镜')
+          }
+          if (current.counts.voiced < current.counts.segments) {
+            setPipeline(prev => ({ ...prev, step: '配音' }))
+            await post('tts', { id: item.id })
+            current = await waitTask(item.id, 'tts', '配音')
+          }
+          if (current.counts.imageDone < current.counts.imageTotal) {
+            setPipeline(prev => ({ ...prev, step: '出图' }))
+            await post('image', { id: item.id })
+            current = await waitTask(item.id, 'image', '出图')
+          }
+          setPipeline(prev => ({ ...prev, step: '合成' }))
+          await post('finish', { id: item.id })
+          await waitTask(item.id, 'finish', '合成')
+          setPipeline({ running: false, done: true, step: '完成', message: '视频好了', error: '' })
+          await onReload()
+        } catch (err) {
+          setPipeline(prev => ({ ...prev, running: false, error: err.message }))
+        } finally {
+          pipelineRef.current = false
+        }
+      }
+
       const doExport = async () => {
         setExporting(true)
         setResult(null)
@@ -4136,6 +4197,25 @@ window.__ModuleLoader__.load({
       }
 
       return h(React.Fragment, null,
+        h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-block-title' }, '一键出片'),
+          h('div', { className: 'sd-hint' },
+            '切镜 → 配音 → 出图 → 合成，一条链跑完；已完成的步骤会跳过。中途出错会停在那一步，改完再点会接着跑。'),
+          pipeline.error
+            ? h('div', { className: 'sd-hint', style: { marginTop: 6, color: 'var(--dsw-alias-state-error-primary)' } }, '停在「' + pipeline.step + '」：' + pipeline.error)
+            : null,
+          pipeline.running && pipeline.message
+            ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, `正在${pipeline.step} · ${pipeline.message}`)
+            : null,
+          h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
+            h('button', {
+              className: 'sd-btn', type: 'button', 'data-kind': 'primary',
+              disabled: busy || pipeline.running || Boolean(item.task?.running) || !item.counts.segments,
+              onClick: runPipeline,
+            }, pipeline.running ? `正在${pipeline.step}…` : pipeline.done ? '重新出片' : '一键出片'),
+            pipeline.done
+              ? h('span', { className: 'sd-hint', style: { flex: 1, color: 'var(--dsw-alias-state-success-primary)' } }, '上一条链已跑完')
+              : h('span', { className: 'sd-hint', style: { flex: 1 } }, '从当前进度接着跑，不会重做已完成的部分'))),
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '特效'),
           settingsError ? h('div', { className: 'sd-hint', style: { marginTop: 4, color: 'var(--dsw-alias-state-error-primary)' } }, settingsError) : null,
