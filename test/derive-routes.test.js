@@ -179,6 +179,8 @@ test('derive/write：按镜写目标语言稿，每段最多 4 镜', async () =>
 test('shot-text：按镜改词，重算段文字并清音频', async () => {
   const data = await state()
   const derived = data.items.find(row => row.derivedMode === 'sharedShots')
+  // 段与镜是 /derive/write 写进去的：前置用例没跑时给出可读提示，别在下一行抛 TypeError
+  assert.ok(derived?.segments?.[0], '先跑 derive/write 测试')
   const seg = derived.segments[0]
   const shot = seg.shots[1]
   const res = await postJson('/shot-text', { id: derived.id, segId: seg.id, shotId: shot.id, text: 'Changed line.' })
@@ -193,6 +195,8 @@ test('shot-text：按镜改词，重算段文字并清音频', async () => {
 test('segments：派生项目拒绝整段改文字', async () => {
   const data = await state()
   const derived = data.items.find(row => row.derivedMode === 'sharedShots')
+  // 整段改文字只需要段 id；但段同样是 /derive/write 建的，缺了要说明前置用例
+  assert.ok(derived?.segments?.[0], '先跑 derive/write 测试')
   const res = await postJson('/segments', { id: derived.id, segment: { id: derived.segments[0].id, text: '整段改' } })
   assert.equal(res.status, 400)
 })

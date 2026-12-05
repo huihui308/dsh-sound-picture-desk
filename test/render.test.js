@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SEGMENT_TAIL, XFADE_PRESETS, buildAss, buildConcatArgs, buildSrt, cueMaxChars, layoutCues, segmentSpan, shotConcatArgs, wrapCue,
+  SEGMENT_TAIL, XFADE_PRESETS, buildAss, buildConcatArgs, buildSrt, cueMaxChars, escapeAssText, fadeConcatArgs, fadeEncoderGuard, layoutCues, segmentSpan, shotConcatArgs, wrapCue,
 } from '../src/render.js'
 import { markHardwareBroken, resetHardwareBroken } from '../src/encoders.js'
 
@@ -152,6 +152,64 @@ test('concatShots：本轮降级过（forceReencode）不靠全局 TTL 也强制
   assert.equal(copy[copy.indexOf('-c') + 1], 'copy')
   assert.equal(copy.includes('-c:v'), false)
   resetHardwareBroken()
+})
+
+test('fadeEncoderGuard：中途编码器变化或降级都记为 mixed', () => {
+  let current = ['-c:v', 'h264_nvenc', '-preset', 'p6', '-cq', '19']
+  const guard = fadeEncoderGuard(current, () => current)
+  assert.equal(guard.mixed, false)
+  assert.deepEqual(guard.checkpoint(), current)
+  assert.equal(guard.mixed, false, '编码器没变就不该重编码')
+
+  // 另一个项目把硬件标坏 / 本次渲染跨过 30 分钟 TTL：实际参数已换成 CPU
+  current = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18']
+  assert.deepEqual(guard.checkpoint(), current)
+  assert.equal(guard.mixed, true)
+  assert.deepEqual(guard.args(), current, '后续切片应改用新参数')
+
+  // 只剩最后一片时发生降级：没有后续 checkpoint 也要记下来
+  const fallback = fadeEncoderGuard(current, () => current)
+  fallback.markFallback()
+  assert.equal(fallback.mixed, true)
+})
+
+test('fadeConcatArgs：整批同编码器才 copy，混过编码器必须重编码', () => {
+  const listFile = '/tmp/fade/concat.txt'
+  const out = '/tmp/out.mp4'
+  const copy = fadeConcatArgs(listFile, out, { withAudio: true })
+  assert.equal(copy[copy.indexOf('-c') + 1], 'copy')
+  assert.equal(copy[copy.indexOf('-c:a') + 1], 'copy')
+  assert.equal(copy.includes('-c:v'), false)
+  assert.equal(copy.at(-1), out)
+
+  const re = fadeConcatArgs(listFile, out, {
+    withAudio: true,
+    reencode: true,
+    encoder: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'],
+  })
+  assert.ok(re.includes('-c:v'))
+  assert.equal(re[re.indexOf('-c:a') + 1], 'aac')
+  // 不能同时出现 -c copy，否则混合编码流根本不会重编码
+  assert.equal(re.some((part, index) => part === '-c' && re[index + 1] === 'copy'), false)
+
+  // 没音轨的片子不能强塞 aac
+  const silent = fadeConcatArgs(listFile, out, { withAudio: false, reencode: true, encoder: ['-c:v', 'libx264'] })
+  assert.ok(silent.includes('-an'))
+  assert.equal(silent.includes('-c:a'), false)
+})
+
+test('ASS 字幕转义：花括号和反斜杠不会被 libass 吞掉', () => {
+  const text = '集合 {1,2,3} 与模板 \\N 和 C:\\tmp'
+  assert.equal(escapeAssText(text), '集合 ｛1,2,3｝ 与模板 ＼N 和 C:＼tmp')
+
+  const ass = buildAss([{ text, audioSecs: 4 }], { width: 1920, height: 1080 })
+  const line = ass.split('\n').find(row => row.startsWith('Dialogue: 0,'))
+  assert.ok(line, '没有 Dialogue 行')
+  const rendered = line.split(',,0,0,0,,').pop()
+  // 只保留我们加的 \N 换行，正文里不能再出现会被 libass 解释的花括号/反斜杠
+  assert.equal(rendered.split('\\N').every(part => !/[{}]/.test(part) && !part.includes('\\')), true)
+  assert.match(rendered, /｛1,2,3｝/)
+  assert.match(rendered, /＼N/)
 })
 
 test('横屏中文 24 字一行，长句拆成多条且每条最多两行', () => {

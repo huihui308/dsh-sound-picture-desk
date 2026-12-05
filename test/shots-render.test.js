@@ -9,9 +9,24 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
+const FFPROBE = process.env.PICTURE_DESK_FFPROBE || process.env.STORY_DESK_FFPROBE || 'ffprobe'
 const ITEM_ID = 'bk_shot_render'
 
-test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeout: 120_000 }, async () => {
+async function hasTool(bin) {
+  try {
+    await run(bin, ['-version'], { timeout: 15_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeout: 120_000 }, async t => {
+  if (!(await hasTool(FFMPEG)) || !(await hasTool(FFPROBE))) {
+    t.skip('本机没有 ffmpeg/ffprobe，跳过真机合成')
+    return
+  }
   const home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-shots-'))
   const saved = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME }
   process.env.HOME = home
@@ -20,12 +35,12 @@ test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeou
   await mkdir(join(project, 'images'), { recursive: true })
   await mkdir(join(project, 'audio'), { recursive: true })
   for (let i = 1; i <= 4; i += 1) {
-    await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
       '-i', `color=c=0x${['334455', '554433', '335544', '443355'][i - 1]}:s=1152x2048:d=1`,
       '-frames:v', '1', join(project, 'images', `s00${Math.ceil(i / 2)}-${i % 2 || 2}.png`)])
   }
   for (let i = 1; i <= 2; i += 1) {
-    await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
       '-i', `sine=frequency=${300 + i * 100}:duration=2`, '-q:a', '6', join(project, 'audio', `s00${i}.mp3`)])
   }
   const now = new Date().toISOString()
@@ -92,7 +107,7 @@ test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeou
     assert.equal(result.ok, true, result.error)
 
     const video = join(project, 'renders', 'video.mp4')
-    const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration',
+    const { stdout } = await run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration',
       '-of', 'default=noprint_wrappers=1:nokey=1', video])
     const secs = Number(stdout.trim())
     // 2 段 × (2s + 0.25s 尾巴) = 4.5s 左右，量化到整帧

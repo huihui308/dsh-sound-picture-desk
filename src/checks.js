@@ -45,11 +45,11 @@ function hits(text, words) {
   return found
 }
 
-/** 估算一段念出来要多久：有配音就认实测，没有就按字数折算。 */
-function secondsOf(segment, perSecond = 4.2) {
+/** 估算一段念出来要多久：有配音就认实测，没有就按字数（中文）或词数（英文）折算。 */
+function secondsOf(segment, perSecond = 4.2, lengthOf = chars) {
   const audio = Number(segment?.audioSecs)
   if (Number.isFinite(audio) && audio > 0) return audio
-  return chars(segment?.text) / perSecond
+  return lengthOf(segment?.text) / perSecond
 }
 
 function formatSecs(seconds) {
@@ -172,7 +172,7 @@ export function runChecks(item, settings = {}) {
   if (segments.length) {
     const target = Math.max(1, Number(item?.targetMinutes) || 5) * 60
     // 有实测音频就按实测；没有就按字数估。成片已存在时直接认成片时长。
-    const estimated = segments.reduce((sum, row) => sum + secondsOf(row), 0)
+    const estimated = segments.reduce((sum, row) => sum + secondsOf(row, perSecond, lengthOf), 0)
     const actual = Number(item?.render?.secs) > 0 ? Number(item.render.secs) : estimated
     const diff = Math.abs(actual - target) / target
     if (diff > DURATION_RATIO) {
@@ -204,10 +204,16 @@ export function runChecks(item, settings = {}) {
     }
   }
 
-  // 一次最多 60 条：再多界面也看不过来，先把最严重的修掉
-  const kept = issues.slice(0, 60)
+  // 一次最多展示 60 条，但统计必须按全量算：截断只影响展示，
+  // 不能让第 61 条之后的 error 被丢掉，界面与命令行据此误判为通过。
   const counts = { error: 0, warn: 0, info: 0 }
-  for (const row of kept) counts[row.level] += 1
+  for (const row of issues) counts[row.level] += 1
+  // 只有超过展示上限才按严重度稳定排序：这样被丢掉的只会是最低级别问题，
+  // 同级保持产生顺序；不到上限时保持原有展示顺序，不打扰用户的阅读习惯。
+  const order = { error: 0, warn: 1, info: 2 }
+  const kept = issues.length > 60
+    ? [...issues].sort((a, b) => order[a.level] - order[b.level]).slice(0, 60)
+    : issues
   return {
     version: CHECK_VERSION,
     itemId: String(item?.id ?? ''),

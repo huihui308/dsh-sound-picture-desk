@@ -6,7 +6,6 @@ import { request as httpsRequest } from 'node:https'
 import { readFile } from 'node:fs/promises'
 
 import { VISUAL_STYLES } from './script.js'
-import { STRUCTURED_SENTENCE_PROMPT } from './shots.js'
 
 function trimSlash(value) {
   return String(value ?? '').replace(/\/+$/, '')
@@ -118,16 +117,21 @@ export function truncatePrompt(prompt, suffix, max = MINIMAX_PROMPT_MAX) {
     } else {
       const separators = (blocks.length - 1) * 2
       const available = Math.max(0, budget - separators)
-      const total = blocks.reduce((sum, block) => sum + block.length, 0)
       let used = 0
+      let remaining = blocks.reduce((sum, block) => sum + block.length, 0)
       kept = blocks.map((block, index) => {
+        const left = Math.max(0, available - used)
         const remainingBlocks = blocks.length - index
-        const proportional = Math.floor(available * block.length / total)
-        const reserve = Math.floor((available - used) / remainingBlocks)
-        const size = Math.max(1, Math.min(block.length, index === blocks.length - 1 ? available - used : Math.max(proportional, reserve)))
+        // 比例份额按「剩余预算 × 本块占剩余块的比例」算：前面短块多吃的部分不能再按原预算
+        // 重复分配，否则最后一块只剩 1 个字也追不回，拼回去反而超过 max（MiniMax 直接 400）。
+        const proportional = Math.floor(left * block.length / remaining)
+        const reserve = Math.floor(left / remainingBlocks)
+        const want = index === blocks.length - 1 ? left : Math.max(proportional, reserve)
+        const size = Math.max(0, Math.min(block.length, want, left))
         used += size
-        return block.slice(0, size).trimEnd()
-      }).join('\n\n')
+        remaining -= block.length
+        return size > 0 ? block.slice(0, size).trimEnd() : ''
+      }).filter(Boolean).join('\n\n')
     }
   }
 
@@ -578,20 +582,29 @@ async function generateMinimaxNative({ endpoint, key, model, prompt, suffix, wid
  */
 async function generateLocalReference({ endpoint, prompt, references, width, height, seed, signal }) {
   const base = trimSlash(endpoint).replace(/\/v1$/i, '')
-  const response = await fetch(`${base}/generate`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      prompt,
-      images: references,
-      width,
-      height,
-      return_b64: true,
-      ...(Number.isInteger(seed) ? { seed } : {}),
-    }),
+  // 和其他外网请求一样带超时：服务连上但不回（队列满、显存打爆）时不能一直挂着，
+  // 读 body 也放进同一个超时里，避免响应头回来、图片数据卡住时白等。
+  const { response, raw } = await withTimeout(
+    async current => {
+      const hit = await fetch(`${base}/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          images: references,
+          width,
+          height,
+          return_b64: true,
+          ...(Number.isInteger(seed) ? { seed } : {}),
+        }),
+        signal: current,
+      })
+      return { response: hit, raw: await hit.text() }
+    },
+    300_000,
+    '本机参考图生图',
     signal,
-  })
-  const raw = await response.text()
+  )
   if (!response.ok) throw new Error(`本机参考图生图失败（HTTP ${response.status}）：${raw.slice(0, 200)}`)
   let parsed
   try {
@@ -615,9 +628,13 @@ async function generateLocalReference({ endpoint, prompt, references, width, hei
 /**
  * 结构化逐句提示词已经按句写过人物外貌，再叠整段角色锁会把同一个人描述两次，
  * 长设定还会盖过场景本身。这类提示词只走 anchor 的短卡，不再走角色锁。
+ *
+ * 判据只看逐句才有、分镜不写的 Environment/Foreground/Light 标签：分镜提示词也用
+ * Frame/Subject 排版，但 SHOT_SYSTEM 从不要求写人物外貌，按 Frame/Subject 判会把
+ * 角色锁一起吞掉，分镜图逐镜换脸。
  */
 export function shouldAttachCharacter(prompt) {
-  return !STRUCTURED_SENTENCE_PROMPT.test(String(prompt ?? ''))
+  return !/(^|\n)(Environment|Foreground|Light):/i.test(String(prompt ?? ''))
 }
 
 export function attachCharacter(prompt, character) {

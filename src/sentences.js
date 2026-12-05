@@ -65,8 +65,16 @@ export function splitSentences(text) {
   }
   const tail = buffer.trim()
   if (tail) {
-    if (picked.length) picked[picked.length - 1] += tail
-    else picked.push(tail)
+    if (picked.length) {
+      // 英文末句缺句末标点时直接拼接会吞掉句间空格（"He left.Then he came back"）。
+      // 只有前一句以 ASCII 正文/收尾符结尾、且 tail 以 ASCII 字母数字开头才补空格；
+      // 中文本来就不该有空格，保持原样。
+      const prev = picked[picked.length - 1]
+      const needSpace = /[0-9A-Za-z.!?"'”’)\]]$/.test(prev) && /^[0-9A-Za-z]/.test(tail)
+      picked[picked.length - 1] = needSpace ? `${prev} ${tail}` : prev + tail
+    } else {
+      picked.push(tail)
+    }
   }
   // 整段没有句末标点：按逗号/分号切一次，避免"一句"变成 80 字的一整段
   if (picked.length <= 1) {

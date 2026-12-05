@@ -65,38 +65,64 @@ function canUse(enc, timeoutMs = 8000) {
   })
 }
 
-let cached = null
+// 探测失败得到的 CPU 结果只缓存一段时间：NVENC 并发会话被占满、驱动短暂抖动都会让探测失败，
+// 永久缓存会把整个进程钉死在 libx264 直到重启（中途翻车另有 markHardwareBroken 的 30 分钟 TTL）。
+const NEGATIVE_TTL_MS = 10 * 60 * 1000
 
-/**
- * 返回本机首选的编码器。结果缓存在进程内存里，探测只做一次。
- * 想强制 CPU 就设 PICTURE_DESK_ENCODER=cpu（旧名 STORY_DESK_ENCODER 仍认）。
- */
-export async function resolveEncoder() {
-  if (cached) return cached
-  const forced = String(process.env.PICTURE_DESK_ENCODER || process.env.STORY_DESK_ENCODER || '').toLowerCase()
-  if (forced === 'cpu' || forced === 'libx264') {
-    cached = { ...CPU, hardware: false, forced: true }
-    return cached
-  }
+let cached = null
+let cachedAt = 0
+// 正在进行的探测。并发调用共享同一个 Promise：两个项目同时开渲染、或界面轮询撞上渲染时，
+// 不会各起一轮 ffmpeg 探测，后失败的一轮也就无法把先成功的硬件结果覆盖成 CPU。
+let probing = null
+
+/** 缓存还能不能用：硬件结果和强制 CPU 长期有效，探测失败的负结果到期后重探。 */
+function usableCache() {
+  if (!cached) return null
+  if (cached.hardware || cached.forced) return cached
+  if (Date.now() - cachedAt < NEGATIVE_TTL_MS) return cached
+  return null
+}
+
+/** 按优先级真跑一轮探测，全都不成立就回退 CPU。 */
+async function probeHardware() {
   const platform = process.platform
   for (const enc of CANDIDATES) {
     if (enc.platform !== 'any' && enc.platform !== platform) continue
     const result = await canUse(enc)
-    if (result.ok) {
-      cached = { ...enc, hardware: true, forced: false }
-      return cached
-    }
+    if (result.ok) return { ...enc, hardware: true, forced: false }
     // 首套参数不成立时试兜底参数（Intel Mac 的 VideoToolbox 不支持 -q:v）
     if (enc.fallbackArgs) {
       const retry = await canUse({ ...enc, args: enc.fallbackArgs })
-      if (retry.ok) {
-        cached = { ...enc, args: enc.fallbackArgs, hardware: true, forced: false }
-        return cached
-      }
+      if (retry.ok) return { ...enc, args: enc.fallbackArgs, hardware: true, forced: false }
     }
   }
-  cached = { ...CPU, hardware: false, forced: false }
-  return cached
+  return { ...CPU, hardware: false, forced: false }
+}
+
+/** 探测一轮并写缓存。写缓存放在探测内部，避免「finally 清空 probing」之后又起一轮的空隙。 */
+async function probeEncoder() {
+  const forced = String(process.env.PICTURE_DESK_ENCODER || process.env.STORY_DESK_ENCODER || '').toLowerCase()
+  const result = forced === 'cpu' || forced === 'libx264'
+    ? { ...CPU, hardware: false, forced: true }
+    : await probeHardware()
+  cached = result
+  cachedAt = Date.now()
+  return result
+}
+
+/**
+ * 返回本机首选的编码器。探测结果缓存在进程内存里：硬件结果长期有效，
+ * 探测失败的负结果 10 分钟后重探（一次瞬时故障不该把进程钉死在 CPU）。
+ * 想强制 CPU 就设 PICTURE_DESK_ENCODER=cpu（旧名 STORY_DESK_ENCODER 仍认）。
+ */
+export async function resolveEncoder() {
+  const hit = usableCache()
+  if (hit) return hit
+  if (!probing) {
+    // finally 必须清空 probing：万一探测意外抛错，后续调用还能重试，而不是复用一个 rejected Promise
+    probing = probeEncoder().finally(() => { probing = null })
+  }
+  return probing
 }
 
 /** 给界面看的：本机用什么编码，探测过了没有，以及硬件是不是刚翻过车。 */

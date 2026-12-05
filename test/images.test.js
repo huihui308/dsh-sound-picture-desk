@@ -72,6 +72,27 @@ test('没有后缀时按上限直接截断；边界情况不返回超长串', ()
   assert.ok(out.endsWith(longSuffix))
 })
 
+test('分段长短悬殊时截断不超上限，风格与画幅仍完整', () => {
+  const suffix = VISUAL_STYLES.cinematic.suffix
+  const prompt = composePrompt({
+    lighting: `Lighting ${'a'.repeat(320)}`,
+    frame: `Frame ${'b'.repeat(360)}`,
+    subject: `Subject ${'c'.repeat(1800)}`,
+    background: `Background ${'d'.repeat(2700)}`,
+    body: `Body ${'e'.repeat(90)}`,
+  }, 'cinematic', { width: 1152, height: 2048 })
+  assert.ok(prompt.length > 1500)
+  const out = truncatePrompt(prompt, suffix)
+  // 旧算法里短块多吃的预算不再回补，实测会到 1800+；MiniMax 对超过 1500 的 prompt 直接 400
+  assert.ok(out.length <= 1500, `截断后长度 ${out.length}`)
+  assert.match(out, /Aspect: vertical 9:16 composition$/)
+  assert.equal(out.split(suffix).length - 1, 1, '风格后缀只能出现一次')
+  // 每段都要留下开头：短块不能被前面的块挤成 1 个字
+  for (const label of ['Lighting:', 'Frame:', 'Subject:', 'Background:', 'Body ']) {
+    assert.ok(out.includes(label), `${label} 被整段丢掉`)
+  }
+})
+
 test('私网地址识别覆盖 IPv4、IPv6 与 IPv4-mapped IPv6', () => {
   assert.equal(isPrivateAddress('127.0.0.1'), true)
   assert.equal(isPrivateAddress('169.254.169.254'), true)
@@ -220,5 +241,47 @@ test('generateImage 把 fetch failed 的 cause 带到最终报错里', async () 
     )
   } finally {
     globalThis.fetch = original
+  }
+})
+
+test('本机参考图生图带超时：服务不回时超时失败并退回文生图', async () => {
+  const originalFetch = globalThis.fetch
+  const originalTimeout = AbortSignal.timeout
+  const originalWarn = console.warn
+  const warnings = []
+  const b64 = Buffer.from('img').toString('base64')
+  let calls = 0
+  // 把 300 秒的超时压到 20 毫秒，模拟「连上但不回」；超时后必须退回普通文生图
+  AbortSignal.timeout = () => originalTimeout(20)
+  console.warn = (...args) => warnings.push(args.join(' '))
+  globalThis.fetch = async (_url, options = {}) => {
+    calls += 1
+    if (calls === 1) {
+      return new Promise((_resolve, reject) => {
+        options.signal?.addEventListener(
+          'abort',
+          () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          { once: true },
+        )
+      })
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ data: [{ b64_json: b64 }] }) }
+  }
+  try {
+    const out = await generateImage(
+      { imageEndpoint: 'http://127.0.0.1:30021/v1', imageModel: 'qwen-image-2.1-turbo', visualStyle: 'cinematic' },
+      {},
+      { content: '一个人站在城楼上', width: 1152, height: 2048, references: [Buffer.from('ref')] },
+    )
+    assert.equal(calls, 2, '参考图超时后要退回一次文生图')
+    assert.equal(out.toString(), 'img')
+    assert.ok(
+      warnings.some(line => line.includes('本机参考图生图超时（300 秒）')),
+      `应给出超时提示，实际：${warnings.join(' | ')}`,
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+    AbortSignal.timeout = originalTimeout
+    console.warn = originalWarn
   }
 })

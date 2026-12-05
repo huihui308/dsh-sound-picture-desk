@@ -699,6 +699,8 @@ window.__ModuleLoader__.load({
         body = null
       }
       if (!response.ok) throw new Error(body?.error || `请求失败（HTTP ${response.status}）`)
+      // 200 却不是 JSON（代理错误页、SPA 回退）：当成功返回会让调用方拿到 null 直接崩
+      if (body === null || typeof body !== 'object') throw new Error('服务返回的不是 JSON：插件服务可能没就绪')
       return body
     }
 
@@ -794,9 +796,12 @@ window.__ModuleLoader__.load({
       const timer = useRef(null)
       // 轮询和手动刷新会同时存在：只让最后一次请求的响应落到页面上，旧响应晚回来不能盖新数据
       const loadSeq = useRef(0)
+      // 同一时刻只让一个 /state 在路上：服务端忙时响应可能超过轮询间隔，叠加请求只会越等越慢
+      const loadInFlight = useRef(false)
 
       const load = useCallback(async () => {
         const seq = ++loadSeq.current
+        loadInFlight.current = true
         try {
           const next = await api('state')
           if (seq !== loadSeq.current) return null
@@ -811,6 +816,8 @@ window.__ModuleLoader__.load({
           if (seq !== loadSeq.current) return null
           setError(err.message)
           return null
+        } finally {
+          loadInFlight.current = false
         }
       }, [])
 
@@ -823,7 +830,10 @@ window.__ModuleLoader__.load({
           return undefined
         }
         if (timer.current) return undefined
-        timer.current = setInterval(() => { load() }, 1500)
+        timer.current = setInterval(() => {
+          if (loadInFlight.current) return
+          load()
+        }, 1500)
         return () => {
           if (timer.current) { clearInterval(timer.current); timer.current = null }
         }
@@ -914,7 +924,8 @@ window.__ModuleLoader__.load({
         }
       }, [load])
 
-      if (error) {
+      // 只在还没有任何数据时才整页替错：后台轮询偶发失败不该把整棵界面（含本地草稿）卸载掉
+      if (error && !data) {
         return h('div', { className: 'sd-root', 'data-theme': theme },
           h('div', { className: 'sd-pane' },
             h('div', { className: 'sd-head' }, h('div', { className: 'sd-h1' }, '声画工作台')),
@@ -1248,6 +1259,18 @@ window.__ModuleLoader__.load({
     const IDEA_HOOKS = ['反常', '因果', '数字', '消失', '对照', '逆袭']
 
     /** 选题池：选地域/时代/领域，让模型按范围补题；候选带出处才收。 */
+    /** 参考链接最多存 12 条；多出来的行（含非链接/重复）保存不上，界面上要提醒。 */
+    function parseRefs(text) {
+      return [...new Set(
+        String(text ?? '').split(/\n+/).map(line => line.trim()).filter(line => /^https?:\/\//i.test(line)),
+      )].slice(0, 12)
+    }
+
+    function unsavedRefLineCount(text) {
+      const lines = String(text ?? '').split(/\n+/).map(line => line.trim()).filter(Boolean)
+      return lines.length - parseRefs(text).length
+    }
+
     function IdeasView({ onUse, data }) {
       const [ideas, setIdeas] = useState(null)
       const [error, setError] = useState(null)
@@ -1339,7 +1362,7 @@ window.__ModuleLoader__.load({
             structure: longMode || seriesMode ? structure : '',
             references: refs,
             language: ideaLang,
-          })
+          }, { timeoutMs: 320_000 })
           if (out.series) setSeries(out.series)
           else setCands(out.candidates ?? [])
           setError(null)
@@ -2030,7 +2053,8 @@ window.__ModuleLoader__.load({
         const list = item.anchors ?? []
         return list.length > 0 && list.every(row => row.approved)
       }
-      if (key === 'imaged') return segments.length > 0 && segments.every(row => row.imagePath)
+      // 按 host 的口径算（每段所有 shot 都出图才算完成）：段上 imagePath 只是第一张有图的句子
+      if (key === 'imaged') return segments.length > 0 && segments.length === (item.counts?.imaged ?? 0)
       return Boolean(item.render)
     }
 
@@ -2597,33 +2621,32 @@ window.__ModuleLoader__.load({
         return rows
       }, [data.engines])
 
-      const parseRefs = () => [...new Set(
-        String(refs).split(/\n+/).map(line => line.trim()).filter(line => /^https?:\/\//i.test(line)),
-      )].slice(0, 12)
-
       const saveInfo = async () => {
         // 同一时刻只留一个保存请求：输入框失焦和点「生成稿件」会连着触发，后者等前者回来再按最新输入存一次
         if (savePromiseRef.current) {
+          const waited = savePromiseRef.current
           try {
             // 上一次请求可能已经挂死：等它有上限，否则点「生成稿件」永远不往下走
             await Promise.race([
-              savePromiseRef.current,
+              waited,
               new Promise((_, reject) => setTimeout(() => reject(new Error('上一次保存超时')), 65_000)),
             ])
           } catch {
             // 上一次失败也继续按最新输入重试
           }
-          if (savePromiseRef.current) {
+          // 等待期间可能已经有新保存接手：只有还停在等的那次请求上时才清标记
+          if (savePromiseRef.current === waited) {
             savePromiseRef.current = null
             setSaving(false)
           }
         }
+        let mine = null
         const run = (async () => {
           setSaving(true)
           setError(null)
           try {
             const [provider, model] = modelKey ? modelKey.split('|') : [null, null]
-            const urls = parseRefs()
+            const urls = parseRefs(refs)
             // 链接没变就沿用它抓到的标题，别每次保存都重新抓
             const references = urls.map(url => {
               const known = (item.references ?? []).find(row => row.url === url)
@@ -2659,14 +2682,20 @@ window.__ModuleLoader__.load({
             setError(err.message)
             return false
           } finally {
-            setSaving(false)
+            // 旧请求超时后可能还在跑：别让它把新保存的「保存中」关掉
+            if (savePromiseRef.current === mine) setSaving(false)
           }
         })()
+        mine = run
         savePromiseRef.current = run
         try {
           return await run
         } finally {
-          savePromiseRef.current = null
+          // 只有还挂着这次保存时才清锁：超时后已接手的新保存不能被旧请求清掉
+          if (savePromiseRef.current === mine) {
+            savePromiseRef.current = null
+            setSaving(false)
+          }
         }
       }
 
@@ -2681,6 +2710,8 @@ window.__ModuleLoader__.load({
       const autoSave = () => { if (dirty && !running) saveInfo() }
       const done = tabDone(item, 'idea')
       const refRows = item.references ?? []
+      // 保存时只收前 12 条链接：多出来的链接和不像链接的行都不会落库，先让用户看见
+      const refDropped = unsavedRefLineCount(refs)
 
       return h(React.Fragment, null,
         h('div', { className: 'sd-card-block' },
@@ -2762,6 +2793,10 @@ window.__ModuleLoader__.load({
               onChange: event => setRefs(event.target.value),
               onBlur: autoSave,
             }),
+            refDropped > 0
+              ? h('div', { className: 'sd-hint', style: { paddingTop: 5, color: 'var(--dsw-alias-state-warn-primary)' } },
+                `参考链接最多保存 12 条：多出的 ${refDropped} 行（或不是链接的行）不会保存`)
+              : null,
             refRows.length
               ? h('div', { className: 'sd-refs' },
                 refRows.map(row => h('div', { key: row.url, className: 'sd-ref' },
@@ -2796,7 +2831,12 @@ window.__ModuleLoader__.load({
               onClick: async () => {
                 // 保存失败就别往下跑，否则会拿服务端的旧材料写稿
                 if (dirty && !(await saveInfo())) return
-                if (!long) { onAction('script', { id: item.id }, null); return }
+                if (!long) {
+                  // 重新生成会整体替换现有分段：手改的旁白、已配的音、已出的分镜图都会被删
+                  if (item.counts.segments && !window.confirm('重新生成稿件会覆盖现有分段：手改过的旁白、已配好的音和已出的分镜图都会删除。确定继续？')) return
+                  onAction('script', { id: item.id }, null)
+                  return
+                }
                 // 长解说先出大纲，再回稿子页改；已经有大纲就直接去改/扩写
                 if (item.outline) { onGoTab('scripted'); return }
                 onAction('outline', { id: item.id }, '正在搭大纲…')
@@ -3166,7 +3206,11 @@ window.__ModuleLoader__.load({
               !long ? h('button', {
                 className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
                 title: item.task?.running ? '这个项目正在跑任务，等它结束' : undefined,
-                onClick: () => onAction('script', { id: item.id }, '正在生成稿件…'),
+                onClick: () => {
+                  // 重新生成会整体替换现有分段：手改的旁白、已配的音、已出的分镜图都会被删
+                  if (item.counts.segments && !window.confirm('重新生成稿件会覆盖现有分段：手改过的旁白、已配好的音和已出的分镜图都会删除。确定继续？')) return
+                  onAction('script', { id: item.id }, '正在生成稿件…')
+                },
               }, '生成稿件') : null),
             item.segments.map(seg => h(SegmentCard, {
               key: seg.id, item, seg, mode: 'script', disabled: busy, onAction, onReload,
@@ -3196,6 +3240,8 @@ window.__ModuleLoader__.load({
       const [loadingVoice, setLoadingVoice] = useState(null)
       const [error, setError] = useState(null)
       const [customVoice, setCustomVoice] = useState(settings.voice ?? '')
+      // 点了预置音色后 settings.voice 会变：输入框要跟着同步，否则失焦时又把旧 voice id 写回去
+      useEffect(() => { setCustomVoice(settings.voice ?? '') }, [settings.voice])
 
       if (!item.counts.segments) {
         return h(NeedPrev, { text: '还没有稿子，先写稿再来配音。', label: '去写稿', onGo: () => goTab('scripted', onGoTab) })
@@ -3350,9 +3396,23 @@ window.__ModuleLoader__.load({
      * 关键参考：把反复出现的人物和场景先定成一张标准像。
      * 定稿后它的形象描述会拼进每段分镜的 prompt，人物才不会一张一个样。
      */
+    // 同一个槽位可能同时有多个请求（比如连续两次失焦保存）：按计数加减，
+    // 先回来的那次不能把后一次还在跑的标记清掉
+    function bumpBusyCounts(counts, slot, delta) {
+      const next = (counts.get(slot) ?? 0) + delta
+      if (next > 0) counts.set(slot, next)
+      else counts.delete(slot)
+      return next > 0
+    }
+
     function AnchorPage({ item, data, busy, onAction, onReload }) {
       const anchors = item.anchors ?? []
-      const [busyId, setBusyId] = useState(null)
+      // 同时可能有好几个请求在跑（保存描述、定稿、画图）：按槽位计数，
+      // 谁结束只减自己的，先回来的请求不能把别人的「忙」清掉
+      const [busySlots, setBusySlots] = useState(() => new Set())
+      const busyCounts = useRef(new Map())
+      const anyBusy = busySlots.size > 0
+      const isBusy = slot => busySlots.has(slot)
       const [viewed, setViewed] = useState(null)
       const [error, setError] = useState(null)
       const [adding, setAdding] = useState(false)
@@ -3368,16 +3428,32 @@ window.__ModuleLoader__.load({
       const pendingAnchors = anchors.filter(row => !row.approved && !(row.candidates ?? []).length).length
       const pendingApprove = anchorsToFinalize(anchors)
 
-      const call = async (path, payload, id) => {
-        setBusyId(id ?? 'extract')
+      const beginBusy = slot => {
+        bumpBusyCounts(busyCounts.current, slot, 1)
+        setBusySlots(prev => prev.has(slot) ? prev : new Set(prev).add(slot))
+      }
+      const endBusy = slot => {
+        if (bumpBusyCounts(busyCounts.current, slot, -1)) return
+        setBusySlots(prev => {
+          if (!prev.has(slot)) return prev
+          const next = new Set(prev)
+          next.delete(slot)
+          return next
+        })
+      }
+
+      const call = async (path, payload, slot = 'op') => {
+        beginBusy(slot)
         setError(null)
         try {
           await post(path, payload)
           await onReload()
+          return true
         } catch (err) {
           setError(err.message)
+          return false
         } finally {
-          setBusyId(null)
+          endBusy(slot)
         }
       }
 
@@ -3385,7 +3461,8 @@ window.__ModuleLoader__.load({
       // 不另开后台任务——几条很小的写请求，跑完刷一次就够；中途失败也先把已定的显示出来。
       const approveAll = async () => {
         if (!pendingApprove.length) return
-        setBusyId('approve-all')
+        if (busy || anyBusy || extracting) return
+        beginBusy('approve-all')
         setError(null)
         try {
           for (const row of pendingApprove) {
@@ -3398,7 +3475,7 @@ window.__ModuleLoader__.load({
           setError(err.message)
           await onReload().catch(() => {})
         } finally {
-          setBusyId(null)
+          endBusy('approve-all')
         }
       }
 
@@ -3414,15 +3491,15 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8, flexWrap: 'wrap' } },
             h('button', {
               className: 'sd-btn', 'data-kind': anchors.length ? undefined : 'primary', type: 'button',
-              disabled: busy || Boolean(busyId) || extracting,
-              onClick: () => call('anchors/extract', { id: item.id }),
-            }, extracting || busyId === 'extract' ? '正在分析…' : anchors.length ? '重新提取' : '提取人物和场景'),
+              disabled: busy || anyBusy || extracting,
+              onClick: () => call('anchors/extract', { id: item.id }, 'extract'),
+            }, extracting || isBusy('extract') ? '正在分析…' : anchors.length ? '重新提取' : '提取人物和场景'),
             anchors.length
               ? h('button', {
                 className: 'sd-btn', 'data-kind': pendingAnchors ? 'primary' : undefined, type: 'button',
-                disabled: busy || Boolean(busyId) || extracting,
-                onClick: () => call('anchors/draw-all', { id: item.id }),
-              }, busyId === 'draw-all'
+                disabled: busy || anyBusy || extracting,
+                onClick: () => call('anchors/draw-all', { id: item.id }, 'draw-all'),
+              }, isBusy('draw-all')
                 ? '正在画…'
                 : pendingAnchors ? `生成全部（${pendingAnchors} 条待画）` : '全部都有图了')
               : null,
@@ -3430,9 +3507,9 @@ window.__ModuleLoader__.load({
               ? h('button', {
                 className: 'sd-btn', 'data-kind': pendingApprove.length ? 'primary' : undefined, type: 'button',
                 title: '每条还没定稿的参考都用最新一张候选定稿；已经定过的、还没画的不动',
-                disabled: busy || Boolean(busyId) || extracting || !pendingApprove.length,
+                disabled: busy || anyBusy || extracting || !pendingApprove.length,
                 onClick: approveAll,
-              }, busyId === 'approve-all'
+              }, isBusy('approve-all')
                 ? '定稿中…'
                 : pendingApprove.length
                   ? `一键定稿（${pendingApprove.length} 条）`
@@ -3440,7 +3517,7 @@ window.__ModuleLoader__.load({
               : null,
 
             h('button', {
-              className: 'sd-btn', type: 'button', disabled: busy || Boolean(busyId) || extracting,
+              className: 'sd-btn', type: 'button', disabled: busy || anyBusy || extracting,
               onClick: () => { setAdding(value => !value); setFormError(null) },
             }, adding ? '取消添加' : '手动添加'),
             anchors.length
@@ -3493,11 +3570,11 @@ window.__ModuleLoader__.load({
                 }),
                 h('button', {
                   className: 'sd-btn', 'data-kind': 'primary', type: 'button',
-                  disabled: busy || Boolean(busyId),
+                  disabled: busy || anyBusy || Boolean(task?.running),
                   onClick: async () => {
                     if (!form.name.trim()) { setFormError('先写一个名字'); return }
                     setFormError(null)
-                    await call('anchors/add', {
+                    const ok = await call('anchors/add', {
                       id: item.id,
                       name: form.name,
                       kind: form.kind,
@@ -3505,11 +3582,13 @@ window.__ModuleLoader__.load({
                       desc: form.desc,
                       ...(photo ? { image: photo } : {}),
                     }, 'add')
+                    // 失败（比如项目正在跑任务，服务端 409）时保留已填内容和照片，别让用户重来
+                    if (!ok) return
                     setAdding(false)
                     setForm({ name: '', kind: 'person', keywords: '', desc: '' })
                     setPhoto(null)
                   },
-                }, busyId === 'add' ? '添加中…' : '添加')),
+                }, isBusy('add') ? '添加中…' : '添加')),
               photo ? h('div', { className: 'sd-hint' }, '已选照片：添加后作为这条的定稿参考。') : null,
               formError ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-error-primary)' } }, formError) : null)
             : null,
@@ -3519,19 +3598,19 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'sd-empty' },
             h('div', null, '还没有提取。点上面的按钮，它会读完稿子，把需要考虑形象一致的人物与场景列出来。'))
           : anchors.map(row => h(AnchorCard, {
-            key: row.id, item, row, busy: busy || drawing, busyId, call, drawing,
+            key: row.id, item, row, busy: busy || drawing, busySlots, call, drawing,
             onZoom: viewed => setViewed(viewed),
           })),
         viewed ? h(ImageViewer, { ...viewed, onClose: () => setViewed(null) }) : null)
     }
 
-    function AnchorCard({ item, row, busy, busyId, call, drawing, onZoom }) {
+    function AnchorCard({ item, row, busy, busySlots, call, drawing, onZoom }) {
       const [desc, setDesc] = useState(row.desc)
       const [keywords, setKeywords] = useState((row.keywords ?? []).join('，'))
       const [note, setNote] = useState('')
       const candidates = row.candidates ?? []
       const [picked, setPicked] = useState(row.approved || candidates.slice(-1)[0] || null)
-      const pending = busyId === row.id
+      const pending = busySlots.has(row.id)
 
       // 候选数组每轮轮询都是新身份：用字符串键，只在内容真变时才重置选择
       const candidatesKey = candidates.join('|')
@@ -3553,7 +3632,7 @@ window.__ModuleLoader__.load({
           h('button', {
             className: 'sd-btn', 'data-kind': 'ghost', style: { fontSize: 11, padding: '2px 8px' },
             disabled: busy,
-            onClick: () => call('anchors/remove', { id: item.id, anchorId: row.id }),
+            onClick: () => call('anchors/remove', { id: item.id, anchorId: row.id }, 'remove:' + row.id),
           }, '移除')),
 
         h('div', { className: 'sd-anchor-body' },
@@ -3583,7 +3662,7 @@ window.__ModuleLoader__.load({
               onChange: event => setDesc(event.target.value),
               onBlur: () => {
                 if (desc.trim() && desc !== row.desc) {
-                  call('anchors/save', { id: item.id, anchorId: row.id, desc })
+                  call('anchors/save', { id: item.id, anchorId: row.id, desc }, 'save:' + row.id)
                 }
               },
             }),
@@ -3593,7 +3672,7 @@ window.__ModuleLoader__.load({
               onChange: event => setKeywords(event.target.value),
               onBlur: () => {
                 if (keywords !== (row.keywords ?? []).join('，')) {
-                  call('anchors/save', { id: item.id, anchorId: row.id, keywords })
+                  call('anchors/save', { id: item.id, anchorId: row.id, keywords }, 'save:' + row.id)
                 }
               },
             }),
@@ -3601,19 +3680,21 @@ window.__ModuleLoader__.load({
               h('input', {
                 className: 'sd-input', value: note, placeholder: '哪里不对？例如：太年轻、甲胄太亮、要更瘦',
                 onChange: event => setNote(event.target.value),
-                onKeyDown: event => {
+                onKeyDown: async event => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
-                    call('anchors/draw', { id: item.id, anchorId: row.id, instruction: note }, row.id)
-                    setNote('')
+                    if (busy || drawing || pending) return
+                    // 请求失败（比如项目正在跑任务）时保留指令，别让用户重想一遍
+                    const ok = await call('anchors/draw', { id: item.id, anchorId: row.id, instruction: note }, row.id)
+                    if (ok) setNote('')
                   }
                 },
               }),
               h('button', {
-                className: 'sd-btn', type: 'button', disabled: busy || drawing,
-                onClick: () => {
-                  call('anchors/draw', { id: item.id, anchorId: row.id, instruction: note }, row.id)
-                  setNote('')
+                className: 'sd-btn', type: 'button', disabled: busy || drawing || pending,
+                onClick: async () => {
+                  const ok = await call('anchors/draw', { id: item.id, anchorId: row.id, instruction: note }, row.id)
+                  if (ok) setNote('')
                 },
               }, pending ? '重画中…' : candidates.length ? '按这条重画' : '画一张')),
 
@@ -3621,7 +3702,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 className: 'sd-btn', 'data-kind': row.approved === picked ? undefined : 'primary', type: 'button',
                 disabled: !picked || busy || row.approved === picked,
-                onClick: () => call('anchors/approve', { id: item.id, anchorId: row.id, candidate: picked }),
+                onClick: () => call('anchors/approve', { id: item.id, anchorId: row.id, candidate: picked }, 'approve:' + row.id),
               }, row.approved === picked ? '已定稿' : '用这张定稿'),
               row.approved && row.approved !== picked
                 ? h('span', { className: 'sd-hint' }, '当前定稿是另一张')
@@ -3869,6 +3950,18 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ ⑤ 成片
 
+    // 封面默认底图：有定稿用定稿；没定稿的只有抽出过候选图才能当底图；
+    // 都没有才退到第一张分镜图。不能默认指向「没定稿也没候选」的条目——它不在选项里，host 也会回 400。
+    function pickCoverRef(item, explicit) {
+      if (explicit) return explicit
+      const usable = (item.anchors ?? []).filter(a => a.approved || a.candidates?.length)
+      const approved = usable.find(a => a.approved)
+      if (approved) return `anchor:${approved.id}`
+      const seg = (item.segments ?? []).find(row => row.imagePath)
+      if (seg) return `segment:${seg.id}`
+      return usable.length ? `anchor:${usable[0].id}` : ''
+    }
+
     function RenderPage({ item, data, busy, onAction, onReload, onSettings }) {
       // 进入成片页时刷新 BGM 列表：用户可能刚往 assets/bgm 里放了文件
       useEffect(() => { onReload?.() }, [onReload])
@@ -3877,10 +3970,10 @@ window.__ModuleLoader__.load({
       const [makingCover, setMakingCover] = useState(false)
       const [coverError, setCoverError] = useState(null)
       const [settingsError, setSettingsError] = useState(null)
-      // 没手动选过（或选回默认项的空串）就用默认：优先定稿参考图，其次第一张分镜图
-      const coverRef = obj => coverRefValue || (obj.anchors?.length
-        ? `anchor:${(obj.anchors.find(a => a.approved) ?? obj.anchors[0]).id}`
-        : (obj.segments.find(seg => seg.imagePath) ? `segment:${obj.segments.find(seg => seg.imagePath).id}` : ''))
+      // 有定稿用定稿，没定稿的只有抽出过候选图才能当底图；再退而用第一张分镜图。
+      // 没图也没候选的条目不能进默认值：它不在下面的选项里，host 也会以「没有可用的底图」回 400
+      const usableAnchors = obj => (obj.anchors ?? []).filter(a => a.approved || a.candidates?.length)
+      const coverRef = obj => pickCoverRef(obj, coverRefValue)
       const settings = { ...data.settings, ...(item.settings ?? {}) }
       const [dir, setDir] = useState('')
       const [exporting, setExporting] = useState(false)
@@ -4069,8 +4162,8 @@ window.__ModuleLoader__.load({
                 value: coverRef(item),
                 onChange: event => setCoverRef(event.target.value),
               },
-                h('option', { value: '' }, item.anchors?.length ? '用定稿参考图' : '用第一张分镜图'),
-                (item.anchors ?? []).filter(a => a.approved || a.candidates?.length).map(a =>
+                h('option', { value: '' }, usableAnchors(item).length ? '用定稿参考图' : item.segments.some(seg => seg.imagePath) ? '用第一张分镜图' : '还没有可用底图'),
+                usableAnchors(item).map(a =>
                   h('option', { key: a.id, value: `anchor:${a.id}` }, `参考图 · ${a.name}`)),
                 item.segments.filter(seg => seg.imagePath).map(seg =>
                   h('option', { key: seg.id, value: `segment:${seg.id}` }, `分镜图 · 第 ${seg.idx + 1} 段`)))),
@@ -4083,7 +4176,7 @@ window.__ModuleLoader__.load({
               })),
             h('button', {
               className: 'sd-btn', 'data-kind': item.cover ? undefined : 'primary', type: 'button',
-              disabled: busy || makingCover || !(item.segments.some(seg => seg.imagePath) || (item.anchors ?? []).some(a => a.approved || a.candidates?.length)),
+              disabled: busy || makingCover || !(item.segments.some(seg => seg.imagePath) || usableAnchors(item).length),
               onClick: async () => {
                 setMakingCover(true)
                 try {
@@ -4318,6 +4411,8 @@ window.__ModuleLoader__.load({
       // 用户正在输入但还没保存的平台：refresh 不能把输入框冲掉
       const linksTouchedRef = useRef(new Set())
       const [proposalHidden, setProposalHidden] = useState(false)
+      // 用户点过「稍后处理」的提案 id：同一份提案别再被每次保存/轮询重新弹出来
+      const dismissedIdRef = useRef('')
       const coverTouchedRef = useRef(false)
       const ytCoverTouchedRef = useRef(false)
       const saveTimerRef = useRef(null)
@@ -4574,10 +4669,10 @@ window.__ModuleLoader__.load({
         saveRef.current?.()
       }, [item.id])
 
-      // 服务端出现新提案时重新弹出；用户点「稍后处理」后本轮不再自动弹
+      // 服务端出现新提案时重新弹出；用户点「稍后处理」后同一份提案不再自动弹
       useEffect(() => {
-        const pending = (view?.revisions ?? []).some(row => row.status === 'proposed')
-        if (pending) setProposalHidden(false)
+        const pendingId = (view?.revisions ?? []).find(row => row.status === 'proposed')?.id ?? ''
+        if (pendingId && pendingId !== dismissedIdRef.current) setProposalHidden(false)
       }, [view?.revisions])
 
       // 换项目后旧的 dirty 标记作废，避免新项目首帧被误判成有未保存改动
@@ -4813,6 +4908,11 @@ window.__ModuleLoader__.load({
         if (revisions[index].status === 'proposed') { proposed = revisions[index]; break }
       }
       const scopeLabel = id => ({ title: '标题', body: '正文', coverText: '封面大字' }[id] ?? id)
+      // 隐藏当前提案并记住 id：保存/轮询带来的新数组不会再把它弹出来
+      const hideProposal = () => {
+        dismissedIdRef.current = proposed?.id ?? ''
+        setProposalHidden(true)
+      }
       const quickChips = {
         title: ['更短', '更有冲突', '别用问句', '更口语', '突出数字'],
         body: ['开头更抓人', '少一点史料', '多讲人物', '结尾加互动', '压缩到 400 字内'],
@@ -4929,6 +5029,18 @@ window.__ModuleLoader__.load({
         if (!proposed || revisionBusy) return
         setRevisionBusy(true)
         try {
+          // 保留原样会用服务端版本整体替换本地草稿：先把没落盘的改动存掉，别无声丢掉
+          if (dirtyRef.current || savingRef.current) {
+            const saved = await save()
+            if (!saved) {
+              // save() 在跑任务且没有在飞请求时返回 null
+              setNote({
+                tone: 'error',
+                text: taskRunning ? '正在跑任务，等结束再保留原样' : '保存失败，先处理保存错误再保留原样',
+              })
+              return
+            }
+          }
           const body = await post('publish/revise/discard', { id: item.id, revisionId: proposed.id })
           setView(body.publish)
           syncDraftsFromServer(body.publish)
@@ -5581,7 +5693,7 @@ window.__ModuleLoader__.load({
               onClick: submitFeedback,
             }, revisionBusy ? '提交中…' : '生成修改提案')))) : null
 
-      const proposalModal = proposed && !feedbackOpen && !revisionPending && !revising && !proposalHidden ? h('div', { className: 'sd-mask', ...maskHandlers(() => setProposalHidden(true)) },
+      const proposalModal = proposed && !feedbackOpen && !revisionPending && !revising && !proposalHidden ? h('div', { className: 'sd-mask', ...maskHandlers(hideProposal) },
         h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '修改提案', style: { maxWidth: 620 } },
           h('h3', null, '修改提案'),
           h('div', { className: 'sd-hint' }, '意见：' + (proposed.feedback || '（无）')),
@@ -5609,9 +5721,14 @@ window.__ModuleLoader__.load({
                 h('span', null, text)))) : null),
           proposed.note ? h('div', { className: 'sd-hint', style: { marginTop: 8 } }, '模型说明：' + proposed.note) : null,
           h('div', { className: 'sd-rev-actions' },
-            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', disabled: revisionBusy, onClick: applyRevision }, revisionBusy ? '处理中…' : '采用'),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+              disabled: revisionBusy || taskRunning,
+              title: taskRunning ? '正在跑任务，等结束再采用' : undefined,
+              onClick: applyRevision,
+            }, revisionBusy ? '处理中…' : taskRunning ? '等任务结束' : '采用'),
             h('button', { className: 'sd-btn', type: 'button', disabled: revisionBusy, onClick: reviseAgain }, '再改一版'),
-            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: revisionBusy, onClick: () => setProposalHidden(true) }, '稍后处理'),
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: revisionBusy, onClick: hideProposal }, '稍后处理'),
             h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: revisionBusy, onClick: discardRevision }, '保留原样')))) : null
 
       const historyModal = historyOpen ? h('div', { className: 'sd-mask', ...maskHandlers(() => setHistoryOpen(false)) },
@@ -6354,23 +6471,33 @@ window.__ModuleLoader__.load({
       const boxRef = useRef(null)
       const askedRef = useRef('')
       const touchedRef = useRef(Boolean(initialIdea?.minutes))
+      // 回车/连点可能在建项目请求返回前触发两次：用 ref 锁住，state 在极端连发下不够快
+      const submitLockRef = useRef(false)
+      // 时长建议请求的序号：晚回来的旧题建议不能覆盖新题
+      const durSeqRef = useRef(0)
       useDialog(onClose, boxRef)
 
       // 停止输入 1.2 秒后估一次；同一题目不重复问；用户手动改过就不再覆盖
       useEffect(() => {
+        const seq = ++durSeqRef.current
         const text = topic.trim()
-        if (text.length < 2 || text === askedRef.current) return undefined
+        if (text.length < 2 || text === askedRef.current) {
+          setDurBusy(false)
+          return undefined
+        }
         const timer = setTimeout(async () => {
           askedRef.current = text
           setDurBusy(true)
           try {
             const out = await post('topic/suggest', { topic: text })
+            // 题目已经改了：旧建议（包括默认时长）不能覆盖新题的
+            if (seq !== durSeqRef.current) return
             setDurAdvice(out)
             if (!touchedRef.current && out?.minutes) setMinutes(String(out.minutes))
           } catch {
             // 估不出来就维持原值，不挡建项目
           } finally {
-            setDurBusy(false)
+            if (seq === durSeqRef.current) setDurBusy(false)
           }
         }, 1200)
         return () => clearTimeout(timer)
@@ -6382,7 +6509,9 @@ window.__ModuleLoader__.load({
       }
 
       const submit = async () => {
+        if (submitLockRef.current) return
         if (!topic.trim()) { setFormError('先写一个主题或书名'); return }
+        submitLockRef.current = true
         setBusy(true)
         setFormError(null)
         try {
@@ -6398,6 +6527,7 @@ window.__ModuleLoader__.load({
         } catch (err) {
           setFormError(err.message)
         } finally {
+          submitLockRef.current = false
           setBusy(false)
         }
       }
@@ -6409,10 +6539,15 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-topic' }, '主题 / 书名'),
             h('input', {
-              id: 'sd-topic', className: 'sd-input', value: topic, autoFocus: true,
+              id: 'sd-topic', className: 'sd-input', value: topic, autoFocus: true, disabled: busy,
               placeholder: '例：九子夺嫡 / 安史之乱 / 一场暴雨是怎么形成的',
               onChange: event => setTopic(event.target.value),
-              onKeyDown: event => { if (event.key === 'Enter') submit() },
+              onKeyDown: event => {
+                if (event.key !== 'Enter') return
+                // 中文输入法选词时的 Enter 是确认候选，不是提交（合成事件不带 isComposing，看原生事件）
+                if (event.nativeEvent?.isComposing || event.keyCode === 229) return
+                submit()
+              },
             })),
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-minutes' }, '目标时长'),
@@ -6990,7 +7125,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate },
+      __test: { createSerialSaveRunner, StoryDesk, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, ScriptPage, VoicePage, AnchorPage, AnchorCard, RenderPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate, tabDone, pickCoverRef, unsavedRefLineCount, bumpBusyCounts, api },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

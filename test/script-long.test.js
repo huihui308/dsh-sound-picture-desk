@@ -23,8 +23,10 @@ const chapterJson = JSON.stringify({
 function fakeCtx(responses) {
   let call = 0
   const calls = []
+  const requests = []
   return {
     calls,
+    requests,
     get(name) {
       if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'fake', model: 'fake' }) }
       if (name !== 'llm') return null
@@ -36,7 +38,8 @@ function fakeCtx(responses) {
           calls.push(resolved)
           return {
             config: resolved,
-            stream: async function* () {
+            stream: async function* (request) {
+              requests.push(request)
               const text = responses[Math.min(call, responses.length - 1)]
               call += 1
               yield { type: 'text-delta', text }
@@ -176,4 +179,47 @@ test('expandOutline：冷开场先写，段落标冷开场标题并排在正片�
 test('buildOutlineSystem：可以按结构切换', () => {
   assert.match(buildOutlineSystem('zh', 'entireHistory'), /通史|时间线|10–13 章/)
   assert.match(buildOutlineSystem('zh', 'ordeal'), /第二人称/)
+})
+
+// 一章 420 字左右，packChapterSegments 会拆成两段，整体不触发「只落出几段」的兜底
+const longChapterText = '这一章讲的是具体的器物和年份。'.repeat(28)
+
+function threeChapterOutline() {
+  return {
+    title: '测试',
+    chapters: [1, 2, 3].map(i => ({ title: `第 ${i} 章`, seconds: 90, beats: ['事实一', '事实二'] })),
+  }
+}
+
+test('expandOutline：模型漏写章节时补问一次，不静默丢章', async () => {
+  const partial = JSON.stringify({
+    chapters: [
+      { idx: 0, text: longChapterText, image: '' },
+      { idx: 2, text: longChapterText, image: '' },
+    ],
+  })
+  const refill = JSON.stringify({ chapters: [{ idx: 0, text: longChapterText, image: '' }] })
+  const ctx = fakeCtx([partial, refill])
+  const result = await expandOutline(ctx, threeChapterOutline(), { topic: '测试', language: 'zh' })
+  assert.equal(ctx.calls.length, 2, '缺章应补问一次')
+  const retryText = ctx.requests[1].messages[0].content[0].text
+  assert.match(retryText, /第 2 章/, '补问应只带缺的那一章')
+  assert.doesNotMatch(retryText, /第 3 章/)
+  assert.deepEqual(
+    [...new Set(result.segments.map(row => row.chapter))],
+    ['第 1 章', '第 2 章', '第 3 章'],
+  )
+})
+
+test('expandOutline：补问后仍缺章就报错并列出章名，不静默出残稿', async () => {
+  const partial = JSON.stringify({
+    chapters: [{ idx: 0, text: longChapterText, image: '' }],
+  })
+  // 补问返回的 idx 0 映射回原批次的第 2 章，第 3 章仍然缺
+  const refill = JSON.stringify({ chapters: [{ idx: 0, text: longChapterText, image: '' }] })
+  const ctx = fakeCtx([partial, refill])
+  await assert.rejects(
+    expandOutline(ctx, threeChapterOutline(), { topic: '测试', language: 'zh' }),
+    /扩写缺章：第 3 章/,
+  )
 })

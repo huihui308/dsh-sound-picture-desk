@@ -223,3 +223,38 @@ test('extractJson 旧行为不变：纯 JSON / 代码块 / 前后有说明文字
   assert.deepEqual(extractJson('前缀 {"a":{"b":3}} 后缀'), { a: { b: 3 } })
   assert.throws(() => extractJson('这里没有 JSON'), /没有返回可解析的 JSON/)
 })
+
+test('extractJson 跳过半截草稿，取最后一个完整 segments 对象', () => {
+  const text = '先给一个草稿：\n{"segments":[{"idx":0,"prompts":[{"frame":"中景"}]}]}\n\n再补完整：\n{"segments":[{"idx":0},{"idx":1},{"idx":2},{"idx":3}]}'
+  assert.equal(extractJson(text).segments.length, 4)
+})
+
+test('extractJson 字符串里的括号不干扰配对', () => {
+  assert.deepEqual(extractJson('说明 {"a":"含 } 和 { 的字符串","b":{"c":[1,2]}} 完'), {
+    a: '含 } 和 { 的字符串',
+    b: { c: [1, 2] },
+  })
+})
+
+test('extractJson 支持顶层数组', () => {
+  assert.deepEqual(extractJson('结果：\n[{"a":1},{"a":2}]\n'), [{ a: 1 }, { a: 2 }])
+})
+
+test('extractJson 不把截断外层里的完整内层对象当答案', () => {
+  // 外层 { 没闭合时，内层完整对象不能顶上来冒充根答案：
+  // chat.js 拿到这种对象会缺 reply/segments，界面就伪造「改好了」。
+  assert.throws(
+    () => extractJson('{"reply":"改好了","segments":[{"id":"a","text":"x"},{"id":"b"'),
+    /没有返回可解析的 JSON/,
+  )
+  assert.throws(() => extractJson('{"a":{"b":1}'), /没有返回可解析的 JSON/)
+})
+
+test('extractJson 扫描大量未闭合开括号不卡主线程', () => {
+  const text = '['.repeat(50_000)
+  const started = Date.now()
+  assert.throws(() => extractJson(text), /没有返回可解析的 JSON/)
+  const elapsed = Date.now() - started
+  // 旧实现每个起点都扫到末尾，5 万个开括号要 24 秒；线性扫描应在毫秒级
+  assert.ok(elapsed < 1000, `扫描 5 万个未闭合开括号耗时 ${elapsed}ms`)
+})

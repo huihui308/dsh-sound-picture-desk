@@ -10,65 +10,102 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
 
-async function makePng(file) {
-  await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
-    '-i', 'color=c=0x445566:s=1152x2048:d=1', '-frames:v', '1', file])
-  return (await readFile(file)).toString('base64')
+async function hasTool(bin) {
+  try {
+    await run(bin, ['-version'], { timeout: 15_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+let ffmpegReady
+async function requireFfmpeg(t) {
+  ffmpegReady ??= hasTool(FFMPEG)
+  if (await ffmpegReady) return true
+  t.skip('本机没有 ffmpeg，跳过真机夹具')
+  return false
+}
+
+async function makePng() {
+  // 私有临时目录：固定文件名会互相踩，残留的固定名还可能被预先放好的符号链接利用
+  const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-fixture-'))
+  try {
+    const file = join(dir, 'fixture.png')
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'color=c=0x445566:s=1152x2048:d=1', '-frames:v', '1', file])
+    return (await readFile(file)).toString('base64')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
 
 async function mountHost({ itemId, segments, settings = {}, anchors = [], fake }) {
-  const home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-image-batch-'))
   const saved = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME }
-  process.env.HOME = home
-  process.env.DSH_HOME = home
-  const root = join(home, 'sound-picture-desk')
-  const project = join(root, 'projects', itemId)
-  await mkdir(join(project, 'images'), { recursive: true })
-  await mkdir(join(project, 'work'), { recursive: true })
-  const now = new Date().toISOString()
-  await writeFile(join(root, 'state.json'), JSON.stringify({
-    version: 1,
-    settings: {},
-    items: [{
-      id: itemId,
-      title: '批量出图测试',
-      topic: '测试',
-      createdAt: now,
-      updatedAt: now,
-      log: [],
-      settings: { shotMode: 'sentence', imageModel: 'fake', imageWidth: 1152, imageHeight: 2048, ...settings },
-      anchors,
-      segments,
-    }],
-  }))
-  const host = await import('../src/host.js')
-  let handler = null
-  const webServer = { register: entry => { handler = entry.handler; return () => {} } }
-  const connection = { requestRejection: () => 0 }
-  const ctx = {
-    webServer,
-    connection,
-    get: name => (name === 'webServer' ? webServer : name === 'connection' ? connection : null),
-    effect: fn => {
-      const dispose = fn()
-      return () => { try { dispose?.() } catch {} }
-    },
-  }
-  host.default.apply(ctx)
-  assert.ok(handler)
-  const server = createServer((req, res) => handler(req, res))
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const base = `http://127.0.0.1:${server.address().port}/sound-picture-desk`
-  return {
-    home, project, base,
-    async cleanup() {
-      await new Promise(resolve => server.close(resolve))
-      await new Promise(resolve => fake.close(resolve))
-      process.env.HOME = saved.HOME
-      process.env.DSH_HOME = saved.DSH_HOME
-      await rm(home, { recursive: true, force: true })
-    },
+  let home = null
+  let server = null
+  try {
+    home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-image-batch-'))
+    process.env.HOME = home
+    process.env.DSH_HOME = home
+    const root = join(home, 'sound-picture-desk')
+    const project = join(root, 'projects', itemId)
+    await mkdir(join(project, 'images'), { recursive: true })
+    await mkdir(join(project, 'work'), { recursive: true })
+    const now = new Date().toISOString()
+    await writeFile(join(root, 'state.json'), JSON.stringify({
+      version: 1,
+      settings: {},
+      items: [{
+        id: itemId,
+        title: '批量出图测试',
+        topic: '测试',
+        createdAt: now,
+        updatedAt: now,
+        log: [],
+        settings: { shotMode: 'sentence', imageModel: 'fake', imageWidth: 1152, imageHeight: 2048, ...settings },
+        anchors,
+        segments,
+      }],
+    }))
+    const host = await import('../src/host.js')
+    let handler = null
+    const webServer = { register: entry => { handler = entry.handler; return () => {} } }
+    const connection = { requestRejection: () => 0 }
+    const ctx = {
+      webServer,
+      connection,
+      get: name => (name === 'webServer' ? webServer : name === 'connection' ? connection : null),
+      effect: fn => {
+        const dispose = fn()
+        return () => { try { dispose?.() } catch {} }
+      },
+    }
+    host.default.apply(ctx)
+    assert.ok(handler)
+    server = createServer((req, res) => handler(req, res))
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const base = `http://127.0.0.1:${server.address().port}/sound-picture-desk`
+    return {
+      home, project, base,
+      async cleanup() {
+        await new Promise(resolve => server.close(resolve))
+        await new Promise(resolve => fake.close(resolve))
+        process.env.HOME = saved.HOME
+        process.env.DSH_HOME = saved.DSH_HOME
+        await rm(home, { recursive: true, force: true })
+      },
+    }
+  } catch (err) {
+    // 建宿主失败也要收掉已监听的假服务和临时目录，否则 node --test 会因活动句柄挂住
+    if (server) await new Promise(resolve => server.close(resolve))
+    await new Promise(resolve => fake.close(resolve))
+    process.env.HOME = saved.HOME
+    process.env.DSH_HOME = saved.DSH_HOME
+    if (home) await rm(home, { recursive: true, force: true })
+    throw err
   }
 }
 
@@ -130,8 +167,9 @@ async function runImageBatch({ itemId, segments, settings, fake }) {
   }
 }
 
-test('出图按 2 路以上并发，不再一张一张排队', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-concurrent-${process.pid}.png`))
+test('出图按 2 路以上并发，不再一张一张排队', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64, { delayMs: 120 })
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -149,8 +187,9 @@ test('出图按 2 路以上并发，不再一张一张排队', { timeout: 90_000
   assert.equal(fake.stats.requests, 6)
 })
 
-test('单张出图临时失败会自动重试，不拖垮整批', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-retry-${process.pid}.png`))
+test('单张出图临时失败会自动重试，不拖垮整批', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64, { failFirst: 1 })
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -171,8 +210,9 @@ test('单张出图临时失败会自动重试，不拖垮整批', { timeout: 90_
   }
 })
 
-test('全部重出图会覆盖已有分镜', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-force-${process.pid}.png`))
+test('全部重出图会覆盖已有分镜', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -202,8 +242,9 @@ test('全部重出图会覆盖已有分镜', { timeout: 90_000 }, async () => {
   }
 })
 
-test('单句重出遇到临时失败也会重试', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-one-retry-${process.pid}.png`))
+test('单句重出遇到临时失败也会重试', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64, { failFirst: 1 })
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -233,8 +274,9 @@ test('单句重出遇到临时失败也会重试', { timeout: 90_000 }, async ()
   }
 })
 
-test('补图只画缺的：已有的分镜不重新请求', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-batch-${process.pid}.png`))
+test('补图只画缺的：已有的分镜不重新请求', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -274,8 +316,9 @@ test('补图只画缺的：已有的分镜不重新请求', { timeout: 90_000 },
   }
 })
 
-test('单句重出按用户改过的提示词生成，并把新提示词写回这一句', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-one-prompt-${process.pid}.png`))
+test('单句重出按用户改过的提示词生成，并把新提示词写回这一句', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -311,8 +354,9 @@ test('单句重出按用户改过的提示词生成，并把新提示词写回�
   }
 })
 
-test('一句一镜的旁白兜底提示词在出图前被拦住，不会调用生图服务', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-bad-prompt-${process.pid}.png`))
+test('一句一镜的旁白兜底提示词在出图前被拦住，不会调用生图服务', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -334,8 +378,9 @@ test('一句一镜的旁白兜底提示词在出图前被拦住，不会调用�
   assert.equal(state.items[0].segments[0].shots[0].imagePath, null)
 })
 
-test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才不会整排站人）', { timeout: 90_000 }, async () => {
-  const b64 = await makePng(join(tmpdir(), `fake-anchor-hint-${process.pid}.png`))
+test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才不会整排站人）', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
   const fake = fakeImageServer(b64)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
@@ -367,4 +412,31 @@ test('泛称「他」不再把所有人物参考一起塞进 prompt（画面才�
   } finally {
     await host.cleanup()
   }
+})
+
+test('锁定画面不会被自动切句重画', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
+  const fake = fakeImageServer(b64)
+  await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
+  const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
+  const itemId = 'bk_image_locked_sentence'
+  const segments = [
+    {
+      id: 'seg_1', idx: 0, text: '锁定段第一句。锁定段第二句。',
+      imagePrompt: '', imagePath: 'images/s000.png', imageLocked: true, shots: [],
+    },
+    {
+      id: 'seg_2', idx: 1, text: '第二段第一句。',
+      imagePrompt: '', shots: [shot(2, 1)],
+    },
+  ]
+  const { result, state } = await runImageBatch({ itemId, segments, settings: { imageEndpoint: endpoint }, fake })
+  assert.equal(result.ok, true, result.error)
+  const locked = state.items[0].segments[0]
+  assert.equal(locked.imagePath, 'images/s000.png', '锁定段的画面引用不能被自动切句作废')
+  assert.equal(locked.imageLocked, true, '锁定状态不能被清掉')
+  assert.deepEqual(locked.shots, [], '锁定段不该被按句切开')
+  assert.equal(fake.stats.requests, 1, '只该补第二段缺的那张图')
+  assert.ok(state.items[0].segments[1].shots[0].imagePath)
 })

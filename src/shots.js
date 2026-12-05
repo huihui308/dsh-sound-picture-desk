@@ -94,6 +94,7 @@ export function normalizeShots(parsed, limit = 4) {
     const reuse = row.reuse === true
     // 分段拼装：下游只认一个字符串字段，所以在这里就把光/骨架/背景排成段，
     // 而不是等出图时再拼——拼装函数只处理已有分段的输入。
+    // 这里的标签只是排版，不代表逐句结构化提示词；角色锁的判定看 Environment/Light 这类句级字段。
     const prompt = reuse
       ? desc
       : [
@@ -518,9 +519,11 @@ export function normalizeFraming(prompt, options = {}) {
     opts.aspect || (opts.horizontal ? 'wide 16:9 cinematic framing' : 'vertical 9:16 composition'),
     burnSubtitles,
   )
+  // 只替换「方向 + 构图」短语和紧跟其后的纯构图套话，不能一路吃到行尾：
+  // 逐句提示词常用逗号串、没有句号，吃满会把后面的人物、动作和光线整段吞掉。
   text = text.replace(
-    /(?:竖屏|横屏|方形|方图)\s*(?:\d+:\d+\s*)?构图[^。；;\n]*[。；;]?/g,
-    `${target}。`,
+    /(?:竖屏|横屏|方形|方图)\s*(?:\d+:\d+\s*)?构图(?:[，,]\s*(?:主体偏中上|人物偏中上|主体居中|四周留出空间|画面下部留给字幕|画面下部留白|下部留白|下方留白)\s*)*/g,
+    target,
   )
   if (!burnSubtitles) {
     text = text

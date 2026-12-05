@@ -34,6 +34,34 @@ test('补丁收窄：丢掉非法字段、空替换、非风格字段缺 find �
   assert.equal(out.risk, '地面可能显空')
 })
 
+test('补丁字段大小写/别名归一，认不出的字段留痕不静默丢弃', () => {
+  const out = normalizePatches({
+    patches: [
+      { field: 'Light', find: 'dark blue', replace: 'dim but readable' },
+      { field: 'Subject', find: 'hundreds of sheets', replace: 'about two dozen sheets' },
+      { field: 'framing', find: 'horizon', replace: 'horizon low in the frame' },
+      { field: '光（Lighting）', find: 'too dark', replace: 'dim but readable' },
+      { field: 'nope', find: 'a', replace: 'b' },
+    ],
+  })
+  assert.deepEqual(out.patches.map(p => p.field), ['lighting', 'subject', 'frame', 'lighting'])
+  assert.equal(out.warnings.length, 1)
+  assert.match(out.warnings[0], /nope/)
+})
+
+test('reviseImagePrompt：一个补丁都认不出时报错，不当成功返回', async () => {
+  await assert.rejects(
+    reviseImagePrompt({}, {
+      current: { subject: 'a soldier' },
+      feedback: '人小一点',
+      call: async () => ({
+        text: JSON.stringify({ patches: [{ field: 'nope', find: 'a', replace: 'b' }] }),
+      }),
+    }),
+    /没有给出可应用的补丁.*nope/,
+  )
+})
+
 test('applied：只动点名的那一段，其他字段原样不动', () => {
   const current = {
     lighting: 'night, dark blue but never black',

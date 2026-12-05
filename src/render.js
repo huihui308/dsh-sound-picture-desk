@@ -350,6 +350,25 @@ export async function renderShotClip({ image, output, frames, width, height, ken
   return output
 }
 
+/**
+ * 跑一次 ffmpeg；硬件编码器开不出会话时换 CPU 参数重跑，并让调用方记账。
+ * 转场阶段每条都是最后才跑，一次瞬时的 NVENC/QSV 失败不能让整条渲染白跑。
+ * 已经是 CPU 参数就不重试同样的命令，免得把别处的错误当成硬件故障再跑一遍。
+ */
+async function runWithCpuFallback(args, { signal, timeout, onFallback } = {}) {
+  try {
+    await run(FFMPEG, args, { signal, timeout })
+  } catch (err) {
+    if (!isHardwareEncoderFailure(err?.message)) throw err
+    if (args.includes('libx264')) throw err
+    markHardwareBroken(err?.message)
+    try {
+      onFallback?.()
+    } catch {}
+    await run(FFMPEG, swapToCpuEncoder(args), { signal, timeout })
+  }
+}
+
 /** 把硬件编码参数换成 CPU：与 renderShot 的降级走同一套替换规则。 */
 function swapToCpuEncoder(args) {
   const rebuilt = []
@@ -409,6 +428,45 @@ export const XFADE_PRESETS = new Set([
 ])
 
 /**
+ * 转场切片的编码器账本。整批切片必须同一个编码器：中途 latch 翻转（别的项目把硬件
+ * 标坏，或长渲染跨过 30 分钟 TTL）会切出硬件/CPU 两种流，-c copy 拼起来从切换点起
+ * 花屏却报成功。每片开录前 checkpoint 一次，变了就改用它并记 mixed；发生降级也记
+ * mixed，最后一次 concat 必须整片重编码。导出成小函数是为了能直接断言。
+ */
+export function fadeEncoderGuard(initial = encoderArgsSync(), readCurrent = encoderArgsSync) {
+  let current = initial
+  let mixed = false
+  return {
+    args: () => current,
+    checkpoint() {
+      const next = readCurrent()
+      if (next.join('\u0000') !== current.join('\u0000')) {
+        current = next
+        mixed = true
+      }
+      return current
+    },
+    markFallback() { mixed = true },
+    get mixed() { return mixed },
+  }
+}
+
+/** 转场拼接的 concat 参数：混过编码器就不能 -c copy，只能按统一参数重编码。 */
+export function fadeConcatArgs(listFile, output, { withAudio = false, reencode = false, encoder = encoderArgsSync() } = {}) {
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile]
+  if (reencode) {
+    args.push(...encoder, '-r', '30')
+    if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
+    else args.push('-an')
+  } else {
+    args.push('-c', 'copy')
+    if (withAudio) args.push('-c:a', 'copy')
+  }
+  args.push('-movflags', '+faststart', output)
+  return args
+}
+
+/**
  * 转场拼接：先切片，再转场，最后无损串起来。
  *
  * 早先的写法是「一次 filter_complex 把 n 路输入串成 xfade 链」。镜头一多，
@@ -422,12 +480,28 @@ export const XFADE_PRESETS = new Set([
  * 切片和转场互相独立，没有共享输入的隐式 split——上一版在一条图里给同一输入
  * 做 head/body/tail 三个 trim，ffmpeg 会在第二个转场上死锁。
  */
-export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds = 0.4, transition = 'fade', signal } = {}) {
+export async function concatWithFade(shotPaths, workDir, output, {
+  fadeSeconds = 0.4,
+  transition = 'fade',
+  signal,
+  forceReencode = false,
+  onHardwareFallback,
+} = {}) {
   const kind = XFADE_PRESETS.has(transition) ? transition : 'fade'
   if (!shotPaths.length) throw new Error('没有可拼接的镜头')
   if (shotPaths.length === 1) {
     await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-i', shotPaths[0], '-c', 'copy', output], { signal })
     return output
+  }
+
+  // 切片必须整批同编码器：中途 latch 翻转/长渲染跨过 TTL 都会切出两种编码的流，
+  // -c copy 通常能拼成功，但成片从切换点起解码错误，进度条却报导出成功。
+  const encoder = fadeEncoderGuard()
+  const noteFallback = () => {
+    encoder.markFallback()
+    try {
+      onHardwareFallback?.()
+    } catch {}
   }
 
   const durations = []
@@ -451,37 +525,35 @@ export async function concatWithFade(shotPaths, workDir, output, { fadeSeconds =
     // 尾镜没有后镜，所以正文只在内侧各让出 fade 秒，总长才等于 Σdur − (n−1)·fade。
     const start = i === 0 ? 0 : fade
     const end = i === shotPaths.length - 1 ? durations[i] : durations[i] - fade
-    await renderBodyPiece(shotPaths[i], body, start, end, withAudio, signal)
+    await renderBodyPiece(shotPaths[i], body, start, end, withAudio, signal, encoder, noteFallback)
     pieces.push(body)
     if (i < shotPaths.length - 1) {
       const trans = join(pieceDir, `trans-${tag}.mp4`)
-      await renderTransitionPiece(shotPaths[i], shotPaths[i + 1], durations[i], trans, kind, fade, withAudio, signal)
+      await renderTransitionPiece(shotPaths[i], shotPaths[i + 1], durations[i], trans, kind, fade, withAudio, signal, encoder, noteFallback)
       pieces.push(trans)
     }
   }
 
   const listFile = join(pieceDir, 'concat.txt')
   await writeFile(listFile, `${pieces.map(path => `file '${path.replace(/'/g, "'\\''")}'`).join('\n')}\n`, 'utf8')
-  const concatArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy']
-  if (withAudio) concatArgs.push('-c:a', 'copy')
-  concatArgs.push('-movflags', '+faststart', output)
+  // 混过编码器（含本轮降级、forceReencode）就直接统一重编码；
+  // 只有确定整批同参数时才敢 copy。
+  if (forceReencode || encoder.mixed) {
+    await run(FFMPEG, fadeConcatArgs(listFile, output, { withAudio, reencode: true, encoder: encoder.checkpoint() }), { signal })
+    return output
+  }
   try {
-    await run(FFMPEG, concatArgs, { signal })
+    await run(FFMPEG, fadeConcatArgs(listFile, output, { withAudio, reencode: false }), { signal })
   } catch (err) {
     if (signal?.aborted) throw err
     // 切片参数有细微差异时 copy 会拼不起来（时间基/编码参数不完全一致），退回统一重编码。
-    const reencode = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile,
-      ...encoderArgsSync(), '-r', '30']
-    if (withAudio) reencode.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
-    else reencode.push('-an')
-    reencode.push('-movflags', '+faststart', output)
-    await run(FFMPEG, reencode, { signal })
+    await run(FFMPEG, fadeConcatArgs(listFile, output, { withAudio, reencode: true, encoder: encoder.checkpoint() }), { signal })
   }
   return output
 }
 
 /** 切出单个镜头的正文段（首尾各让出转场窗口内侧的那一段），重编码成统一参数。 */
-async function renderBodyPiece(input, output, startSecs, endSecs, withAudio, signal) {
+async function renderBodyPiece(input, output, startSecs, endSecs, withAudio, signal, fadeEncoder, onFallback) {
   // trim/atrim 的 end 是绝对时间轴，别传成长度
   const start = startSecs.toFixed(6)
   const end = endSecs.toFixed(6)
@@ -489,15 +561,15 @@ async function renderBodyPiece(input, output, startSecs, endSecs, withAudio, sig
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', input,
     '-vf', `trim=start=${start}:end=${end},setpts=PTS-STARTPTS,format=yuv420p`]
   if (withAudio) args.push('-af', `atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS`)
-  args.push(...encoderArgsSync(), '-r', '30')
+  args.push(...fadeEncoder.checkpoint(), '-r', '30')
   if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
   else args.push('-an')
   args.push('-t', secs, '-movflags', '+faststart', output)
-  await run(FFMPEG, args, { signal, timeout: 10 * 60 * 1000 })
+  await runWithCpuFallback(args, { signal, timeout: 10 * 60 * 1000, onFallback })
 }
 
 /** 渲一个转场窗口：前镜末尾 fade 秒 与 后镜开头 fade 秒 做 xfade。 */
-async function renderTransitionPiece(prev, next, prevDur, output, kind, fade, withAudio, signal) {
+async function renderTransitionPiece(prev, next, prevDur, output, kind, fade, withAudio, signal, fadeEncoder, onFallback) {
   const f = fade.toFixed(6)
   const start = Math.max(0, prevDur - fade).toFixed(6)
   const chains = [
@@ -515,11 +587,11 @@ async function renderTransitionPiece(prev, next, prevDur, output, kind, fade, wi
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', prev, '-i', next,
     '-filter_complex', chains.join(';'), '-map', '[v]']
   if (withAudio) args.push('-map', '[a]')
-  args.push(...encoderArgsSync(), '-r', '30')
+  args.push(...fadeEncoder.checkpoint(), '-r', '30')
   if (withAudio) args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2')
   else args.push('-an')
   args.push('-t', f, '-movflags', '+faststart', output)
-  await run(FFMPEG, args, { signal, timeout: 5 * 60 * 1000 })
+  await runWithCpuFallback(args, { signal, timeout: 5 * 60 * 1000, onFallback })
 }
 
 /**
@@ -759,6 +831,17 @@ export function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
   return (lines.length ? lines : [source.trim()]).join('\n')
 }
 
+/**
+ * ASS 文本转义：{ } 会被 libass 当成 override 块（块里的字被吞掉、还会改样式），
+ * \N \n 是换行、\h 是空格。改稿时贴入代码/公式/占位符很常见，宁可显示成全角，
+ * 也不能让字幕静默缺字。
+ */
+export function escapeAssText(text) {
+  return String(text ?? '')
+    .replace(/[{}]/g, ch => (ch === '{' ? '｛' : '｝'))
+    .replace(/\\/g, '＼')
+}
+
 function assTime(seconds) {
   const total = Math.max(0, seconds)
   const hours = Math.floor(total / 3600)
@@ -798,7 +881,7 @@ export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, o
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ]
   const events = layoutCues(segments, maxChars, { overlap, offset, language: lang }).map(cue =>
-    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(cue.text, maxChars, lang).split('\n').join('\\N')}`)
+    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(escapeAssText(cue.text), maxChars, lang).split('\n').join('\\N')}`)
   return `${head.concat(events).join('\n')}\n`
 }
 

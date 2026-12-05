@@ -70,8 +70,9 @@ function lockOwnerAlive(pid) {
 function lockHeldBy(file, info) {
   if (Date.now() - info.mtimeMs > TASK_LOCK_STALE_MS) return false
   const meta = readLockMeta(file)
-  // 还没写完内容（刚 open 出来）：先按占用处理，等 TTL
-  if (!meta) return true
+  // 还没写完内容（刚 open 出来）：先按占用处理，避开毫秒级的建锁竞态。
+  // 但写内容失败的残留锁不能拖满 30 分钟：超过 2 个心跳还读不出内容就不可能是竞态。
+  if (!meta) return Date.now() - info.mtimeMs <= 2 * TASK_LOCK_HEARTBEAT_MS
   // 另一台机器写的锁：本机看不到对方的进程表，退回 TTL 判定
   if (meta.host && meta.host !== LOCK_HOST) return true
   return lockOwnerAlive(meta.pid)
@@ -91,8 +92,10 @@ function acquireTaskLock(itemId, kind) {
     return { ok: true, file: null }
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    let created = false
     try {
       const handle = openSync(file, 'wx')
+      created = true
       const token = randomUUID()
       try {
         writeSync(handle, JSON.stringify({ pid: process.pid, kind, token, at: new Date().toISOString(), host: LOCK_HOST }))
@@ -101,6 +104,13 @@ function acquireTaskLock(itemId, kind) {
       }
       return { ok: true, file, token }
     } catch (err) {
+      // open 成功但写内容失败（磁盘满/进程恰好被杀）：把半写锁清掉，
+      // 否则空锁会一直按「另一个窗口在跑」挡到 TTL 过期。
+      if (created) {
+        try {
+          rmSync(file, { force: true })
+        } catch {}
+      }
       if (err?.code !== 'EEXIST') return { ok: true, file: null }
       let info = null
       try {

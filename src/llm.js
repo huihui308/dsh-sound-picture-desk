@@ -230,21 +230,68 @@ export async function callModel(ctx, {
   return { text: result.text, model: info.model, stopped: result.stopped }
 }
 
-/** 从模型输出里取 JSON，容忍前后有说明文字或包了代码块。 */
+/**
+ * 找出文本里所有「括号配对」的最外层 JSON 片段。
+ * 一次栈扫描：只有回到深度 0 的完整片段才算数，避免把大对象里的某个内层对象、
+ * 或者被截断的外层 JSON 里的完整内层片段当成答案；字符串里的括号不参与配对。
+ * 模型有时会先写一个半截对象、再补完整答案，所以不能只看第一个 { 到最后一个 }。
+ */
+function jsonSpans(text) {
+  const spans = []
+  const stack = []
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch.charCodeAt(0) === 92) escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') { inString = true; continue }
+    if (ch === '{' || ch === '[') {
+      if (stack.length === 0) start = i
+      stack.push(ch)
+      continue
+    }
+    if (ch !== '}' && ch !== ']') continue
+    if (stack.length === 0) continue // 多出来的闭括号，忽略
+    const open = stack.pop()
+    if ((ch === '}' && open !== '{') || (ch === ']' && open !== '[')) {
+      // 括号不配对：这一段候选作废，后面从新的起点重扫
+      stack.length = 0
+      start = -1
+      continue
+    }
+    if (stack.length === 0) spans.push({ start, end: i + 1 })
+  }
+  return spans
+}
+
+const JSON_FENCE = String.fromCharCode(96, 96, 96)
+
+/** 从模型输出里取 JSON，容忍前后说明、代码块、半截草稿和多个候选。 */
 export function extractJson(text) {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
   const candidates = []
-  if (fenced) candidates.push(fenced[1])
-  candidates.push(text)
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start >= 0 && end > start) candidates.push(text.slice(start, end + 1))
+  const parts = text.split(JSON_FENCE)
+  for (let i = 1; i < parts.length; i += 2) {
+    let body = parts[i]
+    if (body.slice(0, 4).toLowerCase() === 'json') body = body.slice(4)
+    candidates.push(body)
+  }
+  for (const span of jsonSpans(text)) candidates.push(text.slice(span.start, span.end))
+  const parsed = []
   for (const candidate of candidates) {
     try {
-      return JSON.parse(candidate)
+      parsed.push(JSON.parse(candidate.trim()))
     } catch {
-      // 下一个候选
+      // 草稿/说明文字，跳过
     }
   }
-  throw new Error('模型没有返回可解析的 JSON')
+  if (parsed.length === 0) throw new Error('模型没有返回可解析的 JSON')
+  // 分镜批量输出可能先给一个只有第一句的草稿；优先取最后一个带 segments 的完整对象。
+  const segmented = parsed.filter(value => value && typeof value === 'object' && Array.isArray(value.segments))
+  return segmented.length > 0 ? segmented[segmented.length - 1] : parsed[parsed.length - 1]
 }

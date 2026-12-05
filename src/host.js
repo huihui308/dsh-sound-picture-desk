@@ -1,8 +1,8 @@
 // dsh-sound-picture-desk 的 Host 半片：/sound-picture-desk 接口、项目状态、生成编排。
 // 文案走 DSH 当前模型，旁白走 MiMo TTS，画面走本机/平台生图，成片走 ffmpeg。
-import { createReadStream } from 'node:fs'
+import { appendFileSync, createReadStream, mkdirSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { appendFile, copyFile, cp, open, readdir, rename, stat, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
+import { copyFile, cp, open, readdir, rename, stat, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cpus, homedir } from 'node:os'
@@ -35,7 +35,7 @@ import { buildExport } from './publish/export.js'
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_JSON = 8_000_000
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.mp4': 'video/mp4', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
-const MEDIA_DIRS = new Set(['images', 'audio', 'renders', 'work', 'samples', 'anchors', 'covers', 'clips', 'exports'])
+const MEDIA_DIRS = new Set(['images', 'audio', 'renders', 'work', 'samples', 'anchors', 'candidates', 'shots-try', 'covers', 'clips', 'exports'])
 
 /** ffmpeg/ffprobe 的口径与 encoders.js / render.js 一致：环境变量优先，旧名仍认。 */
 const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
@@ -1404,22 +1404,25 @@ function trashDays(state) {
 }
 
 /** 清理超过保留期的回收站项目。启动时和每次读状态时都跑一次。 */
-async function purgeExpiredTrash(store) {
+export async function purgeExpiredTrash(store) {
   const state = await store.read()
   const days = trashDays(state)
   const cutoff = Date.now() - days * 86400_000
   const expired = (state.items ?? []).filter(item =>
     item.deletedAt && Date.parse(item.deletedAt) < cutoff)
   if (!expired.length) return 0
-  await store.mutate(draft => {
+  // 快照只用来缩小范围；锁内再复核 deletedAt 与任务占用，避免和“还原 / 出图”并发时误删
+  const { result: removed } = await store.mutate(draft => {
     const ids = new Set(expired.map(item => item.id))
-    draft.items = draft.items.filter(row => !ids.has(row.id))
-    return null
+    const hit = draft.items.filter(row => ids.has(row.id) && row.deletedAt && !taskBusy(row.id))
+    const gone = new Set(hit.map(row => row.id))
+    draft.items = draft.items.filter(row => !gone.has(row.id))
+    return hit.map(row => row.id)
   })
-  for (const item of expired) {
-    await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
+  for (const id of removed) {
+    await rm(store.itemDir(id), { recursive: true, force: true }).catch(() => {})
   }
-  return expired.length
+  return removed.length
 }
 
 /**
@@ -1838,7 +1841,7 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
     // 一句一镜：先把没切过的段按句切开（模型只写提示词，不动旁白）
     if (sentenceMode) {
       const fresh = findItem(await store.read(), itemId)
-      const need = fresh.segments.filter(row => row.text && !(row.shots ?? []).length && (!only.size || only.has(row.id)))
+      const need = fresh.segments.filter(row => row.text && !(row.shots ?? []).length && !row.imageLocked && (!only.size || only.has(row.id)))
       if (need.length) {
         report(0, `正在按句切分（${need.length} 段）…`, Math.max(1, need.length))
         const planned = await planSentenceShots(ctx, store, itemId, {
@@ -2802,9 +2805,16 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   const plain = join(dirs.renders, 'video.mp4')
   const trans = settings.transition && settings.transition !== 'none' ? settings.transition : null
   const tmpPlain = join(dirs.work, 'plain.mp4')
-  // 硬切拼接走 -c copy；但本轮降级过就不能 copy（混合编码流），强制统一重编码
-  if (trans) await concatWithFade(shots, dirs.work, tmpPlain, { transition: trans, signal })
-  else await concatShots(shots, dirs.work, tmpPlain, { signal, forceReencode: encoderFallback })
+  // 硬切拼接走 -c copy；但本轮降级过就不能 copy（混合编码流），强制统一重编码。
+  // 转场切片自己会记录是否混过编码器；这里再把本轮镜头的降级情况传进去。
+  if (trans) {
+    await concatWithFade(shots, dirs.work, tmpPlain, {
+      transition: trans,
+      signal,
+      forceReencode: encoderFallback,
+      onHardwareFallback: () => { encoderFallback = true },
+    })
+  } else await concatShots(shots, dirs.work, tmpPlain, { signal, forceReencode: encoderFallback })
   await rename(tmpPlain, plain)
   done += 1
 
@@ -3081,6 +3091,9 @@ async function renderCoverImage(store, itemId, { ref, title, width = 1206, heigh
 async function makeCover(store, itemId, { ref, title, width = 1206, height = 2160 } = {}) {
   const cover = await renderCoverImage(store, itemId, { ref, title, width, height })
   await store.mutate(draft => {
+    // 出封面要跑一次 ffmpeg，期间可能有人起了新任务：落盘前再复核一次占用
+    const conflict = busyConflictError(itemId, '项目正在跑任务，等结束再生成封面')
+    if (conflict) throw conflict
     const target = findItem(draft, itemId)
     target.cover = { ...cover, source: String(ref || ''), at: new Date().toISOString() }
     target.updatedAt = new Date().toISOString()
@@ -3256,11 +3269,12 @@ function revisionMismatch(publish, revision) {
 }
 
 /** 发布封面默认用第一张分镜图，其次定稿参考图，最后才退回已有封面。 */
-function defaultPublishCoverRef(item) {
+export function defaultPublishCoverRef(item) {
   const segment = (item.segments ?? []).find(row => row.imagePath)
   if (segment) return 'segment:' + segment.id
   const list = item.anchors ?? []
-  const anchor = list.find(row => row.approved) ?? list[0]
+  // 兜底只挑真的有图的参考图；没图的 anchor 交给后面的已有成片封面，否则必 400
+  const anchor = list.find(row => row.approved || row.candidates?.[0])
   if (anchor) return 'anchor:' + anchor.id
   if (item.cover?.path) return item.cover.path
   return ''
@@ -3468,18 +3482,41 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       const state = await store.read()
       const item = findItem(state, id)
+      // 渲染任务会原地重写成片：任务期间导出可能拿到上一版甚至写了一半的文件
+      const conflict = busyConflictError(id, '这个项目正在生成，等任务结束再导出')
+      if (conflict) throw conflict
       if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
       const dir = String(body.dir ?? '').trim() || join(homedir(), 'Downloads')
       await mkdir(dir, { recursive: true })
       const safeName = String(item.title || id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || id
-      const videoOut = join(dir, `${safeName}.mp4`)
-      await copyFile(join(store.itemDir(id), item.render.path), videoOut)
-      let srtOut = null
-      if (item.render.srtPath) {
-        srtOut = join(dir, `${safeName}.srt`)
-        await copyFile(join(store.itemDir(id), item.render.srtPath), srtOut).catch(() => { srtOut = null })
+      // 同名不静默覆盖：跨项目同标题或重复导出时自动加 (2)、(3)…
+      let baseName = safeName
+      let videoOut = join(dir, `${baseName}.mp4`)
+      let srtOut = item.render.srtPath ? join(dir, `${baseName}.srt`) : null
+      for (let n = 2; ; n += 1) {
+        const videoExists = await stat(videoOut).then(() => true, () => false)
+        const srtExists = srtOut ? await stat(srtOut).then(() => true, () => false) : false
+        if (!videoExists && !srtExists) break
+        baseName = `${safeName} (${n})`
+        videoOut = join(dir, `${baseName}.mp4`)
+        srtOut = item.render.srtPath ? join(dir, `${baseName}.srt`) : null
       }
-      return json(res, 200, { video: videoOut, srt: srtOut, dir })
+      // 先落 .part 再改名：导出中途失败不会留下半截成片
+      const videoPart = `${videoOut}.part`
+      await copyFile(join(store.itemDir(id), item.render.path), videoPart)
+      await rename(videoPart, videoOut)
+      let srtSaved = null
+      if (srtOut) {
+        const srtPart = `${srtOut}.part`
+        try {
+          await copyFile(join(store.itemDir(id), item.render.srtPath), srtPart)
+          await rename(srtPart, srtOut)
+          srtSaved = srtOut
+        } catch {
+          await rm(srtPart, { force: true }).catch(() => {})
+        }
+      }
+      return json(res, 200, { video: videoOut, srt: srtSaved, dir })
     }
     case 'voice-sample-one': {
       // 按需合成一个音色：用户点哪个听哪个，不必先等九个全出来
@@ -3574,12 +3611,18 @@ async function route(ctx, store, req, res) {
       const info = await stat(source).catch(() => null)
       if (!info?.isFile()) throw Object.assign(new Error('候选文件不存在'), { status: 400 })
       const { state } = await store.mutate(async draft => {
+        // 前面的 assertNotBusy 到拿锁之间可能被 startTask 插进来，锁内再复核一次
+        const conflict = busyConflictError(id, '项目正在跑任务，等结束再定这张图；卡住就点「停止」')
+        if (conflict) throw conflict
         const target = findItem(draft, id)
         const seg = (target.segments ?? []).find(row => row.id === segId)
         if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
         const buffer = await readFile(source)
         const outName = `s${String(seg.idx + 1).padStart(3, '0')}.png`
-        await writeFile(join(dirs.images, outName), buffer)
+        // 先写临时文件再改名，避免任务写同名图时读到半张图
+        const tmpName = join(dirs.images, outName + '.part')
+        await writeFile(tmpName, buffer)
+        await rename(tmpName, join(dirs.images, outName))
         seg.imagePath = `images/${outName}`
         seg.imageAt = Date.now()
         seg.imageSize = ''
@@ -4142,11 +4185,18 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       // 出封面会读写项目文件，和后台任务并发会互相覆盖
       assertNotBusy(id)
+      // 宽高来自请求体，夹到和设置页一致的区间，非法值直接 400，不让 ffmpeg 收到 NaN/天量尺寸
+      const coverSize = (value, label) => {
+        if (value === undefined || value === null || value === '') return undefined
+        const n = Number(value)
+        if (!Number.isFinite(n)) throw Object.assign(new Error(`${label}不合法`), { status: 400 })
+        return Math.min(4320, Math.max(240, Math.round(n)))
+      }
       const result = await makeCover(store, id, {
         ref: body.ref,
         title: body.title,
-        width: body.width,
-        height: body.height,
+        width: coverSize(body.width, '封面宽度'),
+        height: coverSize(body.height, '封面高度'),
       })
       return json(res, 200, result)
     }
@@ -4544,12 +4594,17 @@ async function route(ctx, store, req, res) {
           await mkdir(dir, { recursive: true })
           const dest = join(dir, result.folderName)
           const relToSource = relative(resolve(result.absDir), resolve(dest))
-          if (!relToSource.startsWith('..')) {
+          // Windows 跨盘时 relative() 返回带盘符的绝对路径，不能当成「在包里」
+          const insideSource = !relToSource
+            || (!isAbsolute(relToSource) && relToSource !== '..' && !relToSource.startsWith('..' + sep))
+          if (insideSource) {
             throw Object.assign(new Error('导出目录不能放在发布包自己里面'), { status: 400 })
           }
           await cp(result.absDir, dest, { recursive: true })
           copied = dest
         } catch (err) {
+          // 只有附带复制失败才降级成 copied.error；校验错误仍按 400 返回
+          if (err.status) throw err
           copied = { error: String(err.message || err).slice(0, 200) }
         }
       }
@@ -4629,15 +4684,19 @@ async function route(ctx, store, req, res) {
         ? (state.items ?? []).filter(item => item.deletedAt)
         : (state.items ?? []).filter(item => item.id === id && item.deletedAt)
       if (!victims.length) throw Object.assign(new Error('没有可删除的项'), { status: 404 })
-      await store.mutate(draft => {
-        const ids = new Set(victims.map(item => item.id))
-        draft.items = draft.items.filter(row => !ids.has(row.id))
-        return null
+      const victimIds = new Set(victims.map(item => item.id))
+      // 快照只用来缩小范围；锁内复核 deletedAt 与任务占用，避免和“还原 / 出图”并发时误删
+      const { result: removed } = await store.mutate(draft => {
+        const hit = draft.items.filter(row => victimIds.has(row.id) && row.deletedAt && !taskBusy(row.id))
+        const gone = new Set(hit.map(row => row.id))
+        draft.items = draft.items.filter(row => !gone.has(row.id))
+        return hit.map(row => row.id)
       })
-      for (const item of victims) {
-        await rm(store.itemDir(item.id), { recursive: true, force: true }).catch(() => {})
+      for (const id of removed) {
+        await rm(store.itemDir(id), { recursive: true, force: true }).catch(() => {})
       }
-      return json(res, 200, { purged: victims.map(item => item.id) })
+      const skipped = [...victimIds].filter(id => !removed.includes(id))
+      return json(res, 200, { purged: removed, skipped })
     }
     case 'outline': {
       const id = String(body.id ?? '')
@@ -4756,6 +4815,9 @@ async function route(ctx, store, req, res) {
         const segId = String(body.segment.id ?? '')
         if (!segId) throw Object.assign(new Error('缺少分段 id'), { status: 400 })
         const { state } = await store.mutate(draft => {
+          // 前面的 assertNotBusy 到拿锁之间可能被 startTask 插进来，锁内再复核一次
+          const conflict = busyConflictError(id, '项目正在跑任务，等结束再改稿')
+          if (conflict) throw conflict
           const target = findItem(draft, id)
           const seg = target.segments.find(row => row.id === segId)
           if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
@@ -4805,6 +4867,9 @@ async function route(ctx, store, req, res) {
       }
       const rows = body.segments
       const { state } = await store.mutate(draft => {
+        // 同单段保存：锁内复核占用，避免任务跑起来后整批覆盖稿件
+        const conflict = busyConflictError(id, '项目正在跑任务，等结束再改稿')
+        if (conflict) throw conflict
         const target = findItem(draft, id)
         const byId = new Map(target.segments.map(row => [row.id, row]))
         const next = []
@@ -4952,37 +5017,47 @@ export const name = 'dsh-sound-picture-desk'
 /**
  * 只观察不干预：万一进程真的崩了，至少留一份现场。
  * uncaughtExceptionMonitor 不改变退出行为，纯记录。
+ * 同步写：monitor 回调返回后进程就会走默认退出，异步 fs / microtask 都来不及跑。
  */
-let crashHooked = false
-function hookCrashLog() {
-  if (crashHooked) return
-  crashHooked = true
-  const write = (kind, payload) => {
-    try {
-      const dir = join(dshHome(), 'sound-picture-desk')
-      mkdir(dir, { recursive: true })
-        .then(() => appendFile(join(dir, 'crash.log'), `${new Date().toISOString()} ${kind} ${payload}\n`))
-        .catch(() => {})
-    } catch {
-      // 记日志失败就算了，不能因为日志再出事
-    }
+function writeCrashLog(kind, payload) {
+  try {
+    const dir = join(dshHome(), 'sound-picture-desk')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(join(dir, 'crash.log'), `${new Date().toISOString()} ${kind} ${payload}\n`)
+  } catch {
+    // 记日志失败就算了，不能因为日志再出事
   }
-  process.on('uncaughtExceptionMonitor', (err, origin) => {
-    write('uncaught', `${origin} | ${err?.stack || err?.message || String(err)}`)
-  })
+}
+
+let crashListener = null
+function hookCrashLog() {
+  if (crashListener) process.off('uncaughtExceptionMonitor', crashListener)
+  const listener = (err, origin) => {
+    writeCrashLog('uncaught', `${origin} | ${err?.stack || err?.message || String(err)}`)
+  }
+  crashListener = listener
+  process.on('uncaughtExceptionMonitor', listener)
+  return () => {
+    if (crashListener !== listener) return
+    process.off('uncaughtExceptionMonitor', listener)
+    crashListener = null
+  }
 }
 
 export default {
   inject: ['webServer', 'connection'],
   apply(ctx) {
-    hookCrashLog()
+    ctx.effect(() => hookCrashLog(), 'dsh-sound-picture-desk: crash log')
     const store = new Store()
     // 首次启动时把 story-video-pipeline 已配好的密钥接过来，省一次手工填写
     store.importLegacySecrets().catch(() => {})
     // 回收站里过期的项目顺手清掉；之后每小时再看一次
     purgeExpiredTrash(store).catch(() => {})
-    const trashTimer = setInterval(() => { purgeExpiredTrash(store).catch(() => {}) }, 3600_000)
-    if (typeof trashTimer.unref === 'function') trashTimer.unref()
+    ctx.effect(() => {
+      const trashTimer = setInterval(() => { purgeExpiredTrash(store).catch(() => {}) }, 3600_000)
+      if (typeof trashTimer.unref === 'function') trashTimer.unref()
+      return () => clearInterval(trashTimer)
+    }, 'dsh-sound-picture-desk: 回收站清理')
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: '/sound-picture-desk',
@@ -4999,7 +5074,14 @@ export default {
             res.end()
             return
           }
-          json(res, err.status || 500, { error: err.message })
+          // route 主动标了 status 的错误照原样回；未预期异常只给通用文案，细节进日志
+          if (err?.status) {
+            json(res, err.status, { error: err.message })
+            return
+          }
+          writeCrashLog('http-500', err?.stack || err?.message || String(err))
+          console.error('[sound-picture-desk]', err)
+          json(res, 500, { error: '服务器内部错误' })
         }
       },
     }), 'dsh-sound-picture-desk: /sound-picture-desk routes')

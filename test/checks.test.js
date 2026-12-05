@@ -142,6 +142,21 @@ test('时长容差按 DURATION_RATIO 走', () => {
   assert.equal(codes(inside).includes('duration'), false)
 })
 
+test('英文暂无配音时按词速估时长，不再按字符数误报 duration', () => {
+  // 40 秒 × 2.6 词/秒 = 104 词，段长刚好；8 段共 5 分 20 秒，与目标 5 分钟在容差内
+  const text = Array.from({ length: 104 }, (_, i) => `word${i}`).join(' ')
+  const segments = Array.from({ length: 8 }, (_, i) => seg(i, text, { audioSecs: 0 }))
+  const result = runChecks(item({
+    language: 'en',
+    title: 'A night: 3 lives',
+    targetMinutes: 5,
+    settings: { segmentSeconds: 40 },
+    segments,
+  }), { segmentSeconds: 40 })
+  assert.equal(codes(result).includes('segment-length'), false)
+  assert.equal(codes(result).includes('duration'), false)
+})
+
 test('标题：过长、无钩子、营销词各报一条', () => {
   const result = runChecks(item({
     // 24 字、没有数字/引语/转折，且踩了「最伟大」
@@ -181,6 +196,20 @@ test('材料：没投材料是 info；超过上限提示截断', () => {
 test('没有稿子：只报 script-empty，不逐段报错', () => {
   const result = runChecks(item({ segments: [] }), { segmentSeconds: 20 })
   assert.deepEqual(codes(result), ['script-empty'])
+})
+
+test('问题超过 60 条：先按全量统计，再按严重度截断，error 不会被截掉', () => {
+  // 31 段各 2 条 warn（段长 + 营销词），后面两段空旁白各 1 条 error，
+  // 第 61 条之后才是 error：截断顺序错了就会把错误切掉、判成通过。
+  const segments = Array.from({ length: 31 }, (_, i) => seg(i, '震惊'))
+  segments.push(seg(31, '   '), seg(32, '   '))
+  const result = runChecks(item({ segments }), { segmentSeconds: 20 })
+  assert.equal(result.issues.length, 60)
+  assert.equal(result.ok, false)
+  assert.equal(result.counts.error, 2)
+  assert.ok(result.counts.warn > 60, `warn 要按全量统计，实际 ${result.counts.warn}`)
+  assert.deepEqual(result.issues.slice(0, 2).map(row => row.level), ['error', 'error'])
+  assert.ok(result.issues.some(row => row.code === 'segment-empty'))
 })
 
 test('summarize 只列非零项', () => {

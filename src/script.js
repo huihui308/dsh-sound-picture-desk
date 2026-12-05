@@ -465,8 +465,34 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
       reasoningPreference: 'quality',
       onProgress,
     })
-    const rows = normalizeChapterExpand(extractJson(call.text), batch)
+    let rows = normalizeChapterExpand(extractJson(call.text), batch)
     if (!rows.length) throw new Error('扩写返回的章节对不上号，重试一次')
+    // 模型偶尔少写一两章：不能静默跳过，缺章会让后续上下文接错、成片少内容。
+    // 对缺的章按原 beats 单独补问一次，仍缺才报错（整条重来比补问贵得多）。
+    let missing = batch.map((_, idx) => idx).filter(idx => !rows.some(row => row.idx === idx))
+    if (missing.length) {
+      const retryChapters = missing.map(idx => batch[idx])
+      const retry = await callModel(ctx, {
+        system: shape.chapterSystem(language, { motif: outline.motif }),
+        user: buildChapterBatchPrompt({ chapters: retryChapters, topic: outline.title || topic, previousTail: tail, language }),
+        maxTokens: Math.min(24000, 2000 + retryChapters.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
+        signal,
+        route,
+        reasoningPreference: 'quality',
+        onProgress,
+      })
+      let retryRows = []
+      try {
+        retryRows = normalizeChapterExpand(extractJson(retry.text), retryChapters)
+      } catch {}
+      // 补问返回的 idx 是补写批次里的序号，映射回原批次
+      for (const row of retryRows) rows.push({ ...row, idx: missing[row.idx] })
+      rows.sort((a, b) => a.idx - b.idx)
+      missing = missing.filter(idx => !rows.some(row => row.idx === idx))
+      if (missing.length) {
+        throw new Error(`扩写缺章：${missing.map(idx => batch[idx].title).join('、')}，重试一次`)
+      }
+    }
     for (const row of rows) {
       const chapter = batch[row.idx]
       const chunks = packChapterSegments(row.text, chapter.seconds, language)

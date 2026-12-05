@@ -96,15 +96,51 @@ export function buildRevisePrompt({ current, feedback, hint }) {
   return lines.join('\n')
 }
 
-/** 收窄补丁：只留允许的字段，丢掉空补丁。 */
+/**
+ * 模型常把字段写成首字母大写、英文别名，或照抄提示词里的中文标签；
+ * 统一归一到 EDITABLE_FIELDS 里的名字，别让合法补丁因为大小写被静默丢掉。
+ */
+const FIELD_ALIAS = {
+  light: 'lighting',
+  lighting: 'lighting',
+  frame: 'frame',
+  framing: 'frame',
+  subject: 'subject',
+  background: 'background',
+  body: 'body',
+  style: 'style',
+  // FIELD_LABEL 括号前的中文名
+  风格: 'style',
+  光: 'lighting',
+  骨架: 'frame',
+  主体: 'subject',
+  背景: 'background',
+  正文: 'body',
+  正文描述: 'body',
+}
+
+function canonicalField(value) {
+  const raw = String(value ?? '').trim().toLowerCase()
+  if (!raw) return ''
+  // 「光（Lighting）」这种照抄标签的写法：取括号前的名字
+  const head = raw.split(/[（(]/)[0].trim()
+  return FIELD_ALIAS[raw] ?? FIELD_ALIAS[head] ?? ''
+}
+
+/** 收窄补丁：只留允许的字段，丢掉空补丁，并报告不认识的字段便于排查。 */
 export function normalizePatches(parsed) {
   const raw = Array.isArray(parsed?.patches) ? parsed.patches : []
   const patches = []
+  const warnings = []
   for (const row of raw) {
-    const field = String(row?.field ?? '').trim()
+    const rawField = String(row?.field ?? '').trim()
+    const field = canonicalField(rawField)
     const find = String(row?.find ?? '').trim()
     const replace = String(row?.replace ?? '').trim()
-    if (!EDITABLE_FIELDS.includes(field)) continue
+    if (!field) {
+      if (rawField) warnings.push(`补丁字段「${rawField}」不认识，已丢弃`)
+      continue
+    }
     if (!replace) continue
     // style 字段不需要 find：它换的是风格 id
     if (field !== 'style' && !find) continue
@@ -114,6 +150,7 @@ export function normalizePatches(parsed) {
     patches,
     reason: String(parsed?.reason ?? '').trim(),
     risk: String(parsed?.risk ?? '').trim(),
+    warnings,
   }
 }
 
@@ -182,7 +219,12 @@ export async function reviseImagePrompt(ctx, { current, feedback, route, signal,
   if (typeof text !== 'string' || !text.trim()) throw new Error('模型没有返回提示词修改提案')
   const parsed = extractJson(text)
   const proposal = normalizePatches(parsed)
+  // 一个补丁都没剩下时不能当成功返回：原文没变、misses 也为空，调用方会误以为「已经改好」
+  if (!proposal.patches.length) {
+    const hintText = proposal.warnings.length ? `（${proposal.warnings.join('；')}）` : ''
+    throw new Error(`模型没有给出可应用的补丁${hintText}`)
+  }
   const { next, misses } = applyPatches(current, proposal.patches)
-  const warnings = checkConflicts(current, proposal.patches)
+  const warnings = [...proposal.warnings, ...checkConflicts(current, proposal.patches)]
   return { ...proposal, next, misses, warnings, hint }
 }

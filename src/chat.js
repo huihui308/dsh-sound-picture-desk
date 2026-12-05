@@ -84,8 +84,12 @@ export async function chatTurn(ctx, store, body) {
   } catch {
     plan = { reply: text.trim().slice(0, 2000), segments: [] }
   }
-  const reply = String(plan.reply ?? '').trim() || '改好了。'
+  // 模型可能只给数组、null 或数字：先归一成对象，别让 plan.reply 抛成 500，也别把真改稿丢掉
+  if (Array.isArray(plan)) plan = { reply: '', segments: plan }
+  else if (!plan || typeof plan !== 'object') plan = { reply: '', segments: [] }
   const proposed = Array.isArray(plan.segments) ? plan.segments : []
+  const reply = String(plan.reply ?? '').trim()
+    || (proposed.length ? '改好了。' : '这次没改动任何段落，再说具体点。')
 
   // 记录带上项目 id，读历史时才能按项目过滤（undefined 会被 JSON 丢掉，等同旧记录）
   const chatItemId = typeof body.itemId === 'string' ? body.itemId : undefined
@@ -120,6 +124,8 @@ export async function chatTurn(ctx, store, body) {
         const textChanged = text && text !== seg.text
         const promptChanged = prompt && prompt !== seg.imagePrompt
         if (!textChanged && !promptChanged) continue
+        // 先记下有没有一句一镜：下面 textChanged 会清空 shots，守卫不能拿清空后的状态判断
+        const hadShots = (seg.shots ?? []).length > 0
         if (textChanged) {
           seg.text = text
           // 文字变了，旧音频对不上，作废等重配
@@ -134,7 +140,7 @@ export async function chatTurn(ctx, store, body) {
         }
         if (promptChanged) {
           // 一句一镜的提示词在 shot 层，段级 imagePrompt 改了不会生效；让用户去分镜图页逐句重出
-          if ((seg.shots ?? []).length) {
+          if (hadShots) {
             throw Object.assign(new Error('这段是一句一镜，画面描述请到分镜图页逐句重出'), { status: 400 })
           }
           seg.imagePrompt = prompt

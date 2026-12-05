@@ -5,7 +5,7 @@ import vm from 'node:vm'
 
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 
-function loadPlugin() {
+function loadPlugin(options = {}) {
   let definition
   class Component {
     constructor(props) { this.props = props; this.state = {} }
@@ -33,9 +33,11 @@ function loadPlugin() {
     window: { __ModuleLoader__: { load(next) { definition = next } } },
     document,
     console,
-    fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    fetch: options.fetch ?? (async () => ({ ok: true, status: 200, json: async () => ({}) })),
     setTimeout,
     clearTimeout,
+    AbortController,
+    AbortSignal,
   }
   vm.runInNewContext(source, sandbox)
   return definition.factory(() => React).__test
@@ -152,4 +154,64 @@ test('NewDialog：从系列进入时预填系列默认值', () => {
   assert.match(text, /14 分/)
   assert.match(text, /论点驱动/)
   assert.match(text, /16:9 横屏/)
+})
+
+test('tabDone：分镜图阶段按 host 的严格口径（每段所有镜头都出图）', () => {
+  const { tabDone } = loadPlugin()
+  // 一句一镜：段上 imagePath 只是该段第一张有图的句子，不能代表整段画完
+  const item = {
+    segments: [
+      { id: 's1', text: '一', imagePath: 'images/a.png', shots: [{ imagePath: 'images/a.png' }, { imagePath: null }] },
+      { id: 's2', text: '二', imagePath: 'images/b.png', shots: [{ imagePath: 'images/b.png' }, { imagePath: null }] },
+    ],
+    counts: { segments: 2, imaged: 0 },
+  }
+  assert.equal(tabDone(item, 'imaged'), false, '每段只画了第一句，⑤ 不能提前打勾')
+  item.counts.imaged = 1
+  assert.equal(tabDone(item, 'imaged'), false)
+  item.counts.imaged = 2
+  assert.equal(tabDone(item, 'imaged'), true)
+  assert.equal(tabDone({ segments: [], counts: { imaged: 0 } }, 'imaged'), false)
+})
+
+test('pickCoverRef：默认底图只指向真有图的参考，别选中空条目让生成必 400', () => {
+  const { pickCoverRef } = loadPlugin()
+  const usable = {
+    segments: [{ id: 's1', imagePath: 'images/s1.png' }],
+    anchors: [
+      { id: 'a_empty', approved: null, candidates: [] },
+      { id: 'a_ok', approved: 'anchors/a.png', candidates: ['anchors/a.png'] },
+    ],
+  }
+  assert.equal(pickCoverRef(usable), 'anchor:a_ok')
+  // 只有空参考时退回第一张分镜图，而不是 anchor:a_empty
+  const emptyAnchor = {
+    segments: [{ id: 's1', imagePath: 'images/s1.png' }],
+    anchors: [{ id: 'a_empty', approved: null, candidates: [] }],
+  }
+  assert.equal(pickCoverRef(emptyAnchor), 'segment:s1')
+  // 空参考 + 没分镜图：返回空（界面显示没有可用底图），不能提交一个必 400 的 ref
+  assert.equal(pickCoverRef({ segments: [], anchors: [{ id: 'a_empty', approved: null, candidates: [] }] }), '')
+  // 用户选过的值优先
+  assert.equal(pickCoverRef(usable, 'segment:s1'), 'segment:s1')
+})
+
+test('unsavedRefLineCount：超 12 条、重复、非链接的行都要能被提示出来', () => {
+  const { unsavedRefLineCount } = loadPlugin()
+  const thirteen = Array.from({ length: 13 }, (_, i) => `https://example.com/${i}`).join('\n')
+  assert.equal(unsavedRefLineCount(thirteen), 1)
+  const mixed = ['https://example.com/a', 'https://example.com/a', '备注：第 12 分钟讲军装', 'another note'].join('\n')
+  assert.equal(unsavedRefLineCount(mixed), 3)
+  assert.equal(unsavedRefLineCount('https://example.com/a\nhttps://example.com/b'), 0)
+})
+
+test('api：200 但不是 JSON 时要报错，不能把 null 当成功交给 loader', async () => {
+  const { api } = loadPlugin({
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => { throw new SyntaxError('Unexpected token <') },
+    }),
+  })
+  await assert.rejects(() => api('state'), /不是 JSON/)
 })

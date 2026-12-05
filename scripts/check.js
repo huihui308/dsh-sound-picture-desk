@@ -16,7 +16,8 @@ const flags = new Set(args.filter(arg => arg.startsWith('--')))
 const query = args.find(arg => !arg.startsWith('--'))
 const known = new Set(['--json', '--strict', '--all', '--help', '-h'])
 
-if (flags.has('--help') || flags.has('-h')) {
+// 短参数 -h 不会被收进 flags（flags 只收 -- 开头的），所以这里单独认 args
+if (flags.has('--help') || args.includes('-h')) {
   console.log('用法：node scripts/check.js <项目 id 或标题片段> [--json] [--strict] [--all]')
   process.exit(0)
 }
@@ -49,9 +50,15 @@ function pickItems() {
 
 const picked = pickItems()
 if (!picked.length) {
-  console.error(`没找到匹配「${query}」的项目。现有项目：`)
-  for (const item of alive) console.error(`  ${item.id}  ${item.title || item.topic || '未命名'}`)
-  process.exit(2)
+  // --all 但一个项目都没有（全新环境 / 项目全删）：这是空状态，不是找不到项目。
+  // CI 与定时任务要看到合法的空结果（--json 也照常输出），所以走正常退出。
+  if (flags.has('--all')) {
+    if (!flags.has('--json')) console.log('现在还没有项目。')
+  } else {
+    console.error(`没找到匹配「${query}」的项目。现有项目：`)
+    for (const item of alive) console.error(`  ${item.id}  ${item.title || item.topic || '未命名'}`)
+    process.exit(2)
+  }
 }
 
 const results = picked.map(item => {
@@ -84,4 +91,6 @@ if (flags.has('--json')) {
   }
 }
 
-process.exit(failed ? 1 : 0)
+// 不用 process.exit：大 JSON 走管道时 stdout 是异步写，直接退出会截断输出（文件重定向不受影响）。
+// 设 exitCode 让 Node 刷完 stdout 再自然退出。
+process.exitCode = failed ? 1 : 0

@@ -182,3 +182,43 @@ test('横屏清洗：去掉竖屏构图和下方留白，换成横屏构图', as
   )
   assert.equal(got.get(0)[0], '一人立起。横屏 16:9 构图，主体居中，四周留出空间。')
 })
+
+test('构图改写只换构图短语，不吃掉同一行后面的主体与光线', async () => {
+  const { normalizeFraming } = await import('../src/shots.js')
+  // 逐句提示词是逗号串、没有句号：替换只能碰「竖屏构图」这一段，后面的内容必须原样留着
+  assert.equal(
+    normalizeFraming('中景，主体偏中上，竖屏构图，无文字，一位老者坐在桌前，窗光从左来', { horizontal: true }),
+    '中景，主体偏中上，横屏 16:9 构图，主体居中，四周留出空间，无文字，一位老者坐在桌前，窗光从左来',
+  )
+  assert.equal(
+    normalizeFraming('Frame: 中景，机位平视，竖屏构图，主体占画面三分之一', { horizontal: true }),
+    'Frame: 中景，机位平视，横屏 16:9 构图，主体居中，四周留出空间，主体占画面三分之一',
+  )
+  // 紧跟构图短语的纯套话仍然清掉，句号保留，不额外塞标点
+  assert.equal(
+    normalizeFraming('竖屏构图，主体偏中上，画面下部留给字幕。', { horizontal: true }),
+    '横屏 16:9 构图，主体居中，四周留出空间。',
+  )
+})
+
+test('分镜提示词不冒充逐句结构化提示词，出图时角色锁仍会注入', async () => {
+  const { shouldAttachCharacter } = await import('../src/images.js')
+  const { buildPrompt } = await import('../src/images.js')
+  const shot = normalizeShots({
+    shots: [{
+      text: 'x',
+      shot: 'wide',
+      desc: 'a general on the wall',
+      lighting: 'dawn',
+      frame: 'low angle',
+      background: 'mountains',
+    }],
+  }, 3)[0]
+  const prompt = buildPrompt(shot.prompt, 'cinematic')
+  // 分镜提示词也用 Frame/Subject 排版，但那只是标签，没写过人物外貌
+  assert.match(prompt, /(^|\n)Frame: low angle/)
+  assert.equal(shouldAttachCharacter(prompt), true)
+  // 真正的逐句结构化提示词（带 Environment/Light）仍然跳过角色锁
+  const sentence = 'Frame: 中景\nSubject: 班超握住刀柄\nEnvironment: 土屋\nLight: 窗光从左侧进来'
+  assert.equal(shouldAttachCharacter(sentence), false)
+})

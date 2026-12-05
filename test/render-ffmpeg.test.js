@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { burnSubtitles, concatShots, renderShot, segmentSpan } from '../src/render.js'
+import { burnSubtitles, concatShots, concatWithFade, renderShot, segmentSpan } from '../src/render.js'
 
 const FFPROBE = process.env.PICTURE_DESK_FFPROBE || process.env.STORY_DESK_FFPROBE || 'ffprobe'
 const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
@@ -149,5 +149,61 @@ test('压字幕：目录名含空格/逗号/方括号/分号/单引号/冒号也
     }
   } finally {
     await rm(parent, { recursive: true, force: true })
+  }
+})
+
+test('转场拼接：xfade 切片 + concat 出片，混编码强制重编码也不炸', async t => {
+  if (!(await hasTool(FFMPEG)) || !(await hasTool(FFPROBE))) return t.skip('没有 ffmpeg/ffprobe')
+  const work = await mkdtemp(join(tmpdir(), 'sd-fade-'))
+  try {
+    const frame = join(work, 'frame.png')
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'color=c=0x223344:s=16x16:d=1', '-frames:v', '1', frame])
+    const shots = []
+    for (let i = 1; i <= 3; i += 1) {
+      const audio = join(work, `a${i}.wav`)
+      await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1:sample_rate=44100', '-ac', '2', audio])
+      const output = join(work, `shot-${i}.mp4`)
+      await renderShot({
+        image: frame,
+        audio,
+        output,
+        seconds: 1,
+        width: 320,
+        height: 240,
+        kenBurns: false,
+        motion: 'none',
+        grade: 'none',
+      })
+      shots.push(output)
+    }
+    const durations = []
+    for (const shot of shots) {
+      const video = (await probeStreams(shot)).find(row => row.type === 'video')
+      durations.push(video.duration)
+    }
+    const fade = 0.2
+    const expected = durations.reduce((sum, secs) => sum + secs, 0) - (shots.length - 1) * fade
+
+    // 1) 正常路径：切片统一编码，concat 用 -c copy
+    const plain = join(work, 'fade.mp4')
+    await concatWithFade(shots, work, plain, { transition: 'fade', fadeSeconds: fade })
+    const joined = await probeStreams(plain)
+    const video = joined.find(row => row.type === 'video')
+    const audio = joined.find(row => row.type === 'audio')
+    assert.ok(video && audio, '转场成片必须有音视频流')
+    assert.ok(Math.abs(video.duration - expected) <= 0.15,
+      `转场成片时长应约 ${expected.toFixed(2)}s，实际 ${video.duration}s`)
+
+    // 2) 混编码/本轮降级路径：整片重编码，参数不能拼错
+    const reencoded = join(work, 'fade-reencode.mp4')
+    await concatWithFade(shots, work, reencoded, { transition: 'fade', fadeSeconds: fade, forceReencode: true })
+    const mixed = await probeStreams(reencoded)
+    const mixedVideo = mixed.find(row => row.type === 'video')
+    assert.ok(mixedVideo && Math.abs(mixedVideo.duration - expected) <= 0.15,
+      `重编码拼接时长应约 ${expected.toFixed(2)}s，实际 ${mixedVideo?.duration}s`)
+  } finally {
+    await rm(work, { recursive: true, force: true })
   }
 })

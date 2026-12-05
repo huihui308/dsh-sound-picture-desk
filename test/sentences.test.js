@@ -33,6 +33,17 @@ test('没有标点的长句按逗号兜底，太短的碎片并回去', () => {
   assert.ok(rows.every(row => row.length >= 4))
 })
 
+test('英文末句缺句末标点时，并句保留句间空格', () => {
+  // 模型给的英文末句很常缺句号；并回上一句时不能把空格吞掉，否则字幕/旁白出现粘连
+  assert.deepEqual(splitSentences('He left. Then he came back'), ['He left. Then he came back'])
+  assert.deepEqual(splitSentences('In 1937 the guns fell silent. Nobody expected what came next'), [
+    'In 1937 the guns fell silent. Nobody expected what came next',
+  ])
+  assert.deepEqual(splitSentences('He left! Then he came back'), ['He left! Then he came back'])
+  // 中文不需要空格
+  assert.deepEqual(splitSentences('他走了。然后又回来了'), ['他走了。然后又回来了'])
+})
+
 test('空串、纯空白、单句都稳定', () => {
   assert.deepEqual(splitSentences(''), [])
   assert.deepEqual(splitSentences('   '), [])

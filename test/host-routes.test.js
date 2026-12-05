@@ -3,16 +3,26 @@
 // 注意：HTTP 路由的 bug 在单测里调 route() 很难复现（URL 解码、header、流），所以走真请求。
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { cancelTask, startTask } from '../src/jobs.js'
 
+const runNode = promisify(execFile)
 const ITEM_ID = 'bk_routes'
 const RAW_TEXT = '这是一段原始材料，只应通过 item-raw 返回。'
 // 1x1 透明 PNG（合法文件，只用来验证字节原样返回与 content-type 嗅探）
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+// 另一张 1x1 PNG（不同字节）。候选图用它才能证明 /image/pick 真的把候选复制成了正式图，
+// 而不是「原来那张恰好还在、字节也恰好一样」。
+const PNG_ALT = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4oaEBAALUARkFUI+kAAAAAElFTkSuQmCC',
   'base64',
 )
 const SAMPLE = Buffer.from('ID3 fake mp3 bytes for 中文名测试')
@@ -45,7 +55,9 @@ function postJson(path, body, headers = {}) {
   })
 }
 
-/** 等一个后台任务结束，返回 /state 里的 item（含 task 与 anchors）。 */
+/**
+ * 等一个后台任务结束，返回 /state 里的 item（含 task 与 anchors）。
+ */
 async function waitTask(id, timeoutMs = 3000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
@@ -55,6 +67,25 @@ async function waitTask(id, timeoutMs = 3000) {
     await new Promise(resolve => setTimeout(resolve, 25))
   }
   throw new Error('后台任务没有在预期时间内结束')
+}
+
+/** 直接改 state.json（测试夹具用）：pretty 输出保证 size 变化，让 Store 的 mtime 缓存失效。 */
+async function patchState(mutator) {
+  const file = join(home, 'sound-picture-desk', 'state.json')
+  const draft = JSON.parse(await readFile(file, 'utf8'))
+  mutator(draft)
+  await writeFile(file, JSON.stringify(draft, null, 2))
+}
+
+/** 起一个挂住的后台任务，返回释放函数；用来模拟「另一个窗口正在跑」的占用窗口。 */
+async function holdTask(id) {
+  const task = startTask(id, 'render', 1, ({ signal }) => new Promise(resolve => {
+    signal.addEventListener('abort', resolve, { once: true })
+  }))
+  return async () => {
+    cancelTask(id)
+    await task.promise
+  }
 }
 
 before(async () => {
@@ -70,8 +101,10 @@ before(async () => {
   await mkdir(join(project, 'images'), { recursive: true })
   await mkdir(join(project, 'samples'), { recursive: true })
   await mkdir(join(project, 'candidates'), { recursive: true })
+  await mkdir(join(project, 'shots-try'), { recursive: true })
   await writeFile(join(project, 'images', 's001.png'), PNG)
-  await writeFile(join(project, 'candidates', 'good.png'), PNG)
+  await writeFile(join(project, 'candidates', 'good.png'), PNG_ALT)
+  await writeFile(join(project, 'shots-try', '1-1.png'), PNG_ALT)
   await writeFile(join(project, 'samples', 'voice-白桦.mp3'), SAMPLE)
   await writeFile(join(root, 'state.json'), JSON.stringify({
     version: 1,
@@ -385,10 +418,27 @@ test('POST image/pick：候选路径不能穿越到项目外，正常候选可�
   const still = await probe(`/media/${ITEM_ID}/images/s001.png`)
   assert.deepEqual(Buffer.from(await still.arrayBuffer()), PNG)
 
+  // 定稿前先造出「有锁定、有成片」的状态：这两项默认都是空，只在默认值上断言等于恒真
+  const stateFile = join(home, 'sound-picture-desk', 'state.json')
+  const draft = JSON.parse(await readFile(stateFile, 'utf8'))
+  const draftItem = draft.items.find(row => row.id === ITEM_ID)
+  draftItem.render = { path: 'renders/video.mp4', secs: 12, at: new Date().toISOString() }
+  draftItem.segments[0].imageLocked = true
+  await writeFile(stateFile, JSON.stringify(draft, null, 2))
+
   const ok = await postJson('/image/pick', { id: ITEM_ID, segId: 'seg_1', path: 'candidates/good.png' })
   assert.equal(ok.status, 200)
+  // 候选是不同字节的 PNG：定稿后必须是候选的字节
   const picked = await probe(`/media/${ITEM_ID}/images/s001.png`)
-  assert.deepEqual(Buffer.from(await picked.arrayBuffer()), PNG)
+  assert.deepEqual(Buffer.from(await picked.arrayBuffer()), PNG_ALT)
+
+  const after = await (await probe('/state')).json()
+  const afterItem = after.items.find(row => row.id === ITEM_ID)
+  const seg = afterItem.segments[0]
+  assert.equal(seg.imagePath, 'images/s001.png')
+  assert.equal(typeof seg.imageAt, 'number', '定稿要写回 imageAt')
+  assert.equal(seg.imageLocked, false, '定稿要解除锁定')
+  assert.equal(afterItem.render, null, '定稿要作废旧成片')
 })
 
 test('POST segments：缺少 segments 数组 / 空数组不会静默清空稿件', async () => {
@@ -450,4 +500,179 @@ test('GET /checks：返回体检结果，缺 id 时 404', async () => {
 
   const missing = await probe('/checks?id=bk_not_exist')
   assert.equal(missing.status, 404)
+})
+
+test('GET /media：候选图与试切图在白名单内，不再 404', async () => {
+  for (const rel of ['candidates/good.png', 'shots-try/1-1.png']) {
+    const res = await probe(`/media/${ITEM_ID}/${rel}`)
+    assert.equal(res.status, 200, rel)
+    assert.equal(res.headers.get('content-type'), 'image/png', rel)
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG_ALT, rel)
+  }
+})
+
+test('POST image/pick：任务占用时 409，不会和出图抢同一张图', async () => {
+  const release = await holdTask(ITEM_ID)
+  try {
+    const res = await postJson('/image/pick', { id: ITEM_ID, segId: 'seg_1', path: 'candidates/good.png' })
+    assert.equal(res.status, 409)
+    assert.match((await res.json()).error, /正在跑任务/)
+  } finally {
+    await release()
+  }
+})
+
+test('POST export：任务占用时 409；重复导出自动加序号且先落 .part', async () => {
+  const id = 'bk_export'
+  const project = join(home, 'sound-picture-desk', 'projects', id)
+  await mkdir(join(project, 'renders'), { recursive: true })
+  await writeFile(join(project, 'renders', 'video.mp4'), 'video-bytes')
+  await writeFile(join(project, 'renders', 'video.srt'), 'srt-bytes')
+  await patchState(draft => {
+    draft.items.push({
+      id, title: '导出 项目', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      log: [], segments: [], render: { path: 'renders/video.mp4', srtPath: 'renders/video.srt', secs: 12 },
+    })
+  })
+  const outDir = join(home, 'export-out')
+
+  const release = await holdTask(id)
+  try {
+    const busy = await postJson('/export', { id, dir: outDir })
+    assert.equal(busy.status, 409)
+    assert.match((await busy.json()).error, /等任务结束再导出/)
+  } finally {
+    await release()
+  }
+
+  const first = await postJson('/export', { id, dir: outDir })
+  assert.equal(first.status, 200)
+  const firstBody = await first.json()
+  assert.equal(firstBody.video, join(outDir, '导出_项目.mp4'))
+  assert.equal(firstBody.srt, join(outDir, '导出_项目.srt'))
+  assert.equal(await readFile(firstBody.video, 'utf8'), 'video-bytes')
+  assert.equal(await readFile(firstBody.srt, 'utf8'), 'srt-bytes')
+
+  const second = await postJson('/export', { id, dir: outDir })
+  assert.equal(second.status, 200)
+  const secondBody = await second.json()
+  assert.equal(secondBody.video, join(outDir, '导出_项目 (2).mp4'), '不能静默覆盖上一份导出')
+  assert.equal(await readFile(firstBody.video, 'utf8'), 'video-bytes', '上一份保持原样')
+  assert.equal(await readFile(secondBody.video, 'utf8'), 'video-bytes')
+})
+
+test('POST trash-purge：任务占用中的项目跳过，结束后才真删', async () => {
+  const id = 'bk_trash_busy'
+  const project = join(home, 'sound-picture-desk', 'projects', id)
+  await mkdir(project, { recursive: true })
+  await writeFile(join(project, 'keep.txt'), 'keep')
+  await patchState(draft => {
+    draft.items.push({
+      id, title: '回收站占用测试', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      log: [], segments: [], deletedAt: new Date(Date.now() - 40 * 86400_000).toISOString(),
+    })
+  })
+
+  const release = await holdTask(id)
+  try {
+    const res = await postJson('/trash-purge', { id })
+    assert.equal(res.status, 200)
+    const data = await res.json()
+    assert.deepEqual(data.purged, [])
+    assert.deepEqual(data.skipped, [id])
+    // /state 视图会隐藏回收站条目，这里直接看 state.json
+    const state = JSON.parse(await readFile(join(home, 'sound-picture-desk', 'state.json'), 'utf8'))
+    assert.ok(state.items.some(row => row.id === id), '占用中的项目不能从状态里删掉')
+    assert.equal(await readFile(join(project, 'keep.txt'), 'utf8'), 'keep', '占用中的目录不能删')
+  } finally {
+    await release()
+  }
+
+  const after = await postJson('/trash-purge', { id })
+  assert.equal(after.status, 200)
+  assert.deepEqual((await after.json()).purged, [id])
+  const state = JSON.parse(await readFile(join(home, 'sound-picture-desk', 'state.json'), 'utf8'))
+  assert.ok(!state.items.some(row => row.id === id))
+  await assert.rejects(readFile(join(project, 'keep.txt')))
+})
+
+test('purgeExpiredTrash：还原和清理并发时不会按旧快照误删项目', async () => {
+  const host = await import('../src/host.js')
+  const { Store } = await import('../src/store.js')
+  const id = 'bk_purge_restored'
+  const project = join(home, 'sound-picture-desk', 'projects', id)
+  await mkdir(project, { recursive: true })
+  await writeFile(join(project, 'keep.txt'), 'keep')
+  await patchState(draft => {
+    draft.items.push({
+      id, title: '还原并发测试', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      log: [], segments: [], deletedAt: new Date(Date.now() - 40 * 86400_000).toISOString(),
+    })
+  })
+
+  const store = new Store()
+  // 模拟另一个窗口的 restore 正好落在「purge 读完快照」和「purge 拿锁」之间
+  const wrapper = {
+    read: () => store.read(),
+    itemDir: itemId => store.itemDir(itemId),
+    mutate: async fn => {
+      await store.mutate(draft => {
+        const row = draft.items.find(one => one.id === id)
+        if (row) delete row.deletedAt
+        return null
+      })
+      return store.mutate(fn)
+    },
+  }
+  const removed = await host.purgeExpiredTrash(wrapper)
+  assert.equal(removed, 0)
+  const state = await store.read()
+  assert.ok(state.items.some(row => row.id === id), '已还原的项目不能被清理掉')
+  assert.equal(await readFile(join(project, 'keep.txt'), 'utf8'), 'keep', '已还原的项目目录不能被删')
+})
+
+test('崩溃日志同步落盘：进程退出前就写进 crash.log', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-crash-'))
+  const hostUrl = new URL('../src/host.js', import.meta.url).href
+  const script = `
+    const host = await import(${JSON.stringify(hostUrl)})
+    host.default.apply({
+      webServer: { register: () => () => {} },
+      connection: {},
+      get: () => null,
+      effect: fn => fn(),
+    })
+    setTimeout(() => { throw new Error('boom-crash-log') }, 10)
+  `
+  try {
+    // 未捕获异常必然非零退出；只要 crash.log 里有内容，就说明写盘赶在默认退出之前
+    await assert.rejects(runNode(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, HOME: dir, DSH_HOME: dir },
+      timeout: 20_000,
+    }))
+    const log = await readFile(join(dir, 'sound-picture-desk', 'crash.log'), 'utf8')
+    assert.match(log, /uncaught/)
+    assert.match(log, /boom-crash-log/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('POST cover：非法宽高回 400，不把 NaN 交给 ffmpeg', async () => {
+  const res = await postJson('/cover', { id: ITEM_ID, width: 'abc' })
+  assert.equal(res.status, 400)
+  assert.match((await res.json()).error, /宽度/)
+})
+
+test('未预期异常回 500 通用文案，不把内部路径交给前端', async () => {
+  const stateFile = join(home, 'sound-picture-desk', 'state.json')
+  const original = await readFile(stateFile, 'utf8')
+  await writeFile(stateFile, '{ 这不是 JSON')
+  try {
+    const res = await probe('/state')
+    assert.equal(res.status, 500)
+    assert.deepEqual(await res.json(), { error: '服务器内部错误' })
+  } finally {
+    await writeFile(stateFile, original)
+  }
 })

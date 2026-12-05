@@ -22,6 +22,15 @@ function run(bin, args, opts = {}) {
   })
 }
 
+async function hasTool(bin) {
+  try {
+    await run(bin, ['-version'], { timeout: 15_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function meanVolume(file) {
   const { stderr } = await run(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'])
   const match = /mean_volume:\s*(-?[\d.]+)\s*dB/.exec(stderr)
@@ -41,6 +50,7 @@ async function bandVolume(file, hz) {
 }
 
 test('混 BGM：旁白静音时成片仍有音乐，时长以视频为准', { timeout: 120_000 }, async t => {
+  if (!(await hasTool(FFMPEG))) return t.skip('本机没有 ffmpeg，跳过真机混音')
   const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-bgm-'))
   try {
     const input = join(dir, 'in.mp4')
@@ -68,6 +78,7 @@ test('混 BGM：旁白静音时成片仍有音乐，时长以视频为准', { ti
 })
 
 test('混 BGM：duck=false 不压旁白也不压音乐，duck=true 只压音乐', { timeout: 120_000 }, async t => {
+  if (!(await hasTool(FFMPEG))) return t.skip('本机没有 ffmpeg，跳过真机混音')
   const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-bgm-noduck-'))
   try {
     const input = join(dir, 'in.mp4')

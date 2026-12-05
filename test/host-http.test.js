@@ -8,7 +8,7 @@ import { join } from 'node:path'
 // 本文件里的固定 IP 用例会起一个本地服务并直连它。Node 24 开着 NODE_USE_ENV_PROXY 时
 // http.request 也会走系统代理，请求到不了这个本地服务（表现为 502）。代理开关在进程启动时
 // 读取，运行时删环境变量无效，所以隔离放在 package.json 的 test 脚本里（env -u ...）。
-import { decodeMediaName, inspectReference, isPrivateAddress, parseJsonBody, requestPinnedReference } from '../src/host.js'
+import { decodeMediaName, defaultPublishCoverRef, inspectReference, isPrivateAddress, parseJsonBody, requestPinnedReference } from '../src/host.js'
 import { cancelTask, isTaskLocked, startTask } from '../src/jobs.js'
 
 // ---------------------------------------------------------------- 媒体名解码
@@ -258,6 +258,25 @@ test('跨进程任务锁：别的机器写的锁回退到 TTL，不按本机 pid
   })
 })
 
+test('跨进程任务锁：半写/空锁文件超过心跳窗口就自愈，不拖满 30 分钟', async () => {
+  await withTempHome(async home => {
+    const dir = join(home, 'sound-picture-desk', 'projects', 'bk_lock_partial')
+    await mkdir(dir, { recursive: true })
+    const lockFile = join(dir, '.task.lock')
+    // 模拟 openSync 成功、writeSync 失败（磁盘满/进程被杀）：盘上留下一个空锁
+    await writeFile(lockFile, '')
+    // 刚落下时先按占用处理，避开毫秒级的建锁竞态
+    assert.equal(isTaskLocked('bk_lock_partial'), true)
+    // 两个心跳（60 秒）还读不出内容，就不可能是竞态了，应当能接管
+    const old = new Date(Date.now() - 61 * 1000)
+    await utimes(lockFile, old, old)
+    assert.equal(isTaskLocked('bk_lock_partial'), false)
+    const task = startTask('bk_lock_partial', 'render', 1, async () => 'ok')
+    assert.equal(await task.promise.then(row => row.ok), true)
+    assert.equal(isTaskLocked('bk_lock_partial'), false)
+  })
+})
+
 test('任务收尾期间点停止：成功分支也返回已停止并释放锁', async () => {
   await withTempHome(async () => {
     let release
@@ -279,4 +298,27 @@ test('任务失败时也要释放跨进程锁', async () => {
     assert.deepEqual(await task.promise, { ok: false, error: '合成失败' })
     assert.equal(isTaskLocked('bk_fail'), false)
   })
+})
+
+test('发布封面默认底图：无图的 anchor 不能挡住已有成片封面', () => {
+  // 分镜图优先
+  assert.equal(defaultPublishCoverRef({
+    segments: [{ id: 's1', imagePath: 'images/s1.png' }],
+    anchors: [{ id: 'a1', candidates: ['anchors/a1.png'] }],
+    cover: { path: 'covers/old.png' },
+  }), 'segment:s1')
+  // 没有分镜图时，只挑真的有图的参考图
+  assert.equal(defaultPublishCoverRef({
+    segments: [],
+    anchors: [{ id: 'a1', approved: null, candidates: [] }, { id: 'a2', approved: 'anchors/a2.png' }],
+    cover: { path: 'covers/old.png' },
+  }), 'anchor:a2')
+  // 所有参考图都没图，退回已有成片封面，而不是返回必 400 的 anchor
+  assert.equal(defaultPublishCoverRef({
+    segments: [],
+    anchors: [{ id: 'a1', approved: null, candidates: [] }],
+    cover: { path: 'covers/old.png' },
+  }), 'covers/old.png')
+  // 什么都没有才返回空
+  assert.equal(defaultPublishCoverRef({ anchors: [{ id: 'a1' }] }), '')
 })

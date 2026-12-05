@@ -10,11 +10,36 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
 
-async function makeMp3(file) {
-  await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
-    '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame', '-b:a', '64k', file])
-  return (await readFile(file)).toString('base64')
+async function hasTool(bin) {
+  try {
+    await run(bin, ['-version'], { timeout: 15_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+let ffmpegReady
+async function requireFfmpeg(t) {
+  ffmpegReady ??= hasTool(FFMPEG)
+  if (await ffmpegReady) return true
+  t.skip('本机没有 ffmpeg，跳过真机夹具')
+  return false
+}
+
+async function makeMp3() {
+  // 私有临时目录：固定文件名会互相踩，残留的固定名还可能被预先放好的符号链接利用
+  const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-fixture-'))
+  try {
+    const file = join(dir, 'fixture.mp3')
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame', '-b:a', '64k', file])
+    return (await readFile(file)).toString('base64')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
 
 function fakeTtsServer(b64) {
@@ -40,14 +65,26 @@ function fakeTtsServer(b64) {
   return { server, stats }
 }
 
-test('配音按 2 路以上并发，并写回每段的 audioPath/audioSecs', { timeout: 90_000 }, async () => {
-  const mp3 = await makeMp3(join(tmpdir(), `fake-voice-${process.pid}.mp3`))
+test('配音按 2 路以上并发，并写回每段的 audioPath/audioSecs', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const mp3 = await makeMp3()
   const fake = fakeTtsServer(mp3)
   await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
   const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
 
-  const home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-voice-batch-'))
+  // 监听中的 server 必须先挂清理：后面任何一步抛错都不能把它留到进程退出，否则整套件会挂住
+  let server = null
+  let home = ''
   const saved = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME }
+  t.after(async () => {
+    if (server) await new Promise(resolve => server.close(resolve))
+    await new Promise(resolve => fake.server.close(resolve))
+    process.env.HOME = saved.HOME
+    process.env.DSH_HOME = saved.DSH_HOME
+    if (home) await rm(home, { recursive: true, force: true })
+  })
+
+  home = await mkdtemp(join(tmpdir(), 'sound-picture-desk-voice-batch-'))
   process.env.HOME = home
   process.env.DSH_HOME = home
   const root = join(home, 'sound-picture-desk')
@@ -97,30 +134,23 @@ test('配音按 2 路以上并发，并写回每段的 audioPath/audioSecs', { t
   }
   host.default.apply(ctx)
   assert.ok(handler)
-  const server = createServer((req, res) => handler(req, res))
+  server = createServer((req, res) => handler(req, res))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}/sound-picture-desk`
-  try {
-    const started = await fetch(base + '/tts', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: itemId }),
-    })
-    assert.equal(started.status, 200)
-    const { taskOf } = await import('../src/jobs.js')
-    const result = await taskOf(itemId).promise
-    assert.equal(result.ok, true, result.error)
-    assert.ok(fake.stats.maxActive >= 2, `应该并发配音，实际最大并发 ${fake.stats.maxActive}`)
-    assert.equal(fake.stats.requests, 4)
 
-    const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))
-    for (const seg of state.items[0].segments) {
-      assert.match(seg.audioPath, /^audio\/s00\d\.mp3$/)
-      assert.ok(seg.audioSecs > 0)
-    }
-  } finally {
-    await new Promise(resolve => server.close(resolve))
-    await new Promise(resolve => fake.server.close(resolve))
-    process.env.HOME = saved.HOME
-    process.env.DSH_HOME = saved.DSH_HOME
-    await rm(home, { recursive: true, force: true })
+  const started = await fetch(base + '/tts', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: itemId }),
+  })
+  assert.equal(started.status, 200)
+  const { taskOf } = await import('../src/jobs.js')
+  const result = await taskOf(itemId).promise
+  assert.equal(result.ok, true, result.error)
+  assert.ok(fake.stats.maxActive >= 2, `应该并发配音，实际最大并发 ${fake.stats.maxActive}`)
+  assert.equal(fake.stats.requests, 4)
+
+  const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))
+  for (const seg of state.items[0].segments) {
+    assert.match(seg.audioPath, /^audio\/s00\d\.mp3$/)
+    assert.ok(seg.audioSecs > 0)
   }
 })

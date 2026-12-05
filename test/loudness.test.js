@@ -19,7 +19,17 @@ function run(bin, args) {
   })
 }
 
+async function hasTool(bin) {
+  try {
+    await run(bin, ['-version'], { timeout: 15_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 test('normalizeLoudness 把 -20 dB 测试音拉到 -14 LUFS 附近', { timeout: 120_000 }, async t => {
+  if (!(await hasTool(FFMPEG))) return t.skip('本机没有 ffmpeg，跳过真机响度回归')
   const dir = await mkdtemp(join(tmpdir(), 'sound-picture-desk-loudness-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const input = join(dir, 'in.mp4')
