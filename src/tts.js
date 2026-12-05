@@ -22,9 +22,15 @@ export const MINIMAX_VOICES = [
   { id: 'audiobook_male_1', label: '男声有声书 1', note: '叙述腔，句子收得稳', language: 'zh' },
   { id: 'audiobook_male_2', label: '男声有声书 2', note: '比 1 更沉，适合正剧', language: 'zh' },
   { id: 'male-qn-jingying', label: '精英青年', note: '偏年轻的男声，节奏快', language: 'zh' },
+  { id: 'male-qn-qingse', label: '青涩青年', note: '男声，偏少年气，适合成长线', language: 'zh' },
+  { id: 'male-qn-daxuesheng', label: '青年大学生', note: '男声，干净，带一点讲解感', language: 'zh' },
   { id: 'male-qn-badao', label: '霸道青年', note: '低音足，压得住场面', language: 'zh' },
   { id: 'presenter_female', label: '女性主持人', note: '干净利落', language: 'zh' },
   { id: 'audiobook_female_1', label: '女声有声书 1', note: '温和叙述', language: 'zh' },
+  { id: 'audiobook_female_2', label: '女声有声书 2', note: '比 1 更沉，适合正剧', language: 'zh' },
+  { id: 'female-shaonv', label: '少女', note: '女声，偏轻，别拿来配严肃题材', language: 'zh' },
+  { id: 'female-chengshu', label: '成熟女性', note: '女声，稳，适合商业史', language: 'zh' },
+  { id: 'female-tianmei', label: '甜美女性', note: '女声，偏甜，适合轻内容', language: 'zh' },
   { id: 'female-yujie', label: '御姐', note: '偏低的女声，不甜', language: 'zh' },
 ]
 

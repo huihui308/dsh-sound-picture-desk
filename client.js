@@ -3360,9 +3360,21 @@ window.__ModuleLoader__.load({
       // 声线列表跟着服务商和项目语言走：MiMo 和 MiniMax 的 id 不通用
       const shotTrials = item.shotTrials ?? []
       const provider = settings.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
-      const voiceList = provider === 'minimax'
+      // 服务端音色表要重启才更新；这里先补一批已实测可用的 MiniMax 声线，重启后由服务端表去重
+      const MINIMAX_EXTRA = [
+        { id: 'male-qn-qingse', label: '青涩青年', note: '男声，偏少年气，适合成长线' },
+        { id: 'male-qn-daxuesheng', label: '青年大学生', note: '男声，干净，带一点讲解感' },
+        { id: 'audiobook_female_2', label: '女声有声书 2', note: '比 1 更沉，适合正剧' },
+        { id: 'female-shaonv', label: '少女', note: '女声，偏轻，别拿来配严肃题材' },
+        { id: 'female-chengshu', label: '成熟女性', note: '女声，稳，适合商业史' },
+        { id: 'female-tianmei', label: '甜美女性', note: '女声，偏甜，适合轻内容' },
+      ]
+      const baseVoices = provider === 'minimax'
         ? (item.language === 'en' ? (data.minimaxVoicesEn ?? []) : (data.minimaxVoices ?? []))
         : (item.language === 'en' ? (data.mimoVoicesEn ?? data.mimoVoices ?? []) : (data.mimoVoices ?? data.voices ?? []))
+      const voiceList = provider === 'minimax' && item.language !== 'en'
+        ? [...baseVoices, ...MINIMAX_EXTRA.filter(row => !baseVoices.some(hit => hit.id === row.id))]
+        : baseVoices
       const pickedLabel = voiceList.find(row => row.id === settings.voice)?.label ?? settings.voice
       const [loadingVoice, setLoadingVoice] = useState(null)
       const [error, setError] = useState(null)
@@ -3409,7 +3421,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sd-card-block' },
           h('div', { className: 'sd-block-title' }, '第一步：挑声音'),
           h('div', { className: 'sd-hint' },
-            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。${item.language === 'en' ? '英文项目建议用 MiniMax 英文声线。' : '推荐从「白桦」开始。'}`),
+            `用这期稿子的开头（约 15 秒）。点名字就选中并试听，没听过的现场生成，不用等全部。（当前是 ${provider === 'minimax' ? 'MiniMax' : 'MiMo'} 音色库）${item.language === 'en' ? '英文项目建议用 MiniMax 英文声线。' : provider === 'minimax' ? '历史题材推荐「男性主持人」「男声有声书 1」。' : '推荐从「白桦」开始。'}`),
 
           h('div', { className: 'sd-voices' },
             voiceList.map((row, index) => {
