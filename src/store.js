@@ -54,7 +54,8 @@ export const DEFAULT_SETTINGS = {
   // 响度归一：成片默认抬到 -14 LUFS，短视频和长解说都更接近平台播放电平
   normalizeAudio: true,
   kenBurns: false,
-  motion: 'none',
+  // 默认轮换运镜：静图最容易「每镜都往中心推」，一条 15 分钟的片子看到第三段就腻
+  motion: 'auto',
   grade: 'none',
   transition: 'none',
   // 片头标题卡默认开：成片第一帧就是标题，不至于直接进第一句台词

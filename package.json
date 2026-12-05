@@ -1,6 +1,6 @@
 {
   "name": "dsh-sound-picture-desk",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "private": true,
   "icon": "./icon.svg",
   "description": "声画工作台：一个主题或一本书，在面板里走完选题、写稿、定人物、配音、分镜、合成，产出 1080×1920 竖屏 mp4 与 SRT 字幕，并生成小红书 / X 发布包。写稿用 DSH 模型，旁白 MiMo/MiniMax，分镜接 OpenAI 兼容或本机生图；默认一句一镜（旁白仍按段合成，图与字幕按句），每句可单独重出；长解说体裁先搭 10 章大纲再逐章写，配角色锁、扁平解说与白板手绘风格。",

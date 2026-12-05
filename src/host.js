@@ -2705,6 +2705,8 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   }
   let done = 0
   let cursor = 0
+  // 运镜在段内按 seed 取：同一镜重渲还是同一种运动，不会这次推近下次横移
+  const motionMode = settings.motion || 'auto'
   // 本次渲染内是否发生过硬件→CPU 降级。不能只靠 encoders.js 的 30 分钟 TTL：
   // 长渲染跑到 TTL 过期后全局标记会变回 false，这一版镜头却真的混了两种编码。
   let encoderFallback = false
@@ -2751,7 +2753,8 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
               width: settings.width,
               height: settings.height,
               kenBurns: settings.kenBurns !== false,
-              motion: settings.motion || 'zoom-in',
+              motion: motionMode,
+              motionSeed: row.idx * 100 + i,
               grade: settings.grade || 'none',
               signal: inner.signal,
               onHardwareFallback: () => { encoderFallback = true },
@@ -2776,7 +2779,8 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
             width: settings.width,
             height: settings.height,
             kenBurns: settings.kenBurns !== false,
-            motion: settings.motion || 'zoom-in',
+            motion: motionMode,
+            motionSeed: row.idx * 100,
             grade: settings.grade || 'none',
             signal: inner.signal,
             onHardwareFallback: () => { encoderFallback = true },

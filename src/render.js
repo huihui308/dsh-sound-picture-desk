@@ -201,6 +201,60 @@ const GRADES = {
   film: 'eq=contrast=1.08:saturation=.9:gamma_r=1.03:gamma_b=1.02,vignette=PI/5',
 }
 
+// ------------------------------------------------------------------ 运镜
+//
+// 静图最怕「每一镜都从同一点慢慢推近」：看三条就腻。这里把运镜拆成
+// 推近/拉远/横移/上摇/下摇，再给一个 auto 让镜头之间轮换——同一张图
+// 换成横移，观感就从「PPT 翻页」变成「有人掌着机慢慢摇」。
+
+/** 运镜预设。auto 不是一种运动，是按镜头序号轮转；其余按镜头运动方向命名。 */
+export const MOTION_MODES = ['auto', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'tilt-up', 'tilt-down', 'none']
+
+/**
+ * auto 的轮换队列：推近占一半（纪录片最常见的运镜），横移次之，拉远与上摇各一次。
+ * 队列按「相邻两个不相同」排过：连着两镜做同一种运动，观众会觉得没换镜头。
+ */
+const AUTO_POOL = [
+  'zoom-in', 'pan-right', 'zoom-in', 'pan-left', 'zoom-in', 'tilt-up',
+  'zoom-out', 'zoom-in', 'pan-left', 'tilt-down', 'zoom-in', 'pan-right',
+]
+
+/** 横移/上摇固定放大倍数：倍数决定一镜能平移多少（输出宽度的 1-1/zoom）。 */
+const PAN_ZOOM = { 'pan-left': 1.18, 'pan-right': 1.18, 'tilt-up': 1.16, 'tilt-down': 1.16 }
+
+/**
+ * 把 auto 落成具体运镜。同一个 seed 永远得到同一种运镜，
+ * 所以重渲、续渲、换机器重跑不会把已经看过的镜头换成另一套运动。
+ */
+export function pickMotion(mode, seed = 0) {
+  const raw = mode == null || mode === '' ? 'auto' : String(mode)
+  if (raw !== 'auto') return MOTION_MODES.includes(raw) ? raw : 'zoom-in'
+  // 按序号取队列：相邻镜头一定换运镜，整片也不会退化成「每镜都推近」
+  const n = Math.abs(Math.trunc(Number(seed) || 0))
+  return AUTO_POOL[n % AUTO_POOL.length]
+}
+
+/**
+ * 横移/上摇的 zoompan 参数；不是这两种运镜时返回 null，调用方走原来的推拉。
+ * 匀速走完整段会「起停一顿」，所以用 cos 缓入缓出；固定倍数、只动取景框，
+ * 一镜只做一种运动——推和摇叠在一起反而像素材硬套模板。
+ */
+export function panZoompan(mode, count) {
+  const zoom = PAN_ZOOM[mode]
+  if (!zoom) return null
+  const span = Math.max(1, Math.round(Number(count) || 2) - 1)
+  const ease = `(1-cos(PI*on/${span}))/2`
+  const horizontal = mode === 'pan-left' || mode === 'pan-right'
+  // 横向用 iw、纵向用 ih 的余量；另一端固定在画面中线，不让取景框跑出图外
+  const maxSpan = horizontal ? '(iw-iw/zoom)' : '(ih-ih/zoom)'
+  const travel = `${maxSpan}*${ease}`
+  // pan-right = 镜头向右移（画面内容相对左移）；tilt-down = 镜头向下移
+  const offset = (mode === 'pan-right' || mode === 'tilt-down') ? travel : `${maxSpan}-${travel}`
+  const x = horizontal ? offset : 'iw/2-(iw/zoom/2)'
+  const y = horizontal ? 'ih/2-(ih/zoom/2)' : offset
+  return `z='${zoom.toFixed(3)}':x='${x}':y='${y}'`
+}
+
 /**
  * 全局 latch 让这版实际走 CPU，但缓存编码器仍是硬件：必须记账，
  * 否则 TTL 过期后拼接会误用 -c copy，成片混入两种编码流。
@@ -212,14 +266,15 @@ function noteGlobalCpuFallback(onHardwareFallback) {
   } catch {}
 }
 
-export async function renderShot({ image, audio, output, seconds, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
+export async function renderShot({ image, audio, output, seconds, width, height, kenBurns, motion, motionSeed = 0, grade, signal, onHardwareFallback }) {
   await resolveEncoder()
   const w = even(width)
   const h = even(height)
   const duration = segmentSpan(seconds)
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-framerate', '30', '-i', image, '-i', audio]
   // 运镜方向：默认推近；zoom-out 从 1.10 退回 1.0；none 完全静止
-  const mode = motion || (kenBurns === false ? 'none' : 'zoom-in')
+  // motion=auto 时按 seed 落成具体运镜；没传 seed 的旧调用一律从第 0 镜算起
+  const mode = pickMotion(motion || (kenBurns === false ? 'none' : 'zoom-in'), motionSeed)
   const gradeFilter = GRADES[grade] ?? null
 
   if (mode === 'none') {
@@ -237,10 +292,12 @@ export async function renderShot({ image, audio, output, seconds, width, height,
     const z = mode === 'zoom-out'
       ? `'if(eq(on,0),1.10,max(zoom-0.00022,1.001))'`
       : `'min(zoom+0.00022,1.10)'`
+    // 横移/上摇是固定倍数只动取景框；推拉才用上面那两条增量表达式
+    const move = panZoompan(mode, frames) || `z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`
     const vf = [
       `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase`,
       `crop=${w * 2}:${h * 2}`,
-      `zoompan=z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${w}x${h}:fps=30`,
+      `zoompan=${move}:d=${frames}:s=${w}x${h}:fps=30`,
       gradeFilter,
       'format=yuv420p',
     ].filter(Boolean).join(',')
@@ -301,12 +358,13 @@ export async function renderShot({ image, audio, output, seconds, width, height,
  * 一句一镜的单镜：只出画面，不带音轨。同段的多句先各自成片，拼好再整体套上段音频。
  * 时长按帧给，句界量化到整帧后不会和字幕差半帧。
  */
-export async function renderShotClip({ image, output, frames, width, height, kenBurns, motion, grade, signal, onHardwareFallback }) {
+export async function renderShotClip({ image, output, frames, width, height, kenBurns, motion, motionSeed = 0, grade, signal, onHardwareFallback }) {
   await resolveEncoder()
   const w = even(width)
   const h = even(height)
   const count = Math.max(2, Math.round(Number(frames) || 2))
-  const mode = motion || (kenBurns === false ? 'none' : 'zoom-in')
+  // motion=auto 时按 seed 落成具体运镜；没传 seed 的旧调用一律从第 0 镜算起
+  const mode = pickMotion(motion || (kenBurns === false ? 'none' : 'zoom-in'), motionSeed)
   const gradeFilter = GRADES[grade] ?? null
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-framerate', '30', '-i', image]
 
@@ -325,10 +383,12 @@ export async function renderShotClip({ image, output, frames, width, height, ken
     const z = mode === 'zoom-out'
       ? `'if(eq(on,0),${maxZoom.toFixed(4)},max(zoom-${inc.toFixed(7)},1.001))'`
       : `'min(zoom+${inc.toFixed(7)},${maxZoom.toFixed(4)})'`
+    // 短句也走同一套横移/上摇：固定倍数只动取景框，2 秒的镜头也不会「摇不起来」
+    const move = panZoompan(mode, count) || `z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`
     const vf = [
       `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase`,
       `crop=${w * 2}:${h * 2}`,
-      `zoompan=z=${z}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${count}:s=${w}x${h}:fps=30`,
+      `zoompan=${move}:d=${count}:s=${w}x${h}:fps=30`,
       gradeFilter,
       'format=yuv420p',
     ].filter(Boolean).join(',')
