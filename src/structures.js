@@ -292,7 +292,7 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
       title: String(row?.title ?? '').trim().slice(0, 40),
       seconds: Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(Number(row?.seconds) || 90))),
       beats: (Array.isArray(row?.beats) ? row.beats : [])
-        .map(beat => String(beat ?? '').trim().slice(0, 80))
+        .map(beat => String(beat ?? '').trim().slice(0, 160))
         .filter(Boolean)
         .slice(0, 5),
     }))
@@ -304,7 +304,7 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   // 冷开场独立于正片：2–4 个 beats，20–30 秒；模型没给就保持 null，老项目不受影响
   const rawCold = parsed?.coldOpen && typeof parsed.coldOpen === 'object' ? parsed.coldOpen : null
   const coldBeats = (Array.isArray(rawCold?.beats) ? rawCold.beats : [])
-    .map(beat => String(beat ?? '').trim().slice(0, 80))
+    .map(beat => String(beat ?? '').trim().slice(0, 160))
     .filter(Boolean)
     .slice(0, 4)
   const coldOpen = rawCold && coldBeats.length
@@ -322,7 +322,7 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   for (const row of chapters) {
     row.seconds = Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(row.seconds * scale)))
   }
-  const motif = String(parsed?.motif ?? '').trim().slice(0, 80)
+  const motif = String(parsed?.motif ?? '').trim().slice(0, 160)
   return {
     title: String(parsed?.title ?? '').trim().slice(0, 60),
     angle: String(parsed?.angle ?? '').trim().slice(0, 200),

@@ -925,6 +925,8 @@ async function startOutline(ctx, store, itemId, regenerate) {
     throw Object.assign(new Error('已经有大纲了；要重出请点「重新生成大纲」'), { status: 409 })
   }
   const settings = effectiveSettings(state, item)
+  // 大纲要遵守系列设定：brief 决定「讲到哪一年」，motif 决定贯穿意象。
+  const series = item.seriesId ? (state.series ?? []).find(s => s.id === item.seriesId) : null
   return startTask(itemId, 'outline', 1, async ({ report, signal }) => {
     report(0, '正在搭大纲…', 1)
     const { outline } = await generateOutline(ctx, {
@@ -935,6 +937,9 @@ async function startOutline(ctx, store, itemId, regenerate) {
       route: item.model ?? null,
       references: item.references ?? [],
       language: item.language === 'en' ? 'en' : 'zh',
+      seriesBrief: series?.brief ?? '',
+      seriesMotif: series?.motif ?? '',
+      now: new Date().toISOString().slice(0, 10),
       onProgress: ({ reasoning, text }) => {
         if (text > 0) report(0, `正在写大纲（已 ${text} 字，思考 ${reasoning} 字）`, 1)
         else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字）`, 1)

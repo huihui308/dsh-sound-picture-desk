@@ -287,11 +287,21 @@ export function buildOutlineSystem(language = 'zh', structure = 'entireHistory')
   return structureOf(structure).outlineSystem(language)
 }
 
-export function buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language = 'zh' }) {
+export function buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language = 'zh', seriesBrief = '', seriesMotif = '', now = '' }) {
   const lines = [
     language === 'en' ? `Topic: ${topic}` : `题材：${topic}`,
     `目标时长：${minutes} 分钟；分 ${chapterCount} 章。`,
   ]
+  // 系列设定必须进大纲 prompt：否则「从第一天讲到 2026」「一张桌子」只存在于系列里，大纲完全不知道。
+  if (seriesBrief) {
+    lines.push(language === 'en' ? `Series format (follow it strictly): ${seriesBrief}` : `系列格式（必须遵守）：${seriesBrief}`)
+  }
+  if (seriesMotif) {
+    lines.push(language === 'en' ? `Series through-line: ${seriesMotif} (use it in the outline too)` : `系列贯穿意象：${seriesMotif}（大纲里也要用它）`)
+  }
+  if (now) {
+    lines.push(language === 'en' ? `Today is ${now}. When the series spans up to today, the last chapter must reach this year.` : `今天是 ${now}。系列要求讲到今天时，最后一章必须落到这一年。`)
+  }
   if (references?.length) {
     lines.push('', '参考作品（学它们的选题角度、章节推进和开场钩子，不要照搬内容）：',
       ...references.map(ref => `- ${ref.title ? `${ref.title}｜` : ''}${ref.url}`))
@@ -392,14 +402,14 @@ export function packChapterSegments(text, seconds, language = 'zh') {
  * 只出大纲：不产生 segments，方便用户先改骨架再扩写。
  * 返回 { outline }。
  */
-export async function generateOutline(ctx, { topic, rawText, settings, signal, route, references, onProgress, language = 'zh' }) {
+export async function generateOutline(ctx, { topic, rawText, settings, signal, route, references, onProgress, language = 'zh', seriesBrief = '', seriesMotif = '', now = '' }) {
   const shape = structureOf(settings?.structure ?? 'entireHistory')
   const minutes = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(settings?.targetMinutes) || 18))
   const chapterCount = Math.max(shape.minChapters, Math.min(shape.maxChapters, Math.round(minutes * 0.65)))
   if (onProgress) onProgress({ reasoning: 0, text: 0, phase: 'outline' })
   const outlineCall = await callModel(ctx, {
     system: shape.outlineSystem(language),
-    user: buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language }),
+    user: buildOutlinePrompt({ topic, rawText, minutes, chapterCount, references, language, seriesBrief, seriesMotif, now }),
     maxTokens: 8000,
     signal,
     route,
