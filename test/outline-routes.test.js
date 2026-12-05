@@ -85,7 +85,7 @@ test('GET state：暴露结构列表', async () => {
   const res = await fetch(base + '/state')
   assert.equal(res.status, 200)
   const body = await res.json()
-  assert.deepEqual(body.structures.map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'povLadder'])
+  assert.deepEqual(body.structures.map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'companyHistory', 'povLadder'])
 })
 
 test('outline/save：按项目结构清洗并落盘', async () => {

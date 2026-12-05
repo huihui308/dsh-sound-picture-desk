@@ -13,7 +13,7 @@ import { request as httpsRequest } from 'node:https'
 
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, normalizeSeriesRow, stageOf } from './store.js'
 import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeLongScript, writeScript } from './script.js'
-import { normalizeStructuredOutline, structureList, structureOf } from './structures.js'
+import { STRUCTURES, normalizeStructuredOutline, structureList, structureOf } from './structures.js'
 import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, buildTranslateSystem, groupShotsIntoSegments, normalizeShotLines, normalizeTranslatedOutline } from './derive.js'
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
@@ -3872,6 +3872,8 @@ async function route(ctx, store, req, res) {
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
       const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
+      // 结构可以直接改：选题页与稿子页都靠它决定「编年」还是「论点」，不用重建项目
+      if (typeof patch.structure === 'string' && STRUCTURES[patch.structure]) clean.structure = patch.structure
       for (const key of allowed) {
         if (!(key in patch)) continue
         if (typeof DEFAULT_SETTINGS[key] === 'number') {

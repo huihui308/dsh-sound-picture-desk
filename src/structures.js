@@ -114,6 +114,27 @@ function povLadderOutline(language) {
 ${OUTPUT_JSON}`
 }
 
+const COMPANY_JSON = '{"title":"...","angle":"一句话说明这部片子在讲什么","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
+
+function companyHistoryOutline(language) {
+  return `你是公司纪录片编剧。这一次写「公司编年」：按时间顺序，把一家公司从成立讲到今天。
+
+给出一部片子的标题、一句话立意（平实说明这部片子讲了什么，不设悬念），和 8–13 章。每章要有：
+- title：写成「年份 + 这一阶段发生了什么」，例：「1999：湖畔花园的十八个人」「2003：淘宝出生」；必须按时间先后排序。
+- seconds：这一章讲多久，60–110 秒。
+- beats：3–5 个必须讲到的具体事实（年份、数字、人名、地点、动作）。
+
+结构硬要求：
+1. 按时间顺序推进，从公司成立那一年讲起；不要冷开场，不要先抛冲突，不要反问。
+2. 每章讲清一件事：那一年发生了什么、为什么这样做、后来付了什么代价；不设悬念、不向观众提问、不写「下一章」。
+3. 最后一章必须落到今年（当前年份）的最新状态，用当年的财报或数据收尾；材料里没有今年的数字，就写「到目前为止」的确定事实，绝不编。
+4. 只陈述事实与后果，不评价监管、不站队。
+5. 所有数字和专有名词必须真实；不确定就换成确定的说法。${langHint(language)}
+
+只输出 JSON，不要解释：
+${COMPANY_JSON}`
+}
+
 const CHAPTER_RULES = [
   '句数以 user prompt 给的字数/词数预算为准；每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。',
   '只写这一章 beats 里的具体事实；数字拿不准就写「大约」，不编精确值。',
@@ -123,8 +144,8 @@ const CHAPTER_RULES = [
   '每章另给 image：这一章最有代表性的一个画面，25–60 字，只写看得见的主体、动作、环境、光。',
 ]
 
-function chapterSystem(language, extraRules = []) {
-  const rules = [...CHAPTER_RULES, ...extraRules]
+function chapterSystem(language, extraRules = [], { noHook = false } = {}) {
+  const rules = [...CHAPTER_RULES, ...extraRules].filter(rule => !(noHook && rule.includes('留扣子')))
   const hint = language === 'en' ? '\n语言：全英文，短句，一句一个意思；不要中文式排比。' : ''
   return `你是长解说撰稿人。给你几章大纲，把每章写成可以直接念的旁白。
 
@@ -237,6 +258,28 @@ export const STRUCTURES = {
       const first = outline.chapters[0]
       if (first && !/[？?]|为什么|却|反而|不是/.test(`${first.title}${(first.beats ?? []).join('')}`)) {
         list.push('第 1 章没有看出反常识论点，论点驱动需要一个明确的靶子')
+      }
+      return list
+    },
+  },
+  companyHistory: {
+    id: 'companyHistory',
+    label: '公司编年',
+    note: '按年代讲完一家公司的来路，不设冷开场、不设悬念',
+    minChapters: 6,
+    maxChapters: 13,
+    minSeconds: 60,
+    maxSeconds: 120,
+    outlineSystem: companyHistoryOutline,
+    chapterSystem: language => chapterSystem(language, [
+      '这是公司编年，不是观点片：按年份与因果平铺直叙，不写反问句，不向听众提问。',
+      '每章结尾停在事实上，不留「下一章会怎样」的悬念。',
+    ], { noHook: true }),
+    warnings(outline, { minutes = 18 } = {}) {
+      const list = [...durationWarnings(outline.chapters, minutes), ...duplicateTitleWarnings(outline.chapters)]
+      const first = outline.chapters[0]
+      if (first && !/(19|20)\d{2}/.test(`${first.title}${(first.beats ?? []).join('')}`)) {
+        list.push('第 1 章没有出现年份，公司编年要从成立那一年讲起')
       }
       return list
     },

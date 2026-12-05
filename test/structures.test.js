@@ -13,8 +13,18 @@ test('structureOf：未知 id 落回 entireHistory', () => {
   assert.equal(structureOf(undefined).id, 'entireHistory')
 })
 
-test('structureList：五种历史长解说结构都暴露', () => {
-  assert.deepEqual(structureList().map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'povLadder'])
+test('structureList：历史长解说结构都暴露（含公司编年）', () => {
+  assert.deepEqual(structureList().map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'companyHistory', 'povLadder'])
+})
+
+test('公司编年：大纲不要求冷开场，章节规则不含「留扣子」', () => {
+  const shape = structureOf('companyHistory')
+  assert.equal(shape.label, '公司编年')
+  assert.ok(!shape.outlineSystem('zh').includes('"coldOpen"'))
+  assert.ok(shape.outlineSystem('zh').includes('不要冷开场'))
+  assert.ok(!shape.chapterSystem('zh').includes('留扣子'))
+  assert.ok(shape.outlineSystem('zh').includes('不设悬念'))
+  assert.ok(shape.chapterSystem('zh').includes('公司编年'))
 })
 
 test('normalizeStructuredOutline：entireHistory 保留章数并按目标重分配秒数', () => {

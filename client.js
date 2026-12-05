@@ -2040,6 +2040,7 @@ window.__ModuleLoader__.load({
       { id: 'dailyLife', label: '日常史', note: '某群人一天怎么过，章节是切面不是年代' },
       { id: 'thesis', label: '论点驱动', note: '先立论，再给证据、反驳与转折' },
       { id: 'povLadder', label: 'POV 阶梯', note: '同一个「你」的等级阶梯，一条贯穿意象' },
+      { id: 'companyHistory', label: '公司编年', note: '按年代讲完一家公司的来路，不设冷开场、不设悬念' },
     ]
 
     /** 这一页做完了没有。判定只认产物，不认用户点过什么。 */
@@ -2797,6 +2798,21 @@ window.__ModuleLoader__.load({
                 onChange: event => setMinutes(event.target.value),
                 onBlur: autoSave,
               })),
+            long ? h('div', { className: 'sd-field', style: { flex: '0 0 190px' } },
+              h('label', null, '叙事结构'),
+              h('select', {
+                className: 'sd-select', value: settings.structure ?? 'entireHistory',
+                onChange: async event => {
+                  try {
+                    await post('item-settings', { id: item.id, settings: { structure: event.target.value } })
+                    await onReload()
+                  } catch (err) {
+                    setError(err.message)
+                  }
+                },
+              }, (data.structures ?? DEFAULT_STRUCTURES).map(row => h('option', { key: row.id, value: row.id }, row.label))),
+              h('div', { className: 'sd-hint', style: { paddingTop: 5 } },
+                (data.structures ?? DEFAULT_STRUCTURES).find(row => row.id === (settings.structure ?? 'entireHistory'))?.note ?? '')) : null,
             h('div', { className: 'sd-field', style: { flex: 1 } },
               h('label', null, '写稿用哪个模型'),
               h(DropSelect, {
@@ -3290,6 +3306,23 @@ window.__ModuleLoader__.load({
       }
 
       return h(React.Fragment, null,
+        long ? h('div', { className: 'sd-card-block' },
+          h('div', { className: 'sd-row', style: { gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
+            h('div', { className: 'sd-block-title', style: { margin: 0, flex: '0 0 auto' } }, '叙事结构'),
+            h('select', {
+              className: 'sd-select', style: { maxWidth: 190 }, disabled: busy,
+              value: item.settings?.structure ?? item.outline?.structure ?? 'entireHistory',
+              onChange: async event => {
+                try {
+                  await post('item-settings', { id: item.id, settings: { structure: event.target.value } })
+                  await onReload()
+                } catch (err) {
+                  window.alert('切换结构失败：' + err.message)
+                }
+              },
+            }, (data.structures ?? DEFAULT_STRUCTURES).map(row => h('option', { key: row.id, value: row.id }, row.label))),
+            h('span', { className: 'sd-hint', style: { flex: 1 } },
+              '公司编年 = 按时间讲，不设冷开场与悬念；改完要重新生成大纲并扩写才生效'))) : null,
         long ? h(OutlineCard, { item, data, disabled: busy, onAction }) : null,
         item.counts.segments
           ? h('div', { className: 'sd-card-block' },
