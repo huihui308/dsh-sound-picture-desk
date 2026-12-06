@@ -153,25 +153,95 @@ export function buildIntroHtml({ title, subtitle, width, height, seconds = 3 }) 
  * 它依赖 npx 拉包，装不上就抛错，由调用方降级成「不做片头」。
  */
 export async function renderIntroCard({ title, subtitle, workDir, output, width, height, seconds = 3, signal }) {
+  const html = buildIntroHtml({ title, subtitle, width, height, seconds })
+  return renderCardVideo({ html, workDir, name: 'intro', output, width, height, signal })
+}
+
+/**
+ * 片尾卡：一部片子讲完，落一张「订阅 + 下一集」的卡片。
+ * 和片头共用 HyperFrames 那条渲染路径，只是文案、配色轻重不同。
+ */
+export function buildEndCardHtml({ title, eyebrow = '', subtitle = '', note = '', width = 1920, height = 1080, seconds = 4 }) {
   const w = even(width)
   const h = even(height)
-  const projectDir = join(workDir, 'intro')
+  const safeTitle = escapeHtml(title || '')
+  const safeEyebrow = escapeHtml(eyebrow || '')
+  const safeSub = escapeHtml(subtitle || '')
+  const safeNote = escapeHtml(note || '')
+  // 片尾标题常比片头长（「阿里巴巴 1999-2026」这种），按字数收字号，
+  // 宁可小一号也别让它换行到画外
+  const chars = [...String(title || '')].length
+  const titleSize = Math.round(w * (chars > 16 ? 0.05 : chars > 10 ? 0.066 : 0.086))
+  return `<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#0a0e14;width:${w}px;height:${h}px;overflow:hidden}
+  #stage{width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 46%, #171e29 0%, #0a0e14 72%);font-family:"Noto Serif CJK SC",serif}
+  #card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${Math.round(h * 0.02)}px}
+  .eyebrow{color:#7f8fa4;font-size:${Math.round(w * 0.014)}px;letter-spacing:${/\p{Script=Han}/u.test(String(eyebrow || '')) ? Math.round(w * 0.003) : Math.round(w * 0.007)}px;text-transform:uppercase;
+    opacity:0;animation:e-in .8s ease .1s forwards}
+  h1{color:#e9d6a9;font-size:${titleSize}px;line-height:1.22;margin:0;max-width:${Math.round(w * 0.84)}px;text-align:center;
+    letter-spacing:${Math.round(w * 0.002)}px;opacity:0;animation:t-in .9s ease-out .35s forwards}
+  .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#c9a961,transparent);
+    animation:r-in .9s ease-in-out .7s forwards}
+  p{color:#b7c4d4;font-size:${Math.round(w * 0.019)}px;line-height:1.6;margin:0;max-width:${Math.round(w * 0.72)}px;text-align:center;
+    letter-spacing:${Math.round(w * 0.003)}px;opacity:0;animation:s-in .8s ease .9s forwards}
+  .note{color:#66788f;font-size:${Math.round(w * 0.013)}px;letter-spacing:${Math.round(w * 0.004)}px;opacity:0;
+    animation:s-in .8s ease 1.15s forwards}
+  @keyframes e-in{to{opacity:1}}
+  @keyframes t-in{to{opacity:1;transform:translateY(-4px)}}
+  @keyframes r-in{to{width:${Math.round(w * 0.24)}px}}
+  @keyframes s-in{to{opacity:1}}
+  /* 和片头一样：靠不可见动画把片长撑到目标秒数 */
+  #pad{position:absolute;inset:0;pointer-events:none;animation:pad ${seconds}s linear forwards}
+  @keyframes pad{from{opacity:.001}to{opacity:.001}}
+</style></head>
+<body>
+<div id="stage" data-composition-id="endcard" data-start="0" data-width="${w}" data-height="${h}">
+  <div id="pad"></div>
+  <div id="card" class="clip" data-start="0" data-duration="${seconds}" data-track-index="0">
+    ${safeEyebrow ? `<div class="eyebrow">${safeEyebrow}</div>` : ''}
+    <h1>${safeTitle}</h1>
+    <div class="rule"></div>
+    ${safeSub ? `<p>${safeSub}</p>` : ''}
+    ${safeNote ? `<div class="note">${safeNote}</div>` : ''}
+  </div>
+</div>
+</body></html>`
+}
+
+/**
+ * 片尾卡的视频文件。失败由调用方降级成「不做片尾」，不阻断成片。
+ */
+export async function renderEndCard({ title, eyebrow, subtitle, note, workDir, output, width, height, seconds = 4, signal }) {
+  const html = buildEndCardHtml({ title, eyebrow, subtitle, note, width, height, seconds })
+  return renderCardVideo({ html, workDir, name: 'endcard', output, width, height, signal })
+}
+
+/**
+ * 卡片类画面（片头、片尾）共用的一条路：HTML → HyperFrames → 补静音轨、统一编码参数。
+ * 抽出来是因为两边的参数必须完全一致，复制一遍迟早改漏一边，拼不上。
+ */
+async function renderCardVideo({ html, workDir, name, output, width, height, signal }) {
+  const w = even(width)
+  const h = even(height)
+  const projectDir = join(workDir, name)
   const compDir = join(projectDir, 'compositions')
   await mkdir(compDir, { recursive: true })
-  const html = buildIntroHtml({ title, subtitle, width, height, seconds })
-  await writeFile(join(compDir, 'intro.html'), html, 'utf8')
-  const raw = join(workDir, 'intro-raw.mp4')
+  await writeFile(join(compDir, `${name}.html`), html, 'utf8')
+  const raw = join(workDir, `${name}-raw.mp4`)
   try {
     await new Promise((resolve, reject) => {
       execFile('npx', ['--yes', '--prefer-offline', HYPERFRAMES, 'render',
         // 尺寸由 composition 的 data-width/height 决定，--resolution 只吃预设名，不要传
-        '--composition', 'compositions/intro.html', '--output', raw],
+        '--composition', `compositions/${name}.html`, '--output', raw],
         // signal 必须传给 npx：用户点停止时不能让它继续在后台渲染
         { timeout: 240_000, cwd: projectDir, maxBuffer: 16 * 1024 * 1024, signal },
         err => (err ? reject(new Error(`HyperFrames 渲染失败：${String(err.message).slice(0, 200)}`)) : resolve()))
     })
     // 统一编码参数，才能和主片直接拼接
-    // 片头本身没有音轨，补一条静音，才能和主片无缝拼接
+    // 卡片本身没有音轨，补一条静音，才能和主片无缝拼接
     await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
       '-i', raw,
       '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
@@ -180,7 +250,7 @@ export async function renderIntroCard({ title, subtitle, workDir, output, width,
       '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
       '-movflags', '+faststart', output], { signal })
   } finally {
-    // 成功失败都清理中间文件，别把 intro-raw.mp4 留在 work 目录里
+    // 成功失败都清理中间文件，别把 xxx-raw.mp4 留在 work 目录里
     await rm(raw, { force: true }).catch(() => {})
   }
   return output

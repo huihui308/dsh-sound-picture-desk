@@ -19,7 +19,7 @@ const CANDIDATES = [
   {
     id: 'h264_nvenc',
     label: 'NVIDIA NVENC',
-    args: ['-c:v', 'h264_nvenc', '-preset', 'p6', '-cq', '19'],
+    args: ['-c:v', 'h264_nvenc', '-preset', 'p6', '-cq', '19', '-b:v', '8M', '-maxrate', '12M', '-bufsize', '16M'],
     platform: 'any',
   },
   {
@@ -36,10 +36,13 @@ const CANDIDATES = [
   },
 ]
 
+// 扁平矢量插画最怕两件事：渐变背景的色带，和粗描边的毛边。
+// crf 16 + tune animation（加大去块、保留锐利边缘）比默认 18 明显干净，
+// 代价是码率从 ~2.4 Mbps 涨到 4–7 Mbps —— 对上平台的推荐上传码率。
 const CPU = {
   id: 'libx264',
   label: 'CPU（x264）',
-  args: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'],
+  args: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-tune', 'animation'],
   platform: 'any',
   hardware: false,
 }

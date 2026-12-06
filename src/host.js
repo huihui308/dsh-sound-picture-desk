@@ -19,12 +19,12 @@ import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './images.js'
-import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
+import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
-import { splitSentences } from './sentences.js'
-import { chapterTimeline, planCuts } from './timing.js'
+import { splitBeats } from './sentences.js'
+import { chapterTimeline, formatTimestamp, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
 import { cancelTask, isBusy, isTaskLocked, publicTask, startTask } from './jobs.js'
 import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, countVariant, formatDuration, normalizeTargets, platformsForItem, sanitizeVariant, validateCopy, validateVideo, variantIsEmpty } from './publish/rules.js'
@@ -1368,6 +1368,16 @@ function introSubtitle(angle, max = 26) {
 /** 封面作为成片第一帧的时长，发布章节时间轴也要算进去。 */
 const COVER_SECONDS = 0.8
 
+/** 片尾卡时长。只加在长解说/横屏后面，竖屏短片不加。 */
+const END_CARD_SECONDS = 4
+
+/** 片尾卡的 CTA 文案：一句话，说清下一步做什么，不喊口号。 */
+function endCardCta(language) {
+  return language === 'en'
+    ? 'Subscribe — the next one starts from scratch.'
+    : '订阅一下，下一集从零开始讲。'
+}
+
 /** 背景音乐目录：用户把 mp3/m4a/wav/ogg/flac 丢进来，项目里按文件名选。 */
 const BGM_EXT = new Set(['.mp3', '.m4a', '.wav', '.ogg', '.flac'])
 
@@ -1599,12 +1609,18 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
   })
   const only = new Set(Array.isArray(onlyIds) ? onlyIds : [])
   const requested = []
+  // 语言决定「拍」的上限：中文按字、英文按词；字幕换行宽度也跟着它走
+  const lang = item.language === 'en' ? 'en' : 'zh'
   for (const seg of item.segments ?? []) {
     if (only.size && !only.has(seg.id)) continue
-    const sentences = splitSentences(seg.text)
+    // 一句一镜的「句」= 4–5 秒能讲完的一拍；只按句号切会让一张图硬扛六秒
+    const sentences = splitBeats(seg.text, { language: lang })
     if (!sentences.length) continue
-    // 已经按同样句子切过：保留（图还在，不用重画）；force 时强制重切
-    if (!force && (seg.shots ?? []).length && seg.shots.map(shot => shot.text).join('') === sentences.join('')) continue
+    // 已经按同样拍法切过：保留（图还在，不用重画）；force 时强制重切
+    const oldShots = Array.isArray(seg.shots) ? seg.shots : []
+    const joined = oldShots.map(shot => shot.text).join('')
+    const sameCut = oldShots.length === sentences.length && joined === sentences.join('')
+    if (!force && sameCut) continue
     requested.push({ seg, sentences })
   }
   if (!requested.length) return { segments: 0, shots: 0 }
@@ -2890,6 +2906,40 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
     }
   }
 
+  // 片尾卡：讲完再落一张订阅卡。只加在长解说/横屏上——竖屏短片多四秒都是浪费。
+  // 放在字幕时间轴之前算，是因为它只往后接，不影响片头位移。
+  const wantsEndCard = settings.endCard !== false && (settings.width > settings.height || settings.format === 'long')
+  if (wantsEndCard) {
+    report(offset + done, '正在渲染片尾卡…')
+    const endFile = join(dirs.work, 'endcard.mp4')
+    try {
+      await renderEndCard({
+        title: item.title,
+        eyebrow: item.language === 'en' ? 'THE END' : '本集完',
+        subtitle: endCardCta(item.language),
+        workDir: dirs.work,
+        output: endFile,
+        width: settings.width,
+        height: settings.height,
+        seconds: END_CARD_SECONDS,
+        signal,
+      })
+      const withEnd = join(dirs.renders, 'video-with-end.mp4')
+      await concatShots([plain, endFile], dirs.work, withEnd, { signal, forceReencode: encoderFallback })
+      await rm(plain, { force: true }).catch(() => {})
+      await copyFile(withEnd, plain)
+      await rm(withEnd, { force: true }).catch(() => {})
+    } catch (err) {
+      // 和片头一样：取消不许被吞，渲染失败只记一笔、片子照发
+      if (signal.aborted) throw err
+      await store.mutate(draft => {
+        const target = findItem(draft, itemId)
+        target.log.push({ at: new Date().toISOString(), text: `片尾跳过：${String(err.message).slice(0, 80)}` })
+        return null
+      })
+    }
+  }
+
   // 字幕时间轴必须和成片对齐：转场会缩短全片、片头会让全片后移
   const hasFade = settings.transition && settings.transition !== 'none'
   const timelineOpts = {
@@ -2912,6 +2962,13 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   await writeFile(assFile, buildAss(subsSegments, {
     width: settings.width, height: settings.height, ...timelineOpts,
   }), 'utf8')
+  // 章节时间戳直接落在 renders/ 里：贴进 YouTube 描述就是章节，不用再去发布页复制。
+  // 没章节（短视频）就不写，避免留一个空文件冒充产物。
+  const chapterRows = chapterTimeline(item.segments, item.outline, { overlap: timelineOpts.overlap, offset: timelineOpts.offset })
+  if (chapterRows.length) {
+    const lines = chapterRows.map(row => `${formatTimestamp(row.start)} ${row.title}`)
+    await writeFile(join(dirs.renders, 'chapters.txt'), `${lines.join('\n')}\n`, 'utf8')
+  }
 
   let finalPath = plain
   if (settings.burnSubtitles) {
@@ -3010,6 +3067,24 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
     target.updatedAt = new Date().toISOString()
     return null
   })
+  // 封面顺手补齐：成片一出来就有可用的缩略图/竖版封面，不用再回发布页点一次。
+  // 只在缺图时补，不覆盖手调过的；失败只记日志，绝不影响成片。
+  try {
+    const publish = await store.readPublish(itemId)
+    report(offset + done, '正在生成封面…')
+    if (settings.width > settings.height) {
+      if (!publish.coverYoutube?.path) await makeYouTubeCover(store, itemId, {})
+    } else if (!publish.cover?.path) {
+      await makePublishCover(store, itemId, {})
+    }
+  } catch (err) {
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      target.log.push({ at: new Date().toISOString(), text: `封面跳过：${String(err.message).slice(0, 80)}` })
+      return null
+    }).catch(() => {})
+  }
+
   report(offset + done, '合成完成')
   return { path: rel, secs }
 }
@@ -3870,7 +3945,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
+      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'endCard', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       // 结构可以直接改：选题页与稿子页都靠它决定「编年」还是「论点」，不用重建项目
       if (typeof patch.structure === 'string' && STRUCTURES[patch.structure]) clean.structure = patch.structure

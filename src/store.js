@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS = {
   theme: 'warm',
   renderWorkers: 0,
   coverInVideo: true,
+  // 片尾卡：长解说/横屏默认在正片后接一张订阅卡；竖屏短片不加
+  endCard: true,
   width: 1080,
   height: 1920,
   imageWidth: 1152,

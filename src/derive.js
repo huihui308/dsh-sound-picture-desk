@@ -6,11 +6,22 @@ const TARGET_LABEL = { zh: '中文', en: 'English' }
 
 export function buildTranslateSystem(language) {
   const target = TARGET_LABEL[language] ?? TARGET_LABEL.zh
-  return `你是长解说的本地化编辑。把用户给的这份大纲翻译成${target}。
+  // 直译会把「马云 / 蔡崇信 / 50 万元」原样搬到英文里：英语观众看到 Ma Yun、
+  // 还要自己算汇率，听起来像译文而不是本地节目。这里是「本地化改写」，不是逐字翻译。
+  const localize = language === 'en'
+    ? `
+本地化硬要求（不是逐字翻译）：
+1. 人名用英语世界通行的写法：马云 → Jack Ma、蔡崇信 → Joseph Tsai、张勇 → Daniel Zhang、孙正义 → Masayoshi Son、杨致远 → Jerry Yang；没有通行写法的中国人名用拼音（Zhang San），第一次出现时补一句身份（Alibaba's first CEO）。
+2. 金额换成英语观众能直接理解的口径：保留人民币原值并给美元换算，例「RMB 5.4 billion (about USD 760 million)」；年份、倍数、员工数按原值写，不要换单位。
+3. 机构、产品、法规用官方英文名：淘宝 → Taobao、天猫 → Tmall、支付宝 → Alipay、双 11 → Double 11 / Singles' Day、中国供应商 → Gold Supplier。
+4. 不要保留中文语序和四字短语的直译；一句话讲一件事，beats 写成能被念出来的短句。
+5. 章节名保持「具体事件/阶段」，不要翻译成空泛的「Background」。`
+    : ''
+  return `你是长解说的本地化编辑。把用户给的这份大纲本地化成${target}。
 硬要求：
-1. 保持章节数量、顺序、每章秒数、每条 beat 的数量完全不变；只翻译，不增删事实。
+1. 保持章节数量、顺序、每章秒数、每条 beat 的数量完全不变；事实不增删，措辞按目标语言的表达重写。
 2. 章节名保持「具体事件/阶段」，不要翻译成空泛的「背景介绍」。
-3. 如果源大纲有 coldOpen，也要翻译它；秒数与 beat 数量保持不变。没有就不要凭空加。
+3. 如果源大纲有 coldOpen，也要本地化它；秒数与 beat 数量保持不变。没有就不要凭空加。${localize}
 4. 只输出 JSON，不要解释：
 {"title":"...","angle":"...","coldOpen":{"title":"...","seconds":25,"beats":["...","..."]},"chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}`
 }
@@ -79,7 +90,7 @@ export function buildShotWriteSystem(language) {
 1. 每一镜恰好一句，数量与镜头数完全一致；不许合并、拆分或跳过镜头。
 2. 不是翻译源语言稿：按${target}的节奏重写，只写这一镜能画出来的内容。
 3. 事实只取自这一章的 beats；不新增事实、不编数字。
-4. 中文每句 18–28 个汉字；英文每句 10–16 个词；目标时长 3–8 秒。
+4. 中文每句 14–24 个汉字；英文每句 8–13 个词；念出来 3–5 秒（英文按 150–160 wpm 的节奏写，别写成一口气念不完的长句）。
 5. 句子之间靠事实推进，不写「接下来」「让我们看看」这类过场话。
 6. 只输出 JSON，不要解释：
 {"lines":[{"shotIdx":0,"text":"这一镜的旁白"}]}

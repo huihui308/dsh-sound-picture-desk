@@ -132,13 +132,16 @@ export const SENTENCE_SHOT_SYSTEM = `你是纪录片分镜师，也是生图提�
    - environment：地点、时间、两三件关键陈设
    - foreground：前景遮挡或压边（没有就留空）
    - light：主光类型（窗光/火光/月光/阴天）+ 方向 + 色温 + 明暗比 + 暗部还看得见什么
-4. 竖屏构图，主体偏中上，画面下部留给字幕；不要写任何文字、招牌、印章、字幕。
+4. 竖屏构图，主体偏中上，四周留出空间；不要写任何文字、招牌、印章、字幕。
 5. 不写风格词（电影感、胶片、画风），风格由程序追加；不写"氛围紧张"这类情绪词，写让人感到紧张的具体东西。
 6. 评论句、判断句没有可拍的东西时，画它指向的事实或后果，不要硬堆空镜。
 7. 时代细节用形状写：军装形制、帽型、绑腿、武器形制；不要用朝代名代替。
 8. 人数与动作要写具体："只有一人"、"共三人"；不要用否定句去消除人。
 9. 旁白里点名的人、地点、物件，提示词沿用原名（班超、鄯善王、洛阳），不要改写成"一名男子""某个王城"。
 10. 不要自行添加旁白没写到的现代物件（拉链、手表、眼镜、电线、塑料、水泥）；只有旁白明确写到才画。时代场面优先用皮革、铁、木、麻、丝绸这些材料写。
+11. 每一条都必须有人或物在做一件可辨认的动作；禁止无信息帧：空房间、空白纸、空白屏幕、空盒子、只剩一块色块或一个图标、人物静止站着看向画面外。主体（至少一个人，或一件正在被操作的器物）占画面高度不少于三分之一。
+12. 不许把旁白里的句子、金额、年份当招牌/字幕/界面文字画进画面：生图模型画字就是乱码方块。要表现「屏幕上出现了什么」，就画人正看着一块发光的屏幕、或手指点在屏幕上，文字留给后期。
+13. 每段第 1 句用全景/远景交代空间（输入里标了【本段首镜】）；相邻两句不许同景别同机位，整段至少有一次景别跨度（全景 ↔ 特写）。
 
 只输出 JSON，不要解释：
 {"segments":[{"idx":0,"prompts":[{"frame":"景别+机位+主体占比","subject":"人物外貌与定格姿态","environment":"地点、时间、陈设","foreground":"前景遮挡","light":"光源方向与色温"}]}]}`
@@ -165,7 +168,7 @@ export function visualAnchorDesc(desc) {
  * 画幅短语 → 中文构图句。
  * 以前只分横/竖两档，4:3、1:1、21:9 都会被写成「横屏 16:9」，和实际请求尺寸打架。
  */
-export function framingPhrase(aspect = '', burnSubtitles = true) {
+export function framingPhrase(aspect = '', burnSubtitles = false) {
   const text = String(aspect ?? '').toLowerCase()
   const ratio = (text.match(/\d+:\d+/) || [])[0] || ''
   const withRatio = ratio ? ` ${ratio} ` : ''
@@ -248,7 +251,7 @@ export function buildSentenceShotSystem(options = {}) {
       aspect || (horizontal ? 'wide 16:9 cinematic framing' : 'vertical 9:16 composition'),
       burnSubtitles,
     )
-    text = text.replace('竖屏构图，主体偏中上，画面下部留给字幕', target)
+    text = text.replace('竖屏构图，主体偏中上，四周留出空间', target)
   }
   const lock = String(character ?? '').trim().slice(0, 400)
   if (lock) {
@@ -278,7 +281,9 @@ export function buildSentenceShotSystem(options = {}) {
 export function buildSentenceBatchPrompt(segments, { previous = '' } = {}) {
   const body = (segments ?? []).map((row, index) => {
     const lines = [`【第 ${index} 段】整段：${String(row.text ?? '').trim()}`]
-    ;(row.sentences ?? []).forEach((sentence, i) => lines.push(`[${i}] ${sentence}`))
+    ;(row.sentences ?? []).forEach((sentence, i) => lines.push(
+      i === 0 ? `[0] ${sentence}　【本段首镜：全景/远景，交代空间】` : `[${i}] ${sentence}`,
+    ))
     return lines.join('\n')
   }).join('\n\n')
   const carry = String(previous ?? '').trim()

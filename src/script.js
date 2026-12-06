@@ -2,7 +2,7 @@
 import { callModel, extractJson } from './llm.js'
 import { newId } from './store.js'
 import { splitSentences } from './sentences.js'
-import { LONG_FORM, normalizeStructuredOutline, structureOf } from './structures.js'
+import { LONG_FORM, buildColdOpenRepairPrompt, buildColdOpenRepairSystem, normalizeColdOpen, normalizeStructuredOutline, structureOf } from './structures.js'
 
 export { LONG_FORM }
 
@@ -418,7 +418,35 @@ export async function generateOutline(ctx, { topic, rawText, settings, signal, r
   })
   const outline = normalizeStructuredOutline(extractJson(outlineCall.text), { structure: shape.id, minutes, language })
   if (!outline.title) outline.title = String(topic).slice(0, 60)
+  // 冷开场是成片前 30 秒唯一的钩子位：模型漏了就必须当场补，
+  // 不能只写一条 warning 往下走——正片会直接从第一章平铺直叙开始。
+  if (!outline.coldOpen) {
+    outline.coldOpen = await repairColdOpen(ctx, outline, { topic, route, signal, language, onProgress })
+    if (outline.coldOpen) outline.warnings = outline.warnings.filter(row => !row.startsWith('大纲没有冷开场'))
+  }
   return { outline }
+}
+
+/**
+ * 补写漏掉的冷开场。
+ * 只调一次；模型又漏了就返回 null，让调用方保留 warning（不阻断出稿，但用户能看见）。
+ */
+async function repairColdOpen(ctx, outline, { topic, route, signal, language = 'zh', onProgress = null } = {}) {
+  try {
+    const call = await callModel(ctx, {
+      system: buildColdOpenRepairSystem(language),
+      user: buildColdOpenRepairPrompt({ outline, topic }),
+      maxTokens: 1200,
+      signal,
+      route,
+      // 和大纲同一档：补冷开场也是「定调」的活，不用最低档
+      reasoningPreference: 'quality',
+      onProgress,
+    })
+    return normalizeColdOpen(extractJson(call.text), language)
+  } catch {
+    return null
+  }
 }
 
 /** 按已有大纲分批扩写，每章按句打包成段。返回结构和 writeScript 一样。 */

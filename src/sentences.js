@@ -76,17 +76,22 @@ export function splitSentences(text) {
       picked.push(tail)
     }
   }
-  // 整段没有句末标点：按逗号/分号切一次，避免"一句"变成 80 字的一整段
-  if (picked.length <= 1) {
+  // 整段只有一句、且压根没有句末标点：按逗号/分号切成小段，避免"一句"变成 100 多字。
+  // 注意两点：① 有一句落单但带句号时不要在这里切（否则会把正常的一句话拆碎）；
+  // ② 千分位逗号（500,000）不是句内停顿，交给 splitClauses 里的数字判断。
+  if (picked.length === 1) {
     const body = picked[0] ?? source
-    if (body.length > 48) {
-      const parts = body.split(/(?<=[，,；;：:])\s*/).map(part => part.trim()).filter(Boolean)
+    const hasSentenceEnd = /[。！？.!?…]/.test(body.replace(/\d\.\d/g, ''))
+    if (!hasSentenceEnd && body.length > 48) {
+      const parts = splitClauses(body)
       if (parts.length > 1) {
-        // 把太短的碎片并到前一块，别切出"他。"这种一两个字的一镜
+        const en = /^[\x20-\x7E]+$/.test(body)
+        const glue = en ? ' ' : ''
+        // 太短的碎片并到前一块，别切出"他。"这种一两个字的镜头
         const merged = []
         for (const part of parts) {
           if (merged.length && (merged[merged.length - 1].length < 8 || part.length < 8)) {
-            merged[merged.length - 1] += part
+            merged[merged.length - 1] += glue + part
           } else {
             merged.push(part)
           }
@@ -96,4 +101,87 @@ export function splitSentences(text) {
     }
   }
   return picked
+}
+
+/** 分句内部的停顿标点：一句太长时在这里断成「一拍」。 */
+const CLAUSE_MARKS = '，、；：,;:'
+
+/**
+ * 把一句拆成逗号级的小块；标点跟着前一块，前后不留空格。
+ * 只按标点切，不改写一个字：拼回去必须和原句逐字相同。
+ */
+export function splitClauses(sentence) {
+  const source = String(sentence ?? '')
+  const out = []
+  let buffer = ''
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]
+    buffer += ch
+    if (!CLAUSE_MARKS.includes(ch)) continue
+    // 数字里的千分位（500,000 / 1,200）不是句内停顿
+    if (ch === ',' && /[0-9]/.test(source[i - 1] ?? '') && /[0-9]/.test(source[i + 1] ?? '')) continue
+    out.push(buffer)
+    buffer = ''
+  }
+  if (buffer.trim()) out.push(buffer)
+  const cleaned = out.map((piece, index) => {
+    const text = piece.replace(/\s+$/, '')
+    return index === 0 ? text.replace(/^\s+/, '') : text.replace(/^\s+/, '')
+  }).filter(Boolean)
+  return cleaned.length ? cleaned : [String(sentence ?? '').trim()]
+}
+
+/**
+ * 分镜用的「拍」：先按句号切，再把过长的句子按逗号切成 4–5 秒能讲完的小块。
+ *
+ * 之前只用 splitSentences：一句平均 34 个汉字 ≈ 6.4 秒，一张图硬扛六秒，
+ * 观众看到的节奏就是「图不动、字幕换两次」。切成逗号级小块后，
+ * 句子数≈镜头数，时间轴按字数比例分配，画面才跟得上旁白。
+ *
+ * @param {string} text 一段旁白
+ * @param {{language?: 'zh'|'en', maxLength?: number}} [options] 每拍上限：中文按字，英文按词
+ * @returns {string[]} 拍；join(英文用空格/中文空串) 后与原句一致
+ */
+export function splitBeats(text, { language = 'zh', maxLength } = {}) {
+  const en = language === 'en'
+  const glue = en ? ' ' : ''
+  const limit = Number(maxLength) > 0 ? Number(maxLength) : (en ? 13 : 24)
+  const measure = en
+    ? value => String(value).trim().split(/\s+/).filter(Boolean).length
+    : value => String(value).replace(/\s+/g, '').length
+  // 太短的碎片不单独占一镜：中文 8 字以下、英文 4 词以下并回相邻块（只在同一句内，不跨句）
+  const minLength = en ? 4 : 8
+  const beats = []
+  for (const sentence of splitSentences(text)) {
+    const clean = sentence.trim()
+    if (!clean) continue
+    if (measure(clean) <= limit) {
+      beats.push(clean)
+      continue
+    }
+    const parts = []
+    let current = ''
+    for (const piece of splitClauses(clean)) {
+      const next = current ? `${current}${glue}${piece}` : piece
+      if (current && measure(next) > limit) {
+        parts.push(current)
+        current = piece
+      } else {
+        current = next
+      }
+    }
+    if (current) parts.push(current)
+    if (parts.length > 1) {
+      while (parts.length > 1 && measure(parts[parts.length - 1]) < minLength) {
+        const tail = parts.pop()
+        parts[parts.length - 1] = `${parts[parts.length - 1]}${glue}${tail}`
+      }
+      while (parts.length > 1 && measure(parts[0]) < minLength) {
+        const head = parts.shift()
+        parts[0] = `${head}${glue}${parts[0]}`
+      }
+    }
+    beats.push(...parts)
+  }
+  return beats
 }

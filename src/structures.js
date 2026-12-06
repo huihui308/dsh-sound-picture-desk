@@ -15,11 +15,17 @@ function langHint(language) {
   return language === 'en' ? '\n语言：全英文，给英语观众听；历史名词用通行英文写法。' : ''
 }
 
-/** 冷开场是独立于正片的 20–30 秒钩子，五种结构都要给。 */
+/**
+ * 冷开场与标题公式。冷开场是独立于正片的 20–30 秒钩子，**每种结构都必须给**——
+ * 之前写成「可选」，公司编年还专门禁掉，结果大纲里 coldOpen 为 null，
+ * 成片直接从第一章平铺直叙开场，前 8 秒没有钩子。
+ */
 function coldOpenHint(language) {
   return language === 'en'
-    ? '\n冷开场（coldOpen）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。'
-    : '\n冷开场（coldOpen）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。'
+    ? '\n冷开场（coldOpen，必填）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/具体数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。没有 coldOpen 的 JSON 视为不合格。'
+      + '\n标题按平台公式写：The ENTIRE History of <主体> in <分钟数> Minutes（例：The ENTIRE History of Alibaba in 16 Minutes）。'
+    : '\n冷开场（coldOpen，必填）：另给 2–4 个 beats、20–30 秒，第一句就是钩子（反常识结论/具体数字/把「你」丢进现场）；不要把它混进 chapters，也不要写成背景介绍。没有 coldOpen 的 JSON 视为不合格。'
+      + '\n标题按平台公式写：<主体>的整个历史，<分钟数> 分钟讲完（例：阿里巴巴的整个历史，16 分钟讲完）。'
 }
 
 function entireHistoryOutline(language) {
@@ -114,7 +120,7 @@ function povLadderOutline(language) {
 ${OUTPUT_JSON}`
 }
 
-const COMPANY_JSON = '{"title":"...","angle":"一句话说明这部片子在讲什么","chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
+const COMPANY_JSON = '{"title":"...","angle":"一句话说明这部片子在讲什么","coldOpen":{"title":"...","seconds":25,"beats":["...","..."]},"chapters":[{"title":"...","seconds":90,"beats":["...","..."]}]}'
 
 function companyHistoryOutline(language) {
   return `你是公司纪录片编剧。这一次写「公司编年」：按时间顺序，把一家公司从成立讲到今天。
@@ -122,21 +128,21 @@ function companyHistoryOutline(language) {
 给出一部片子的标题、一句话立意（平实说明这部片子讲了什么，不设悬念），和 8–13 章。每章要有：
 - title：写成「年份 + 这一阶段发生了什么」，例：「1999：湖畔花园的十八个人」「2003：淘宝出生」；必须按时间先后排序。
 - seconds：这一章讲多久，60–110 秒。
-- beats：3–5 个必须讲到的具体事实（年份、数字、人名、地点、动作）。
+- beats：3–5 个必须讲到的具体事实（年份、数字、人名、地点、动作）；其中至少 2 条是有主体的动作（谁在对谁做什么），不要整章只有年份和数字。
 
 结构硬要求：
-1. 按时间顺序推进，从公司成立那一年讲起；不要冷开场，不要先抛冲突，不要反问。
+1. 按时间顺序推进，从公司成立那一年讲起；正片不设悬念、不写反问，但冷开场必须给（见下），它不参与正片时间线。
 2. 每章讲清一件事：那一年发生了什么、为什么这样做、后来付了什么代价；不设悬念、不向观众提问、不写「下一章」。
 3. 最后一章必须落到今年（当前年份）的最新状态，用当年的财报或数据收尾；材料里没有今年的数字，就写「到目前为止」的确定事实，绝不编。
 4. 只陈述事实与后果，不评价监管、不站队。
-5. 所有数字和专有名词必须真实；不确定就换成确定的说法。${langHint(language)}
+5. 所有数字和专有名词必须真实；不确定就换成确定的说法。${coldOpenHint(language)}${langHint(language)}
 
 只输出 JSON，不要解释：
 ${COMPANY_JSON}`
 }
 
 const CHAPTER_RULES = [
-  '句数以 user prompt 给的字数/词数预算为准；每句 18–30 个汉字（英文 10–16 词），用句号收尾。一句一个画面，句子就是后面的分镜单位。',
+  '句数以 user prompt 给的字数/词数预算为准；每句 14–24 个汉字（英文 8–13 词），念出来 3–5 秒，用句号收尾。一句一个画面，句子就是后面的分镜单位——句子超过 24 字会被切成两拍、多配一张图，所以尽量一句话只装一件事。',
   '只写这一章 beats 里的具体事实；数字拿不准就写「大约」，不编精确值。',
   '句子之间靠事实推进，禁止「接下来」「让我们看看」「话虽如此」这类过场话。',
   '每章最后一句留扣子，指向下一章要回答的问题。',
@@ -265,7 +271,7 @@ export const STRUCTURES = {
   companyHistory: {
     id: 'companyHistory',
     label: '公司编年',
-    note: '按年代讲完一家公司的来路，不设冷开场、不设悬念',
+    note: '按年代讲完一家公司的来路，正片平铺直叙、冷开场负责钩子',
     minChapters: 6,
     maxChapters: 13,
     minSeconds: 60,
@@ -327,6 +333,55 @@ export function structureList() {
   }))
 }
 
+/** 冷开场清洗：模型偶尔给 null 或只有标题，这里统一成 2–4 条 beats、20–30 秒。 */
+export function normalizeColdOpen(parsed, language = 'zh') {
+  const raw = parsed?.coldOpen && typeof parsed.coldOpen === 'object' ? parsed.coldOpen : null
+  const beats = (Array.isArray(raw?.beats) ? raw.beats : [])
+    .map(beat => String(beat ?? '').trim().slice(0, 160))
+    .filter(Boolean)
+    .slice(0, 4)
+  if (!beats.length) return null
+  return {
+    title: String(raw.title ?? '').trim().slice(0, 40) || (language === 'en' ? 'Cold Open' : '冷开场'),
+    seconds: Math.max(20, Math.min(30, Math.round(Number(raw.seconds) || 25))),
+    beats,
+  }
+}
+
+/** 标题是否用了平台公式（英文 The ENTIRE History of X in N Minutes / 中文 …的整个历史，N 分钟讲完）。 */
+export function titleFollowsFormula(title, language = 'zh') {
+  const text = String(title ?? '')
+  return language === 'en'
+    ? /\bin\s*\d+\s*Minutes\b/i.test(text) || /entire history/i.test(text)
+    : /分钟/.test(text) || /整个历史/.test(text)
+}
+
+/** 大纲漏了冷开场时的补写 prompt：只让它写钩子，不重写章节。 */
+export function buildColdOpenRepairSystem(language = 'zh') {
+  const hint = language === 'en'
+    ? '\nLanguage: English. 40–70 words, short punchy sentences.'
+    : ''
+  return `你是长解说撰稿人。这份大纲漏了冷开场，现在只补它，不动章节。${hint}
+
+规则：
+1. 2–4 条 beats，中文 80–120 字（英文 40–70 词），念出来约 20–30 秒。
+2. 第一句就是钩子：反常识结论、具体数字，或直接把「你」丢进现场；不要「很久以前」「今天讲讲」。
+3. 只能用大纲里已有的事实与数字；不编新数字。
+4. 最后一句留扣子，把听众带进第 1 章。
+5. 只输出 JSON：{"coldOpen":{"title":"...","seconds":25,"beats":["...","..."]}}`
+}
+
+export function buildColdOpenRepairPrompt({ outline, topic }) {
+  return JSON.stringify({
+    topic: topic ?? '',
+    title: outline?.title ?? '',
+    angle: outline?.angle ?? '',
+    firstChapter: (outline?.chapters ?? [])[0] ?? null,
+    alreadyWritten: (outline?.chapters ?? []).slice(0, 2).map(row => row.title),
+  })
+}
+
+
 export function normalizeStructuredOutline(parsed, { structure = 'entireHistory', minutes = 18, language = 'zh' } = {}) {
   const shape = structureOf(structure)
   const raw = Array.isArray(parsed?.chapters) ? parsed.chapters : []
@@ -344,19 +399,8 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   if (chapters.length < shape.minChapters) {
     throw new Error(`大纲只给了 ${chapters.length} 章，至少要 ${shape.minChapters} 章才撑得起长解说，重试一次`)
   }
-  // 冷开场独立于正片：2–4 个 beats，20–30 秒；模型没给就保持 null，老项目不受影响
-  const rawCold = parsed?.coldOpen && typeof parsed.coldOpen === 'object' ? parsed.coldOpen : null
-  const coldBeats = (Array.isArray(rawCold?.beats) ? rawCold.beats : [])
-    .map(beat => String(beat ?? '').trim().slice(0, 160))
-    .filter(Boolean)
-    .slice(0, 4)
-  const coldOpen = rawCold && coldBeats.length
-    ? {
-      title: String(rawCold.title ?? '').trim().slice(0, 40) || (language === 'en' ? 'Cold Open' : '冷开场'),
-      seconds: Math.max(20, Math.min(30, Math.round(Number(rawCold.seconds) || 25))),
-      beats: coldBeats,
-    }
-    : null
+  // 冷开场独立于正片：2–4 个 beats，20–30 秒
+  const coldOpen = normalizeColdOpen(parsed, language)
   const want = Math.max(LONG_FORM.minMinutes, Math.min(LONG_FORM.maxMinutes, Number(minutes) || 18)) * 60
   // 正片只分配「目标 - 冷开场」，整片总长仍接近目标
   const chapterWant = Math.max(60, want - (coldOpen?.seconds ?? 0))
@@ -366,14 +410,22 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
     row.seconds = Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(row.seconds * scale)))
   }
   const motif = String(parsed?.motif ?? '').trim().slice(0, 160)
+  const title = String(parsed?.title ?? '').trim().slice(0, 60)
+  const warnings = shape.warnings({ chapters, motif }, { minutes, language })
+  if (!coldOpen) warnings.unshift('大纲没有冷开场（coldOpen）：前 30 秒会平铺直叙，应该在扩写前补一条钩子')
+  if (title && !titleFollowsFormula(title, language)) {
+    warnings.push(language === 'en'
+      ? `标题不是平台公式：建议写成「The ENTIRE History of … in N Minutes」（现在是「${title}」）`
+      : `标题不是平台公式：建议写成「… 的整个历史，N 分钟讲完」（现在是「${title}」）`)
+  }
   return {
-    title: String(parsed?.title ?? '').trim().slice(0, 60),
+    title,
     angle: String(parsed?.angle ?? '').trim().slice(0, 200),
     motif,
     coldOpen,
     structure: shape.id,
     chapters,
-    warnings: shape.warnings({ chapters, motif }, { minutes, language }),
+    warnings,
     generatedAt: new Date().toISOString(),
   }
 }

@@ -17,14 +17,32 @@ test('structureList：历史长解说结构都暴露（含公司编年）', () =
   assert.deepEqual(structureList().map(row => row.id), ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'companyHistory', 'povLadder'])
 })
 
-test('公司编年：大纲不要求冷开场，章节规则不含「留扣子」', () => {
+test('公司编年：正片不设悬念，但大纲必须给冷开场', () => {
   const shape = structureOf('companyHistory')
   assert.equal(shape.label, '公司编年')
-  assert.ok(!shape.outlineSystem('zh').includes('"coldOpen"'))
-  assert.ok(shape.outlineSystem('zh').includes('不要冷开场'))
+  // 2026-12-06：公司编年曾经明确禁止冷开场，导致成片前 30 秒平铺直叙；现在必填
+  assert.ok(shape.outlineSystem('zh').includes('"coldOpen"'))
+  assert.ok(shape.outlineSystem('zh').includes('冷开场（coldOpen，必填）'))
+  assert.ok(!shape.outlineSystem('zh').includes('不要冷开场'))
+  assert.ok(shape.outlineSystem('en').includes('The ENTIRE History of'))
   assert.ok(!shape.chapterSystem('zh').includes('留扣子'))
   assert.ok(shape.outlineSystem('zh').includes('不设悬念'))
   assert.ok(shape.chapterSystem('zh').includes('公司编年'))
+})
+
+test('所有结构都给冷开场：五种结构的 system prompt 都含必填说明', () => {
+  for (const id of ['entireHistory', 'ordeal', 'dailyLife', 'thesis', 'companyHistory', 'povLadder']) {
+    const system = structureOf(id).outlineSystem('zh')
+    assert.ok(system.includes('冷开场（coldOpen，必填）'), `${id} 缺冷开场要求`)
+    assert.ok(system.includes('分钟讲完'), `${id} 缺标题公式`)
+  }
+})
+
+test('normalizeStructuredOutline：漏冷开场时给出警告而不是静默', () => {
+  const outline = normalizeStructuredOutline({ title: '阿里巴巴的整个历史，16 分钟讲完', chapters: chapters(10) }, { structure: 'companyHistory', minutes: 16 })
+  assert.equal(outline.coldOpen, null)
+  assert.ok(outline.warnings.some(row => row.includes('没有冷开场')))
+  assert.ok(!outline.warnings.some(row => row.includes('标题不是平台公式')))
 })
 
 test('normalizeStructuredOutline：entireHistory 保留章数并按目标重分配秒数', () => {
