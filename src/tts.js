@@ -2,6 +2,32 @@
 // 音频以 base64 从 message.audio.data 返回。
 // 顺序即推荐顺序：旁白要的是沉稳、有叙述感的嗓子，男声排前面，女声留作可选项。
 // 用户实际听过之后的偏好由项目设置记住，不会因为这里的顺序变化而被覆盖。
+
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+
+/** 年份逐位读：1999 → 一九九九，2026 → 二零二六。 */
+function spokenYear(year) {
+  return String(year).split('').map(ch => CN_DIGITS[Number(ch)] ?? ch).join('')
+}
+
+/**
+ * 中文旁白朗读前的文本规范化（只影响 TTS 输入，不改稿子和字幕）：
+ * - 四位年份逐位读，避免 TTS 念成「一千九百九十九年」；
+ * - B2B / C2C / O2O 的 2 念成英文 to；
+ * - 非年份的四位数（金额、人数）保持原样，仍按正常数字读。
+ */
+export function normalizeChineseSpeech(text) {
+  let out = String(text ?? '')
+  // B2B / C2C / O2O / P2P：字母夹 2 → 英文 to
+  out = out.replace(/([A-Za-z])2([A-Za-z])/g, '$1 to $2')
+  // 年份范围：1999–2026 / 1999 到 2026 → 一九九九到二零二六
+  out = out.replace(/((?:19|20)\d{2})\s*[-–—~至到]\s*((?:19|20)\d{2})/g,
+    (_, a, b) => `${spokenYear(a)}到${spokenYear(b)}`)
+  // 单个年份：1999 年 / 2027 财年 / 1990 年代；只吃数字后的空白，保留「年」
+  out = out.replace(/((?:19|20)\d{2})\s*(?=年|财年|年代)/g, (_, year) => spokenYear(year))
+  return out
+}
+
 const VOICES = [
   { id: '白桦', label: '白桦', note: '男声，沉稳，讲历史最稳' },
   { id: '苏打', label: '苏打', note: '男声，偏年轻，节奏轻快' },
@@ -186,7 +212,9 @@ async function synthesizeMinimax({ endpoint, model, key, voice, content, signal,
  */
 export async function synthesize({ endpoint, model, key, voice, text, signal, language = 'zh', provider = 'mimo', groupId = '' }) {
   if (!key) throw new Error('还没有配置音频密钥，去设置里填一次')
-  const content = String(text ?? '').trim()
+  const rawText = String(text ?? '').trim()
+  // 中文年份 / B2B 这类读法只改 TTS 输入，稿子和字幕仍保留原字
+  const content = language === 'en' ? rawText : normalizeChineseSpeech(rawText)
   if (!content) throw new Error('这一段没有文字，无法合成')
   if (provider === 'minimax') {
     return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language })

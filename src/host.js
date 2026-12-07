@@ -20,7 +20,7 @@ import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, build
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
-import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './images.js'
+import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel, withCompleteChinaMap } from './images.js'
 import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, planShotSlices, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
@@ -2199,7 +2199,7 @@ export async function startImages(ctx, store, secrets, itemId, onlyIds, note, { 
           throw new Error(`第 ${seg.idx + 1} 段第 ${shot.idx + 1} 句提示词不可用（${issues.join('、')}），先补切再出图`)
         }
       }
-      const base = String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200)
+      const base = withCompleteChinaMap(String(shot?.prompt || seg.imagePrompt || seg.text || '').slice(0, 1200))
       // 一句一镜的新提示词已经自包含人物外貌，只补一张定稿短卡，不再追加整段设定
       const compact = STRUCTURED_SENTENCE_PROMPT.test(base)
       const hint = anchorHint(item, base, { compact })

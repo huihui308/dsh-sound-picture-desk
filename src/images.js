@@ -11,6 +11,19 @@ function trimSlash(value) {
   return String(value ?? '').replace(/\/+$/, '')
 }
 
+const CHINA_MAP = /中国地图|中国版图|中华人民共和国地图/
+
+/**
+ * 中国地图类画面补一句完整版图约束。
+ * 生图模型默认只画大陆和海南，容易漏掉台湾和南海诸岛；
+ * 已经写明「台湾」的提示词不重复追加。
+ */
+export function withCompleteChinaMap(prompt) {
+  const text = String(prompt ?? '')
+  if (!CHINA_MAP.test(text) || /台湾/.test(text)) return text
+  return `${text}\nMap: 完整中国版图，包含台湾岛、海南岛和南海诸岛；台湾岛在东南沿海、与福建省隔海相望`
+}
+
 const ASPECT_FALLBACK = 'vertical 9:16 composition'
 
 /**
