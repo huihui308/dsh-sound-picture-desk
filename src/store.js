@@ -46,8 +46,10 @@ export const DEFAULT_SETTINGS = {
   imageHeight: 2048,
   // 定稿人物图当生图参考：只在本机端点生效（平台通道走纯文生图），每镜最多 1 张
   anchorRefs: true,
-  // 风格板：按画风一张无人物参考图，生图时挂在参考图第一位；路径为空时自动找 assets/style-sheets
-  styleSheet: true,
+  // 风格板：按画风一张无人物参考图，生图时挂在参考图第一位。
+  // 默认关：实测参考图里的几何/色块会被模型当场景元素重复画进分镜；
+  // 需要时在项目设置里显式打开（或直接给 styleRef）。
+  styleSheet: false,
   styleRef: '',
   // 一句一镜：出图前把每段按句切开；老项目没有这个字段时仍按段出图
   shotMode: 'segment',

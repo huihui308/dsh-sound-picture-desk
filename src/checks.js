@@ -212,6 +212,13 @@ export function runChecks(item, settings = {}) {
     }
   }
 
+  // 长解说只有旁白会显得干；点赞的参考片通常全程有一条低音量音乐床。
+  if (isLong && !String(settings?.bgm ?? '').trim()) {
+    push('info', 'no-bgm', '长解说没有背景音乐',
+      '整片只有旁白，和参考片比会显得干；音乐床能托住长段的节奏。',
+      { hint: '把 mp3 放到 $DSH_HOME/sound-picture-desk/assets/bgm/，在设置里选一条，旁白会自动压低音乐。' })
+  }
+
   // ── 标题 ────────────────────────────────────────────────────────────────
   if (title) {
     const length = chars(title)

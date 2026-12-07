@@ -46,6 +46,20 @@ test('长解说大纲没有冷开场：体检给一条建议', () => {
   assert.equal(result.ok, true)
 })
 
+test('长解说没有 BGM：体检给一条建议；选了 BGM 就不报', () => {
+  const base = {
+    format: 'long',
+    settings: { format: 'long', segmentSeconds: 90 },
+    outline: { coldOpen: { title: '冷开场', seconds: 25, beats: ['hook'] }, chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }] },
+    segments: [],
+  }
+  const dry = runChecks(item(base), { format: 'long', segmentSeconds: 90 })
+  assert.ok(codes(dry).includes('no-bgm'), JSON.stringify(codes(dry)))
+
+  const withBgm = runChecks(item(base), { format: 'long', segmentSeconds: 90, bgm: 'warm.mp3' })
+  assert.ok(!codes(withBgm).includes('no-bgm'), JSON.stringify(codes(withBgm)))
+})
+
 test('派生项目的 4 镜 TTS 段按镜头预算算，不再每段误报超短', () => {
   const shots = Array.from({ length: 4 }, (_, i) => ({ id: `shot_${i}`, imagePath: `images/s001-${i + 1}.png` }))
   const result = runChecks(item({

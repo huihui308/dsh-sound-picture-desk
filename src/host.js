@@ -358,7 +358,8 @@ function platformsFor(item) {
  */
 function effectiveSettings(state, item) {
   const merged = { ...settingsFor(state), ...(item?.settings && typeof item.settings === 'object' ? item.settings : {}) }
-  // 画风有风格板时自动挂上；项目可以显式给 styleRef 覆盖，或关掉 styleSheet。
+  // 风格板默认关：参考图里的几何/色块会被模型当场景元素重复画进分镜。
+  // 项目显式打开 styleSheet，或直接给 styleRef 时才挂。
   if (merged.styleSheet !== false && !String(merged.styleRef ?? '').trim()) {
     const file = styleSheetPath(merged.visualStyle)
     if (file && existsSync(file)) merged.styleRef = file
@@ -2097,7 +2098,7 @@ export function imageNameFor(seg, shot) {
     : `${prefix}.png`
 }
 
-async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
+export async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const settings = effectiveSettings(state, item)

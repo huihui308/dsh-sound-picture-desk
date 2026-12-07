@@ -54,9 +54,9 @@ export const VISUAL_STYLES = {
     label: '扁平解说',
     aspectless: true,
     suffix:
-      'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
+      'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, warm cream paper background, brick red and deep navy as the main accent colours, mustard yellow used sparingly, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
     lock:
-      'Style lock: flat 2D explainer cartoon; simple geometric shapes; one uniform bold dark outline; flat unshaded colour fills; no gradients, no shading, no texture, no realism.',
+      'Style lock: flat 2D explainer cartoon; simple geometric shapes; one uniform bold dark outline; flat unshaded colour fills; warm cream background with brick red, deep navy and mustard yellow accents; no gradients, no shading, no texture, no realism.',
   },
   // 2026-12-03 点赞里的白板手绘（Soozify / Life Made Better 那一类）：
   // 暖白纸、粗黑马克笔、圆头火柴人；背景有一层单色蜡笔擦痕，场景靠几笔桌柜和地线站住。
@@ -399,31 +399,37 @@ export function buildChapterExpandPrompt({ chapters, current, topic, previousTai
 async function repairShortChapterRows(ctx, rows, chapters, {
   topic, previousTail, language = 'zh', signal, route, onProgress, system,
 }) {
-  const short = rows.filter(row => {
-    const budget = chapterChars(chapters[row.idx]?.seconds, language)
-    return chapterLength(row.text, language) < budget * 0.7
-  })
-  if (!short.length) return rows
-  const retryChapters = short.map(row => chapters[row.idx])
-  const current = short.map(row => ({ text: row.text }))
-  const call = await callModel(ctx, {
-    system,
-    user: buildChapterExpandPrompt({ chapters: retryChapters, current, topic, previousTail, language }),
-    maxTokens: Math.min(24000, 2000 + retryChapters.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
-    signal,
-    route,
-    reasoningPreference: 'quality',
-    onProgress,
-  })
-  const expanded = normalizeChapterExpand(extractJson(call.text), retryChapters)
-  const better = new Map()
-  for (const row of expanded) {
-    const original = short[row.idx]
-    if (!original) continue
-    if (chapterLength(row.text, language) > chapterLength(original.text, language)) better.set(original.idx, row)
+  let current = rows
+  // 半章直接进配音的返工成本最高：先补到预算 80%，还短就再补一轮。
+  for (let pass = 0; pass < 2; pass += 1) {
+    const short = current.filter(row => {
+      const budget = chapterChars(chapters[row.idx]?.seconds, language)
+      return chapterLength(row.text, language) < budget * 0.8
+    })
+    if (!short.length) break
+    const retryChapters = short.map(row => chapters[row.idx])
+    const shortRows = short.map(row => ({ text: row.text }))
+    const call = await callModel(ctx, {
+      system,
+      user: buildChapterExpandPrompt({ chapters: retryChapters, current: shortRows, topic, previousTail, language }),
+      maxTokens: Math.min(24000, 2000 + retryChapters.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
+      signal,
+      route,
+      reasoningPreference: 'quality',
+      onProgress,
+    })
+    const expanded = normalizeChapterExpand(extractJson(call.text), retryChapters)
+    const better = new Map()
+    for (const row of expanded) {
+      const original = short[row.idx]
+      if (!original) continue
+      if (chapterLength(row.text, language) > chapterLength(original.text, language)) better.set(original.idx, row)
+    }
+    // 模型这一轮没写长：再问一次也不会更好，直接保留现状
+    if (!better.size) break
+    current = current.map(row => (better.has(row.idx) ? { ...row, ...better.get(row.idx) } : row))
   }
-  if (!better.size) return rows
-  return rows.map(row => (better.has(row.idx) ? { ...row, ...better.get(row.idx) } : row))
+  return current
 }
 
 export function normalizeChapterExpand(parsed, chapters) {
