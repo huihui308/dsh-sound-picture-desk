@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChapterBatchPrompt, buildOutlinePrompt, buildOutlineSystem, chapterChars, expandOutline, generateOutline, normalizeOutline, packChapterSegments, userPrompt, writeLongScript } from '../src/script.js'
+import { buildChapterBatchPrompt, buildOutlinePrompt, buildOutlineSystem, chapterChars, expandOutline, generateOutline, normalizeOutline, packChapterSegments, userPrompt, writeColdOpenSegment, writeLongScript } from '../src/script.js'
 
 const outlineJson = JSON.stringify({
   title: '整个日本史',
@@ -176,6 +176,48 @@ test('expandOutline：冷开场先写，段落标冷开场标题并排在正片�
   assert.ok(result.segments.slice(1).every(row => row.chapter !== '开场'), '冷开场只应出现在最前面')
 })
 
+test('writeColdOpenSegment：已有冷开场 beats 时只写旁白，不碰正片', async () => {
+  const ctx = fakeCtx([JSON.stringify({
+    chapters: [{ idx: 0, text: '2021 年 4 月，一张 182.28 亿元的罚单落下。二十二年后，再看那张罚单。', image: '一张罚单压在桌上' }],
+  })])
+  const outline = normalizeOutline({
+    title: '阿里巴巴',
+    coldOpen: { title: '罚单', seconds: 25, beats: ['2021 年 4 月罚单 182.28 亿元', '这是当时中国反垄断最大罚单'] },
+    chapters: Array.from({ length: 8 }, (_, i) => ({ title: `第 ${i + 1} 章`, seconds: 90, beats: ['事实一'] })),
+  }, { minutes: 12 })
+  const result = await writeColdOpenSegment(ctx, outline, { topic: '阿里巴巴', language: 'zh' })
+  assert.equal(result.chapter.title, '罚单')
+  assert.match(result.text, /182\.28/)
+  assert.equal(result.outline.coldOpen.title, '罚单')
+  assert.equal(ctx.calls.length, 1, '已有 beats 时不该再生成大纲')
+  const prompt = ctx.requests[0].messages[0].content[0].text
+  assert.match(prompt, /182\.28/)
+})
+
+test('writeColdOpenSegment：大纲缺冷开场时先补 beats，再写旁白', async () => {
+  const repair = JSON.stringify({ coldOpen: { title: '罚单', seconds: 25, beats: ['182.28 亿元罚单', '十八个人在公寓'] } })
+  const narration = JSON.stringify({ chapters: [{ idx: 0, text: '先说那张 182.28 亿元的罚单。', image: '' }] })
+  const ctx = fakeCtx([repair, narration])
+  const outline = normalizeOutline({
+    title: '阿里巴巴',
+    chapters: Array.from({ length: 8 }, (_, i) => ({ title: `第 ${i + 1} 章`, seconds: 90, beats: ['事实一'] })),
+  }, { minutes: 12 })
+  const result = await writeColdOpenSegment(ctx, outline, { topic: '阿里巴巴', language: 'zh' })
+  assert.ok(result.outline.coldOpen, '补出来的 coldOpen 要写回大纲')
+  assert.match(result.text, /182\.28/)
+  assert.equal(ctx.calls.length, 2)
+})
+
+test('writeColdOpenSegment：模型返回空正文时报错，不静默插一段空旁白', async () => {
+  const ctx = fakeCtx([JSON.stringify({ chapters: [] })])
+  const outline = normalizeOutline({
+    title: '阿里巴巴',
+    coldOpen: { title: '罚单', seconds: 25, beats: ['182.28 亿元罚单'] },
+    chapters: Array.from({ length: 8 }, (_, i) => ({ title: `第 ${i + 1} 章`, seconds: 90, beats: ['事实一'] })),
+  }, { minutes: 12 })
+  await assert.rejects(() => writeColdOpenSegment(ctx, outline, { topic: '阿里巴巴', language: 'zh' }), /冷开场没写出来/)
+})
+
 test('buildOutlineSystem：可以按结构切换', () => {
   assert.match(buildOutlineSystem('zh', 'entireHistory'), /通史|时间线|10–13 章/)
   assert.match(buildOutlineSystem('zh', 'ordeal'), /第二人称/)
@@ -190,6 +232,22 @@ function threeChapterOutline() {
     chapters: [1, 2, 3].map(i => ({ title: `第 ${i} 章`, seconds: 90, beats: ['事实一', '事实二'] })),
   }
 }
+
+test('expandOutline：章节明显短于预算时补写一次，不把半章当完整稿', async () => {
+  const short = JSON.stringify({ chapters: [0, 1, 2].map(idx => ({ idx, text: '只有一句话。', image: '' })) })
+  const long = JSON.stringify({ chapters: [0, 1, 2].map(idx => ({ idx, text: longChapterText, image: '' })) })
+  const ctx = fakeCtx([short, long])
+  const outline = {
+    title: '测试',
+    chapters: [1, 2, 3].map(i => ({ title: `第 ${i} 章`, seconds: 90, beats: ['事实一', '事实二'] })),
+  }
+  const result = await expandOutline(ctx, outline, { topic: '测试', language: 'zh', lengthGate: true })
+  assert.equal(ctx.calls.length, 2, '短章应补问一次')
+  assert.ok(result.segments[0].text.length > 300, '最终应使用补写后的长稿')
+  const retryPrompt = ctx.requests[1].messages[0].content[0].text
+  assert.match(retryPrompt, /第 1 章/)
+  assert.match(retryPrompt, /补写|扩写/)
+})
 
 test('expandOutline：模型漏写章节时补问一次，不静默丢章', async () => {
   const partial = JSON.stringify({

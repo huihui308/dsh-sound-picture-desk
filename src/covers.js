@@ -1,0 +1,286 @@
+import { execFile } from 'node:child_process'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const YEAR_RANGE = /((?:19|20)\d{2})\s*(?:-|–|—|~|至|to)\s*((?:19|20)\d{2})/i
+const EMPTY_FRAME = /空无一人|无人|没有人|空旷|empty/i
+const PERSON = /马云|人物|男子|女子|女孩|男孩|士兵|老人|青年|记者|主持人|person|man|woman|boy|girl|soldier|narrator/i
+const ACTION = /站|走|坐|握|画|看|写|拿|推|递|指|转身|正在|holding|standing|walking|writing|pointing|drawing/i
+const CLOSE = /近景|特写|close|medium/i
+const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
+const CJK_FONT = process.env.PICTURE_DESK_FONT || process.env.STORY_DESK_FONT || '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'
+const LATIN_FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+
+function clampText(text, max, language) {
+  const chars = [...text]
+  if (chars.length <= max) return text
+  if (language === 'en') {
+    const words = text.split(/\s+/)
+    const kept = []
+    for (const word of words) {
+      const next = [...kept, word].join(' ')
+      if ([...next].length > max - 1) break
+      kept.push(word)
+    }
+    return `${kept.join(' ') || chars.slice(0, max - 1).join('')}…`
+  }
+  return `${chars.slice(0, max - 1).join('')}…`
+}
+
+function stripKnownSeriesWords(text, language) {
+  const value = String(text ?? '').trim()
+  if (language === 'en') {
+    return value
+      .replace(/^the\s+entire\s+history\s+of\s+/i, '')
+      .replace(/\s+in\s+\d+\s+minutes?$/i, '')
+      .trim()
+  }
+  return value
+    .replace(/^(.+?)的整个历史[，,]\s*\d+\s*分钟讲完$/u, '$1')
+    .replace(/\s+\d+\s*分钟讲完$/u, '')
+    .trim()
+}
+
+/**
+ * 封面只放能一眼扫完的主标题、年份和徽章。
+ * 输入完整视频标题，输出不依赖项目状态的纯文案，便于测试和复用。
+ */
+export function deriveCoverCopy({ title, angle = '', language = 'zh', years } = {}) {
+  const lang = language === 'en' ? 'en' : 'zh'
+  const source = String(title ?? '').replace(/\s+/g, ' ').trim()
+  const match = YEAR_RANGE.exec(source)
+  const explicit = Array.isArray(years) && years.length >= 2
+    ? [Number(years[0]), Number(years[1])]
+    : null
+  const range = explicit
+    ? explicit
+    : match
+      ? [Number(match[1]), Number(match[2])]
+      : null
+  const subline = range ? `${range[0]} → ${range[1]}` : ''
+  const badge = range && range[1] >= range[0]
+    ? `${range[1] - range[0]}${lang === 'en' ? ' YEARS' : ' 年'}`
+    : ''
+
+  let headline = source
+  const cut = range ? source.search(YEAR_RANGE) : -1
+  if (cut >= 0) headline = source.slice(0, cut)
+  headline = headline
+    .replace(/^[\s:：—–-]+|[\s:：—–-]+$/g, '')
+    .replace(/\s*[:：]\s*.*$/, '')
+    .replace(/\s*[—–-]\s*$/g, '')
+    .trim()
+  headline = stripKnownSeriesWords(headline, lang)
+  if (!headline) headline = String(angle ?? '').replace(/\s+/g, ' ').trim()
+  if (lang === 'en') headline = headline.toUpperCase()
+  headline = clampText(headline, lang === 'en' ? 20 : 12, lang)
+  return { headline, subline, badge }
+}
+
+/**
+ * 封面优先挑有主体的镜头。建立镜头常是空房间，视觉信息量最低，
+ * 即使排在第一位也不该成为默认封面。
+ */
+export function pickYouTubeCoverImage(item = {}) {
+  const names = (item.anchors ?? [])
+    .filter(row => !row?.kind || row.kind === 'person')
+    .map(row => String(row?.name ?? '').trim())
+    .filter(Boolean)
+  let fallback = ''
+  let best = null
+  let bestScore = Number.NEGATIVE_INFINITY
+
+  for (const segment of (item.segments ?? []).slice(0, 3)) {
+    if (!fallback && segment?.imagePath) fallback = segment.imagePath
+    const shots = Array.isArray(segment?.shots) && segment.shots.length
+      ? segment.shots
+      : [{ imagePath: segment?.imagePath, prompt: segment?.imagePrompt }]
+    for (const shot of shots) {
+      if (!fallback && shot?.imagePath) fallback = shot.imagePath
+      if (!shot?.imagePath) continue
+      const text = `${shot.prompt ?? ''} ${shot.desc ?? ''} ${shot.text ?? ''}`
+      let score = 0
+      if (EMPTY_FRAME.test(text)) score -= 8
+      if (PERSON.test(text)) score += 4
+      if (ACTION.test(text)) score += 2
+      if (CLOSE.test(text)) score += 2
+      for (const name of names) {
+        if (name && text.includes(name)) score += 5
+      }
+      if (score > bestScore) {
+        bestScore = score
+        best = shot.imagePath
+      }
+    }
+  }
+
+  if (bestScore > 0 && best) return best
+  for (const segment of item.segments ?? []) {
+    if (segment?.imagePath) return segment.imagePath
+    const shot = (segment?.shots ?? []).find(row => row?.imagePath)
+    if (shot?.imagePath) return shot.imagePath
+  }
+  return fallback
+}
+
+/** 封面主标题最多两行；长词不硬切，剩余内容在第二行收尾。 */
+export function wrapCoverHeadline(text, language = 'zh') {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (!value) return ['']
+  const lang = language === 'en' ? 'en' : 'zh'
+  const chars = [...value]
+  const maxOneLine = lang === 'en' ? 11 : 6
+  if (chars.length <= maxOneLine) return [value]
+  if (lang === 'en') {
+    const words = value.split(' ')
+    if (words.length === 1) return [value]
+    let best = null
+    for (let i = 1; i < words.length; i += 1) {
+      const left = words.slice(0, i).join(' ')
+      const right = words.slice(i).join(' ')
+      const score = Math.abs([...left].length - [...right].length)
+      if (!best || score < best.score) best = { left, right, score }
+    }
+    return [best.left, best.right]
+  }
+  const split = Math.ceil(chars.length / 2)
+  return [chars.slice(0, split).join(''), chars.slice(split).join('')]
+}
+
+function escapeFilterPath(path) {
+  return String(path)
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\\\:')
+    .replace(/'/g, "\\\\\\'")
+    .replace(/([,;\[\]])/g, '\\$1')
+}
+
+function even(value) {
+  const n = Math.round(Number(value) || 0)
+  return n % 2 === 0 ? n : n + 1
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function textFilter({ font, file, size, color, x, y, border, lineSpacing = 0 }) {
+  return [
+    'drawtext=fontfile=' + escapeFilterPath(font),
+    'textfile=' + escapeFilterPath(file),
+    'fontsize=' + size,
+    'fontcolor=' + color,
+    'borderw=' + border,
+    'bordercolor=black@0.95',
+    'line_spacing=' + lineSpacing,
+    'x=' + x,
+    'y=' + y,
+  ].join(':')
+}
+
+/**
+ * 生成 1280×720 YouTube 封面。文字走 textfile，避免中文、箭头和冒号
+ * 在 ffmpeg filtergraph 里被当成语法字符。
+ */
+export async function renderYouTubeCover({
+  source,
+  output,
+  workDir,
+  copy = {},
+  style = 'right',
+  width = 1280,
+  height = 720,
+  signal,
+} = {}) {
+  const headline = String(copy.headline ?? '').trim()
+  if (!source) throw new Error('封面底图不能为空')
+  if (!headline) throw new Error('封面主标题不能为空')
+  const w = even(width)
+  const h = even(height)
+  const layout = ['right', 'left', 'top'].includes(style) ? style : 'right'
+  const subline = String(copy.subline ?? '').trim()
+  const badge = String(copy.badge ?? '').trim()
+  const han = /\p{Script=Han}/u.test(headline + subline + badge)
+  const font = han ? CJK_FONT : LATIN_FONT
+  const headlineLines = wrapCoverHeadline(headline, han ? 'zh' : 'en')
+  const headlineText = headlineLines.join('\n')
+  const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+  await mkdir(workDir, { recursive: true })
+  const files = {
+    headline: join(workDir, `youtube-cover-${stamp}-headline.txt`),
+    subline: join(workDir, `youtube-cover-${stamp}-subline.txt`),
+    badge: join(workDir, `youtube-cover-${stamp}-badge.txt`),
+  }
+
+  const panelX = layout === 'right' ? Math.round(w * 0.62) : layout === 'left' ? 36 : 24
+  const panelY = layout === 'top' ? 22 : 28
+  const panelW = layout === 'top' ? w - 48 : layout === 'right' ? Math.round(w * 0.34) : Math.round(w * 0.40)
+  const panelH = layout === 'top' ? 300 : Math.round(h * 0.45)
+  const innerX = layout === 'top' ? panelX + 36 : panelX + 38
+  const innerW = panelW - (layout === 'top' ? 72 : 58)
+  const sublineSize = layout === 'top' ? 44 : 56
+  const badgeSize = layout === 'top' ? 27 : 31
+  const headlineLen = Math.max(1, ...headlineLines.map(line => [...line].length))
+  const widthSize = Math.floor(innerW * (han ? 0.92 : 1.18) / headlineLen)
+  const verticalReserve = 38 + (subline ? sublineSize + 12 : 0) + (badge ? badgeSize : 0)
+  const lineFactor = headlineLines.length + 0.12 * (headlineLines.length - 1)
+  const heightSize = Math.floor((panelH - verticalReserve) / lineFactor)
+  const headlineSize = clamp(
+    Math.min(widthSize, heightSize),
+    layout === 'top' ? 42 : 28,
+    layout === 'top' ? 118 : 124,
+  )
+  const lineSpacing = Math.round(headlineSize * 0.12)
+  const headlineY = panelY + (layout === 'top' ? 28 : 24)
+  const sublineY = headlineY + headlineSize * headlineLines.length
+    + lineSpacing * (headlineLines.length - 1) + 14
+  const badgeY = sublineY + sublineSize + 12
+  const centered = layout === 'top'
+  const textX = centered ? '(w-text_w)/2' : String(innerX)
+
+  const filters = [
+    `scale=${w}:${h}:force_original_aspect_ratio=increase`,
+    `crop=${w}:${h}`,
+    'eq=contrast=1.08:saturation=1.12:brightness=-0.04',
+    'vignette=PI/5',
+    `drawbox=x=${panelX}:y=${panelY}:w=${panelW}:h=${panelH}:color=black@0.48:t=fill`,
+    layout === 'top'
+      ? `drawbox=x=${panelX}:y=${panelY}:w=${panelW}:h=9:color=#ffcc33:t=fill`
+      : `drawbox=x=${panelX}:y=${panelY}:w=10:h=${panelH}:color=#ffcc33:t=fill`,
+    textFilter({
+      font, file: files.headline, size: headlineSize, color: '#ffd84d',
+      x: textX, y: String(headlineY), border: 8, lineSpacing,
+    }),
+  ]
+  if (subline) {
+    filters.push(textFilter({
+      font, file: files.subline, size: sublineSize, color: 'white',
+      x: textX, y: String(sublineY), border: 5,
+    }))
+  }
+  if (badge) {
+    filters.push(textFilter({
+      font, file: files.badge, size: badgeSize, color: '#ffcc33',
+      x: textX, y: String(badgeY), border: 3,
+    }))
+  }
+
+  try {
+    await writeFile(files.headline, headlineText, 'utf8')
+    await writeFile(files.subline, subline, 'utf8')
+    await writeFile(files.badge, badge, 'utf8')
+    await new Promise((resolve, reject) => {
+      execFile(FFMPEG, [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-i', source,
+        '-vf', filters.join(','),
+        '-frames:v', '1',
+        output,
+      ], { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, signal },
+      err => (err ? reject(new Error(`YouTube 封面生成失败：${String(err.message).slice(0, 200)}`)) : resolve()))
+    })
+  } finally {
+    await Promise.all(Object.values(files).map(file => rm(file, { force: true }).catch(() => {})))
+  }
+  return output
+}

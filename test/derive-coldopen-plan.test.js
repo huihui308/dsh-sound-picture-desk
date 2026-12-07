@@ -20,6 +20,24 @@ test('flattenShotPlan：冷开场镜头标 chapterIdx=-1，正片章节序号不
   assert.deepEqual(plan.map(row => row.chapter), ['Cold Open', 'Ch1', 'Ch2'])
 })
 
+test('flattenShotPlan：源段没有 chapter 时按文本推断，不把整章并到第 1 章', () => {
+  const source = {
+    outline: {
+      chapters: [
+        { title: '1999: The Apartment', seconds: 90, beats: ['Eighteen people met in a Hangzhou apartment in 1999.'] },
+        { title: '2003: Taobao', seconds: 90, beats: ['Taobao launched in 2003 and made listings free for sellers.'] },
+      ],
+    },
+    segments: [
+      { text: 'Eighteen people met in a Hangzhou apartment in 1999.', shots: [{ imagePath: 'images/s001-1.png', prompt: 'a' }] },
+      { text: 'Taobao launched in 2003 and made listings free for sellers.', shots: [{ imagePath: 'images/s002-1.png', prompt: 'b' }] },
+    ],
+  }
+  const plan = flattenShotPlan(source)
+  assert.deepEqual(plan.map(row => row.chapterIdx), [0, 1])
+  assert.deepEqual(plan.map(row => row.chapter), ['1999: The Apartment', '2003: Taobao'])
+})
+
 test('outlineChapterFor：-1 取冷开场，正常索引取章节，缺失回落空章', () => {
   const outline = {
     coldOpen: { title: 'Cold Open', seconds: 25, beats: ['hook'] },

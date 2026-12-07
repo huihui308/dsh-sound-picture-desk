@@ -505,6 +505,10 @@ export function normalizePublish(raw) {
     next.coverYoutube = {
       path: c.path,
       title: String(c.title ?? '').slice(0, 100),
+      headline: String(c.headline ?? c.title ?? '').slice(0, 40),
+      subline: String(c.subline ?? '').slice(0, 40),
+      badge: String(c.badge ?? '').slice(0, 24),
+      style: ['right', 'left', 'top'].includes(c.style) ? c.style : 'right',
       width: Number(c.width) || PLATFORMS.youtube.cover.width,
       height: Number(c.height) || PLATFORMS.youtube.cover.height,
       at: typeof c.at === 'string' ? c.at : null,

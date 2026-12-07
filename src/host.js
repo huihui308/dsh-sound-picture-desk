@@ -1,6 +1,6 @@
 // dsh-sound-picture-desk 的 Host 半片：/sound-picture-desk 接口、项目状态、生成编排。
 // 文案走 DSH 当前模型，旁白走 MiMo TTS，画面走本机/平台生图，成片走 ffmpeg。
-import { appendFileSync, createReadStream, mkdirSync } from 'node:fs'
+import { appendFileSync, createReadStream, existsSync, mkdirSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { copyFile, cp, open, readdir, rename, stat, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
@@ -12,14 +12,16 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
 import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, normalizeSeriesRow, stageOf } from './store.js'
-import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeLongScript, writeScript } from './script.js'
+import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeColdOpenSegment, writeLongScript, writeScript } from './script.js'
+import { inferChapterIndexes } from './chapters.js'
+import { buildStyleSheetPrompt, styleSheetFile, styleSheetStyles } from './styleSheets.js'
 import { STRUCTURES, normalizeStructuredOutline, structureList, structureOf } from './structures.js'
 import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, buildTranslateSystem, groupShotsIntoSegments, normalizeShotLines, normalizeTranslatedOutline } from './derive.js'
 import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel } from './images.js'
-import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
+import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, planShotSlices, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
@@ -31,6 +33,7 @@ import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, count
 import { generateCopyVariants } from './publish/copy.js'
 import { reviseCopy } from './publish/revise.js'
 import { buildExport } from './publish/export.js'
+import { deriveCoverCopy, pickYouTubeCoverImage, renderYouTubeCover } from './covers.js'
 
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_JSON = 8_000_000
@@ -230,6 +233,10 @@ function segmentSummary(row, index) {
     id: row.id,
     idx: Number.isInteger(row.idx) ? row.idx : index,
     text: row.text,
+    // 派生项目靠它把镜头映射回章节；前端改稿回写时也要原样带回，丢了就会全并到第 1 章。
+    chapter: String(row.chapter ?? ''),
+    // 冷开场用 cold-* 独立前缀；前端整批回写时也要原样带回。
+    imagePrefix: String(row.imagePrefix ?? ''),
     imagePrompt: row.imagePrompt,
     imagePath: row.imagePath ?? null,
     imageLocked: row.imageLocked === true,
@@ -317,10 +324,11 @@ const SETTING_LIMITS = {
   trashDays: [1, 365],
   renderWorkers: [0, 16],
   bgmVolume: [0, 1],
+  shotMaxSeconds: [0, 20],
 }
 
 /** 改这些设置会让已成片作废（画面/声音/字幕装配方式变了）。 */
-const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'imageWidth', 'imageHeight', 'bgm', 'bgmVolume', 'bgmDuck', 'normalizeAudio'])
+const RENDER_SETTING_KEYS = new Set(['width', 'height', 'kenBurns', 'motion', 'grade', 'transition', 'intro', 'coverInVideo', 'burnSubtitles', 'shotMode', 'shotMaxSeconds', 'imageWidth', 'imageHeight', 'bgm', 'bgmVolume', 'bgmDuck', 'normalizeAudio'])
 
 function clampNumberSetting(key, value) {
   const n = Number(value)
@@ -349,7 +357,13 @@ function platformsFor(item) {
  * 所以风格/音色/画幅/节奏都按项目存，全局设置只当新建时的默认值。
  */
 function effectiveSettings(state, item) {
-  return { ...settingsFor(state), ...(item?.settings && typeof item.settings === 'object' ? item.settings : {}) }
+  const merged = { ...settingsFor(state), ...(item?.settings && typeof item.settings === 'object' ? item.settings : {}) }
+  // 画风有风格板时自动挂上；项目可以显式给 styleRef 覆盖，或关掉 styleSheet。
+  if (merged.styleSheet !== false && !String(merged.styleRef ?? '').trim()) {
+    const file = styleSheetPath(merged.visualStyle)
+    if (file && existsSync(file)) merged.styleRef = file
+  }
+  return merged
 }
 
 /**
@@ -780,6 +794,8 @@ async function createItem(store, body) {
         ...(format === 'long' ? { structure } : {}),
         // 长解说一句一镜是硬约束：两百多张图对两百多句，画面才跟得上旁白
         shotMode: format === 'long' ? 'sentence' : (body.shotMode === 'segment' ? 'segment' : 'sentence'),
+        // 长解说默认把超过 4.5 秒的单镜切成多个重新起幅的视觉片段
+        shotMaxSeconds: format === 'long' ? 4.5 : 0,
         width,
         height,
         visualStyle: style,
@@ -884,6 +900,8 @@ async function startScript(ctx, store, secrets, itemId) {
       route: item.model ?? null,
       references: item.references ?? [],
       language: item.language === 'en' ? 'en' : 'zh',
+      // 长解说扩写后按章预算补问一次，避免模型只写半章
+      lengthGate: isLong,
       // 推理型模型会先想很久，把「在思考」和「在写作」分开报，用户才知道没卡住
       onProgress: ({ reasoning, text }) => {
         if (text > 0) report(0, `正在写正文（已 ${text} 字，思考 ${reasoning} 字）`, 1)
@@ -979,6 +997,7 @@ async function startExpand(ctx, store, itemId, replace) {
       signal,
       route: item.model ?? null,
       language: item.language === 'en' ? 'en' : 'zh',
+      lengthGate: true,
       onProgress: ({ reasoning, text }) => {
         if (text > 0) report(0, `正在写正文（已 ${text} 字，思考 ${reasoning} 字）`, 1)
         else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字），还没开始落笔`, 1)
@@ -1004,6 +1023,86 @@ async function startExpand(ctx, store, itemId, replace) {
   })
 }
 
+/**
+ * 给已经写好的长解说补冷开场：只新增片头这一小段，不动正片稿子、配音和图片。
+ * 写完旁白后顺手按句切镜；配音和出图交给现有「一键出片」补缺。
+ */
+async function startColdOpen(ctx, store, itemId, seed = {}) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const isLong = item.format === 'long' || item.settings?.format === 'long'
+  if (!isLong) throw Object.assign(new Error('只有长解说需要冷开场'), { status: 400 })
+  if (!item.outline?.chapters?.length) throw Object.assign(new Error('还没有大纲，先生成大纲'), { status: 400 })
+  const language = item.language === 'en' ? 'en' : 'zh'
+  const seedBeats = Array.isArray(seed?.beats)
+    ? seed.beats.map(row => String(row ?? '').trim()).filter(Boolean).slice(0, 4)
+    : []
+  const seedCold = seedBeats.length
+    ? {
+      title: String(seed?.title ?? item.outline?.coldOpen?.title ?? (language === 'en' ? 'Cold Open' : '冷开场')).trim().slice(0, 40),
+      seconds: Math.max(20, Math.min(30, Math.round(Number(seed?.seconds) || 25))),
+      beats: seedBeats,
+    }
+    : null
+  const title = String(seedCold?.title ?? item.outline?.coldOpen?.title ?? '').trim()
+  if (title && (item.segments ?? []).some(seg => String(seg.chapter ?? '').trim() === title)) {
+    throw Object.assign(new Error('这个项目已经有冷开场段落了'), { status: 409 })
+  }
+  return startTask(itemId, 'cold-open', 1, async ({ report, signal }) => {
+    report(0, '正在写冷开场…', 1)
+    const outline = seedCold ? { ...item.outline, coldOpen: seedCold } : item.outline
+    const result = await writeColdOpenSegment(ctx, outline, {
+      topic: item.topic,
+      signal,
+      route: item.model ?? null,
+      language,
+      onProgress: ({ reasoning, text }) => {
+        if (text > 0) report(0, `正在写冷开场（已 ${text} 字）`, 1)
+        else if (reasoning > 0) report(0, `模型在推演（已想 ${reasoning} 字）`, 1)
+      },
+    })
+    const seg = {
+      id: newId('seg'),
+      idx: 0,
+      // 冷开场用独立文件名，不占用正片第一章的 s001-*
+      imagePrefix: 'cold',
+      text: result.text,
+      chapter: result.chapter.title,
+      imagePrompt: result.image || '',
+      imagePath: null,
+      imageAt: null,
+      imageSize: null,
+      audioPath: null,
+      audioSecs: 0,
+      shots: [],
+      error: null,
+    }
+    await store.mutate(draft => {
+      const target = findItem(draft, itemId)
+      // 同名冷开场先清掉，避免重复点按钮插两段
+      const rest = (target.segments ?? []).filter(row => String(row.chapter ?? '').trim() !== seg.chapter)
+      target.segments = [seg, ...rest].map((row, index) => ({ ...row, idx: index }))
+      target.outline = { ...(target.outline ?? {}), coldOpen: result.chapter }
+      target.render = null
+      target.updatedAt = new Date().toISOString()
+      target.log.push({
+        at: new Date().toISOString(),
+        text: `冷开场：${result.chapter.title} · ${result.chapter.seconds} 秒`,
+      })
+      return null
+    })
+    report(0.5, '正在给冷开场按句切镜…', 1)
+    await planSentenceShots(ctx, store, itemId, {
+      onlyIds: [seg.id],
+      force: true,
+      signal,
+      report: (done, message) => report(0.5, message, 1),
+    })
+    report(1, '冷开场写好了，去配音和出图')
+    return { segment: seg.id }
+  })
+}
+
 /** 冷开场在派生计划里用 -1 标记，避免把正片章节整体往后挪。 */
 export function outlineChapterFor(outline, chapterIdx) {
   if (chapterIdx === -1 && outline?.coldOpen) return outline.coldOpen
@@ -1012,15 +1111,18 @@ export function outlineChapterFor(outline, chapterIdx) {
 
 /** 把源项目的 segments[].shots[] 摊平成有序分镜计划。 */
 export function flattenShotPlan(source) {
-  const chapterIndex = new Map((source.outline?.chapters ?? []).map((row, index) => [row.title, index]))
-  const cold = source.outline?.coldOpen
-  const coldTitle = String(cold?.title ?? '').trim()
+  const outline = source.outline
+  const sourceSegments = source.segments ?? []
+  // 老项目的 segments 可能没写 chapter（一拍一镜重打包时丢过），不能一律落回第 1 章：
+  // 先按章节名精确匹配，再按旁白文本和 beats 的重叠推断，最后按段位置兜底。
+  const inferred = inferChapterIndexes(sourceSegments, outline)
   const rows = []
-  for (const seg of source.segments ?? []) {
-    const chapter = String(seg.chapter ?? '')
-    const chapterIdx = coldTitle && chapter === coldTitle
-      ? -1
-      : (chapterIndex.has(chapter) ? chapterIndex.get(chapter) : 0)
+  sourceSegments.forEach((seg, segIndex) => {
+    const chapterIdx = inferred[segIndex] ?? 0
+    const chapter = String(seg.chapter ?? '').trim()
+      || (chapterIdx === -1
+        ? String(outline?.coldOpen?.title ?? '')
+        : String(outline?.chapters?.[chapterIdx]?.title ?? ''))
     const shots = Array.isArray(seg.shots) && seg.shots.length
       ? seg.shots
       : (seg.imagePath ? [{ imagePath: seg.imagePath, prompt: seg.imagePrompt ?? seg.text ?? '', imageAt: seg.imageAt, imageSize: seg.imageSize }] : [])
@@ -1036,7 +1138,7 @@ export function flattenShotPlan(source) {
         chapterIdx,
       })
     }
-  }
+  })
   const counts = new Map()
   for (const row of rows) counts.set(row.chapterIdx, (counts.get(row.chapterIdx) ?? 0) + 1)
   for (const row of rows) {
@@ -1385,6 +1487,22 @@ function bgmDir() {
   return join(dshHome(), 'sound-picture-desk', 'assets', 'bgm')
 }
 
+/** 风格板目录：按画风各一张，所有项目共用。 */
+function styleSheetPath(styleId) {
+  return styleSheetFile(dshHome(), styleId)
+}
+
+/** 给界面/生图用的风格板状态：只 stat 文件，不读图。 */
+async function listStyleSheets() {
+  const rows = {}
+  for (const styleId of styleSheetStyles()) {
+    const file = styleSheetPath(styleId)
+    const info = file ? await stat(file).catch(() => null) : null
+    rows[styleId] = info?.isFile() ? { exists: true, at: info.mtimeMs } : { exists: false }
+  }
+  return rows
+}
+
 /** 列出可选的 BGM 文件；目录不存在就返回空数组，不报错。 */
 async function listBgmFiles() {
   try {
@@ -1438,6 +1556,36 @@ export async function purgeExpiredTrash(store) {
     await rm(store.itemDir(id), { recursive: true, force: true }).catch(() => {})
   }
   return removed.length
+}
+
+/**
+ * 生成风格板：固定一张无人物空场景，按当前画风存到 assets/style-sheets/<style>.png。
+ * 固定 seed 是为了同一画风重跑时风格板可复现；不满意可以再点一次换一张。
+ */
+async function startStyleSheet(ctx, store, itemId) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = effectiveSettings(state, item)
+  const style = settings.visualStyle
+  const prompt = buildStyleSheetPrompt(style)
+  if (!prompt) throw Object.assign(new Error('这个画风不需要风格板（只有插画风格支持）'), { status: 400 })
+  const secrets = await store.readSecrets()
+  return startTask(itemId, 'style-sheet', 1, async ({ report, signal }) => {
+    report(0, `正在生成${styleLabel(style)}风格板…`)
+    const raw = await generateImage({ ...settings, character: '', styleRef: '' }, secrets, {
+      content: prompt,
+      width: 2048,
+      height: 1152,
+      seed: 202,
+      references: [],
+      signal,
+    })
+    const file = styleSheetPath(style)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, raw)
+    report(1, '风格板已生成')
+    return { style, path: file }
+  })
 }
 
 /**
@@ -1833,6 +1981,24 @@ async function withTransientRetry(fn, { signal, attempts = 3, baseMs = 300 } = {
   throw last
 }
 
+/**
+ * 生图文件名。已有图路径优先原地复用：补冷开场会让 segments[].idx 整体后移，
+ * 派生项目还会出现两个段共用同一个源前缀（s001-5 和 s001-8）；再按段号重新命名
+ * 就会互相覆盖。冷开场段用显式 imagePrefix（cold）避开正片 s001。
+ */
+export function imageNameFor(seg, shot) {
+  const existing = String(shot?.imagePath ?? '').trim()
+  const hit = existing.match(/^images\/([A-Za-z0-9_.-]+\.png)$/)
+  if (hit) return hit[1]
+  const explicit = String(seg?.imagePrefix ?? '').trim()
+  const prefix = /^[A-Za-z0-9_-]{1,20}$/.test(explicit)
+    ? explicit
+    : `s${String((Number(seg?.idx) || 0) + 1).padStart(3, '0')}`
+  return shot
+    ? `${prefix}-${(Number(shot.idx) || 0) + 1}.png`
+    : `${prefix}.png`
+}
+
 async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
   const state = await store.read()
   const item = findItem(state, itemId)
@@ -1947,9 +2113,7 @@ async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force =
         })
         return normalizeImageBuffer(raw, dirs, width, height, inner.signal)
       }, { signal: inner.signal })
-      const name = shot
-        ? `s${String(seg.idx + 1).padStart(3, '0')}-${shot.idx + 1}.png`
-        : `s${String(seg.idx + 1).padStart(3, '0')}.png`
+      const name = imageNameFor(seg, shot)
       await writeFile(join(dirs.images, name), norm.buffer)
       await store.mutate(draft => {
         const target = findItem(draft, itemId)
@@ -2149,7 +2313,7 @@ async function startOneShot(store, secrets, itemId, segId, shotId, note, promptO
       })
       return normalizeImageBuffer(raw, dirs, width, height, signal)
     }, { signal })
-    const name = `s${String(seg.idx + 1).padStart(3, '0')}-${shot.idx + 1}.png`
+    const name = imageNameFor(seg, shot)
     await writeFile(join(dirs.images, name), norm.buffer)
     await store.mutate(draft => {
       const target = findItem(draft, itemId)
@@ -2383,14 +2547,21 @@ export function withAnchorHint(prompt, hint, { compact = false } = {}) {
  * 没定稿就没有可挂的图）、每镜最多 1 张。云端通道在 generateImage 里会忽略这些图。
  */
 export function referenceImages(item, prompt, dirs, settings) {
-  if (settings && settings.anchorRefs === false) return []
-  const body = String(prompt || '').trim()
-  if (!body) return []
-  return (item.anchors ?? [])
-    .filter(row => row.kind === 'person' && row.approved)
-    .filter(row => mentionsAnchor(row, body))
-    .map(row => join(dirs.base, row.approved))
-    .slice(0, 1)
+  const refs = []
+  // 风格板永远排第一：它锁媒介和配色，人物定稿图锁脸，两者互不挤占。
+  const styleRef = settings?.styleSheet === false ? '' : String(settings?.styleRef ?? '').trim()
+  if (styleRef) refs.push(styleRef)
+  if (settings?.anchorRefs !== false) {
+    const body = String(prompt || '').trim()
+    if (body) {
+      refs.push(...(item.anchors ?? [])
+        .filter(row => row.kind === 'person' && row.approved)
+        .filter(row => mentionsAnchor(row, body))
+        .map(row => join(dirs.base, row.approved))
+        .slice(0, 1))
+    }
+  }
+  return refs.slice(0, 2)
 }
 
 /**
@@ -2679,8 +2850,8 @@ async function drawAllAnchors(store, secrets, itemId, redraw) {
 /** 合成核心：调用前必须确保音画齐全（由调用方检查）。 */
 async function runRenderBody(store, itemId, report, signal, offset = 0) {
   const state = await store.read()
-  const item = findItem(state, itemId)
-  const settings = effectiveSettings(state, item)
+  let item = findItem(state, itemId)
+  let settings = effectiveSettings(state, item)
   // 启动快照：合成期间稿子若被改过，这一版就和当前稿子对不上，不能写回成片
   const snapshot = item.segments.map(row => ({ id: row.id, text: row.text }))
   const missingAudio = item.segments.filter(row => !row.audioPath)
@@ -2690,6 +2861,23 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   if (!item.segments.length) throw Object.assign(new Error('还没有分段，先写稿'), { status: 400 })
   if (missingAudio.length) throw Object.assign(new Error(`还有 ${missingAudio.length} 段没配音`), { status: 400 })
   if (missingImage.length) throw Object.assign(new Error(`还有 ${missingImage.length} 段没出图，先去出图`), { status: 400 })
+
+  // 横屏项目开渲前先准备 YouTube 封面并同步成视频首帧。
+  // 失败不阻断成片，沿用原有首帧并在日志里留痕。
+  if (Number(settings.width) > Number(settings.height)) {
+    try {
+      await ensureYouTubeVideoCover(store, itemId)
+      const refreshed = await store.read()
+      item = findItem(refreshed, itemId)
+      settings = effectiveSettings(refreshed, item)
+    } catch (err) {
+      await store.mutate(draft => {
+        const target = findItem(draft, itemId)
+        target.log.push({ at: new Date().toISOString(), text: `视频封面跳过：${String(err.message).slice(0, 80)}` })
+        return null
+      }).catch(() => {})
+    }
+  }
 
   const dirs = await store.ensureItemDirs(itemId)
   // 背景音乐选了就必须存在：等片子渲染完才发现文件名不对，白等一场
@@ -2766,21 +2954,29 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
           const parts = []
           for (let i = 0; i < row.shots.length; i += 1) {
             const shot = row.shots[i]
-            const part = join(partDir, `part-${i + 1}.mp4`)
-            await renderShotClip({
-              image: join(dirs.base, shot.imagePath),
-              output: part,
-              frames: bounds[i + 1] - bounds[i],
-              width: settings.width,
-              height: settings.height,
-              kenBurns: settings.kenBurns !== false,
-              motion: motionMode,
-              motionSeed: row.idx * 100 + i,
-              grade: settings.grade || 'none',
-              signal: inner.signal,
-              onHardwareFallback: () => { encoderFallback = true },
-            })
-            parts.push(part)
+            const shotFrames = bounds[i + 1] - bounds[i]
+            const maxFrames = Number(settings.shotMaxSeconds) > 0
+              ? Math.max(2, Math.round(Number(settings.shotMaxSeconds) * 30))
+              : 0
+            const slices = planShotSlices(shotFrames, maxFrames)
+            for (let j = 0; j < slices.length; j += 1) {
+              const part = join(partDir, `part-${i + 1}-${j + 1}.mp4`)
+              await renderShotClip({
+                image: join(dirs.base, shot.imagePath),
+                output: part,
+                frames: slices[j],
+                width: settings.width,
+                height: settings.height,
+                kenBurns: settings.kenBurns !== false,
+                // 长镜拆开后重新起幅；只有一片时继续尊重用户选的固定运镜
+                motion: slices.length > 1 ? 'auto' : motionMode,
+                motionSeed: row.idx * 1000 + i * 20 + j,
+                grade: settings.grade || 'none',
+                signal: inner.signal,
+                onHardwareFallback: () => { encoderFallback = true },
+              })
+              parts.push(part)
+            }
           }
           const silent = join(partDir, 'silent.mp4')
           await concatShots(parts, partDir, silent, { signal: inner.signal, forceReencode: encoderFallback })
@@ -3073,7 +3269,10 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
     const publish = await store.readPublish(itemId)
     report(offset + done, '正在生成封面…')
     if (settings.width > settings.height) {
-      if (!publish.coverYoutube?.path) await makeYouTubeCover(store, itemId, {})
+      const existing = publish.coverYoutube?.path
+        ? await stat(join(dirs.base, publish.coverYoutube.path)).catch(() => null)
+        : null
+      if (!existing?.isFile()) await makeYouTubeCover(store, itemId, {})
     } else if (!publish.cover?.path) {
       await makePublishCover(store, itemId, {})
     }
@@ -3252,42 +3451,142 @@ async function makePublishCover(store, itemId, { title, ref, layout, fontScale, 
 }
 
 /** YouTube 缩略图：1280×720，单独存 publish.coverYoutube。 */
-async function makeYouTubeCover(store, itemId, { title, ref, layout, fontScale, textSource } = {}) {
+async function makeYouTubeCover(store, itemId, {
+  title, headline, subline, badge, style, ref, textSource,
+} = {}) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const publish = await store.readPublish(itemId)
   const existing = publish.coverYoutube ?? null
   const fallbackTitle = String(publish.variants?.youtube?.title ?? item.title ?? '').trim()
   const typedTitle = typeof title === 'string' ? title.trim() : ''
-  const useTitle = typedTitle || String(existing?.title ?? '').trim() || fallbackTitle || item.title
-  let sourceRef = typeof ref === 'string' && ref.trim() ? ref.trim() : String(existing?.sourceRef ?? '').trim()
+  const typedHeadline = typeof headline === 'string' ? headline.trim() : ''
+  const typedSubline = typeof subline === 'string' ? subline.trim() : undefined
+  const typedBadge = typeof badge === 'string' ? badge.trim() : undefined
+  const derived = deriveCoverCopy({
+    title: fallbackTitle || item.title,
+    angle: item.angle || item.outline?.angle,
+    language: item.language,
+  })
+  const useHeadline = typedHeadline || typedTitle
+    || String(existing?.headline ?? existing?.title ?? '').trim()
+    || derived.headline
+  const useSubline = typedSubline !== undefined
+    ? typedSubline
+    : String(existing?.subline ?? derived.subline ?? '').trim()
+  const useBadge = typedBadge !== undefined
+    ? typedBadge
+    : String(existing?.badge ?? derived.badge ?? '').trim()
+  const useStyle = style === undefined
+    ? (['right', 'left', 'top'].includes(existing?.style) ? existing.style : 'right')
+    : ['right', 'left', 'top'].includes(style) ? style : 'right'
+  let sourceRef = typeof ref === 'string' && ref.trim() ? ref.trim() : ''
+  if (!sourceRef) sourceRef = pickYouTubeCoverImage(item)
+  if (!sourceRef) sourceRef = String(existing?.sourceRef ?? '').trim()
   if (sourceRef && !(await coverRefUsable(store, item, sourceRef))) sourceRef = ''
   if (!sourceRef) sourceRef = defaultPublishCoverRef(item)
-  const cover = await renderCoverImage(store, itemId, {
-    ref: sourceRef,
-    title: useTitle,
+  if (!sourceRef) throw Object.assign(new Error('没有可用的封面底图，先出分镜图'), { status: 400 })
+
+  const dirs = await store.ensureItemDirs(itemId)
+  await mkdir(join(dirs.base, 'covers'), { recursive: true })
+  const outName = `covers/youtube-${Date.now()}.png`
+  const output = join(dirs.base, outName)
+  await renderYouTubeCover({
+    source: join(dirs.base, sourceRef),
+    output,
+    workDir: dirs.work,
+    copy: {
+      headline: useHeadline,
+      subline: useSubline,
+      badge: useBadge,
+    },
+    style: useStyle,
     width: PLATFORMS.youtube.cover.width,
     height: PLATFORMS.youtube.cover.height,
-    maxText: 24,
-    layout: layout || existing?.layout || 'bottom',
-    fontScale: fontScale || existing?.fontScale || 1,
   })
-  const source = textSource || (typedTitle ? 'manual' : (existing?.textSource || 'auto'))
+  const cover = {
+    path: outName,
+    title: useHeadline,
+    headline: useHeadline,
+    subline: useSubline,
+    badge: useBadge,
+    style: useStyle,
+    width: PLATFORMS.youtube.cover.width,
+    height: PLATFORMS.youtube.cover.height,
+    sourceRef,
+  }
+  const source = textSource
+    || (typedHeadline || typedTitle || typedSubline !== undefined || typedBadge !== undefined
+      ? 'manual'
+      : (existing?.textSource || 'auto'))
   await store.mutatePublish(itemId, draft => {
     draft.coverYoutube = {
       path: cover.path,
       title: cover.title,
+      headline: cover.headline,
+      subline: cover.subline,
+      badge: cover.badge,
+      style: cover.style,
       width: cover.width,
       height: cover.height,
       at: new Date().toISOString(),
       sourceRef: cover.sourceRef,
-      layout: cover.layout,
-      fontScale: cover.fontScale,
       textSource: source,
     }
     return null
   })
   return cover
+}
+
+/**
+ * 发布缩略图和视频首帧封面原本是两套字段。这里把已经生成的 YouTube
+ * 缩略图同步成 item.cover，成片页和重新合成才会真的看到同一张封面。
+ */
+async function applyYouTubeCoverAsVideoCover(store, itemId) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const publish = await store.readPublish(itemId)
+  const cover = publish.coverYoutube
+  if (!cover?.path) throw Object.assign(new Error('还没有 YouTube 缩略图，先生成缩略图'), { status: 400 })
+  const abs = join(store.itemDir(itemId), cover.path)
+  if (!(await stat(abs).catch(() => null))?.isFile()) {
+    throw Object.assign(new Error('YouTube 缩略图文件不见了，重新生成缩略图'), { status: 400 })
+  }
+  await store.mutate(draft => {
+    const target = findItem(draft, itemId)
+    const same = target.cover?.path === cover.path
+    target.cover = {
+      path: cover.path,
+      title: cover.headline || cover.title,
+      width: cover.width,
+      height: cover.height,
+      at: cover.at || new Date().toISOString(),
+      source: cover.sourceRef || '',
+    }
+    target.settings = { ...(target.settings ?? {}), coverInVideo: true }
+    if (!same) {
+      target.log.push({ at: new Date().toISOString(), text: '封面：YouTube 缩略图已设为视频首帧' })
+    }
+    target.updatedAt = new Date().toISOString()
+    return null
+  })
+  return cover
+}
+
+/** 横屏项目开渲前先确保有 YouTube 封面，并把它作为视频第一帧。 */
+async function ensureYouTubeVideoCover(store, itemId) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = effectiveSettings(state, item)
+  if (Number(settings.width) <= Number(settings.height)) return null
+  const publish = await store.readPublish(itemId)
+  const abs = publish.coverYoutube?.path
+    ? join(store.itemDir(itemId), publish.coverYoutube.path)
+    : ''
+  if (!abs || !(await stat(abs).catch(() => null))?.isFile()) {
+    await makeYouTubeCover(store, itemId, {})
+  }
+  return applyYouTubeCoverAsVideoCover(store, itemId)
 }
 
 /** 封面底图候选：分镜图、已定稿参考图、已有成片封面。 */
@@ -3471,6 +3770,19 @@ async function route(ctx, store, req, res) {
     return sendFile(req, res, file)
   }
 
+  // 风格板预览：/style-sheet/<style>.png，只认已知画风
+  if ((method === 'GET' || method === 'HEAD') && path.startsWith('style-sheet/')) {
+    let style = ''
+    try {
+      style = decodeURIComponent(path.slice('style-sheet/'.length)).replace(/\.png$/i, '')
+    } catch {
+      return json(res, 404, { error: '画风无效' })
+    }
+    const file = styleSheetPath(style)
+    if (!file || !existsSync(file)) return json(res, 404, { error: '还没有风格板' })
+    return sendFile(req, res, file)
+  }
+
   if (method === 'GET') {
     if (path === 'state') {
       const state = await store.read()
@@ -3488,7 +3800,8 @@ async function route(ctx, store, req, res) {
         mimoVoices: voicesFor('mimo'),
         minimaxVoicesEn: voicesFor('minimax', 'en'),
         mimoVoicesEn: voicesFor('mimo', 'en'),
-        styles: Object.entries(VISUAL_STYLES).map(([id, row]) => ({ id, label: row.label })),
+        styles: Object.entries(VISUAL_STYLES).map(([id, row]) => ({ id, label: row.label, styleBoard: Boolean(row.lock) })),
+        styleSheets: await listStyleSheets(),
         tones: Object.entries(TONES).map(([id, row]) => ({ id, label: row.label })),
         stages: STAGES.map(id => ({ id, label: STAGE_LABEL[id] })),
         structures: structureList(),
@@ -3702,7 +4015,7 @@ async function route(ctx, store, req, res) {
         const seg = (target.segments ?? []).find(row => row.id === segId)
         if (!seg) throw Object.assign(new Error('找不到这一段'), { status: 404 })
         const buffer = await readFile(source)
-        const outName = `s${String(seg.idx + 1).padStart(3, '0')}.png`
+        const outName = imageNameFor(seg, null)
         // 先写临时文件再改名，避免任务写同名图时读到半张图
         const tmpName = join(dirs.images, outName + '.part')
         await writeFile(tmpName, buffer)
@@ -3945,7 +4258,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'endCard', 'renderWorkers', 'coverInVideo', 'shotMode', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
+      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'styleSheet', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'endCard', 'renderWorkers', 'coverInVideo', 'shotMode', 'shotMaxSeconds', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       // 结构可以直接改：选题页与稿子页都靠它决定「编年」还是「论点」，不用重建项目
       if (typeof patch.structure === 'string' && STRUCTURES[patch.structure]) clean.structure = patch.structure
@@ -4300,8 +4613,14 @@ async function route(ctx, store, req, res) {
       const existing = await store.readPublish(id)
       const allowed = platformsFor(item)
       const targets = normalizeTargets(body.targets ?? existing.targets, allowed)
-      const needCover = targets.includes('xiaohongshu') && !existing.cover?.path
-      const needYoutubeCover = targets.includes('youtube') && !existing.coverYoutube?.path
+      const existingCoverFile = existing.cover?.path
+        ? await stat(join(store.itemDir(id), existing.cover.path)).catch(() => null)
+        : null
+      const existingYoutubeFile = existing.coverYoutube?.path
+        ? await stat(join(store.itemDir(id), existing.coverYoutube.path)).catch(() => null)
+        : null
+      const needCover = targets.includes('xiaohongshu') && !existingCoverFile?.isFile()
+      const needYoutubeCover = targets.includes('youtube') && !existingYoutubeFile?.isFile()
       const coverSteps = Number(needCover) + Number(needYoutubeCover)
       const total = 1 + coverSteps
       const task = startTask(id, 'publish-copy', total, async ({ report, signal }) => {
@@ -4512,6 +4831,10 @@ async function route(ctx, store, req, res) {
       const platform = body.platform === 'youtube' ? 'youtube' : 'xiaohongshu'
       const options = {
         title: body.title,
+        headline: body.headline,
+        subline: body.subline,
+        badge: body.badge,
+        style: body.style,
         ref: body.ref,
         layout: body.layout,
         fontScale: body.fontScale,
@@ -4519,6 +4842,15 @@ async function route(ctx, store, req, res) {
       }
       if (platform === 'youtube') await makeYouTubeCover(store, id, options)
       else await makePublishCover(store, id, options)
+      return json(res, 200, { publish: await publishView(store, state, id) })
+    }
+    case 'publish/cover-as-video': {
+      const id = String(body.id ?? '')
+      const state = await store.read()
+      findItem(state, id)
+      const conflict = busyConflictError(id, '正在跑任务，等结束再把封面设为视频首帧')
+      if (conflict) throw conflict
+      await applyYouTubeCoverAsVideoCover(store, id)
       return json(res, 200, { publish: await publishView(store, state, id) })
     }
     case 'publish/cards': {
@@ -4841,6 +5173,15 @@ async function route(ctx, store, req, res) {
         started: Boolean(task),
       })
     }
+    case 'cold-open': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const task = await startColdOpen(ctx, store, id, body.coldOpen && typeof body.coldOpen === 'object' ? body.coldOpen : {})
+      return json(res, 200, {
+        task: publicTask(id) ?? { kind: 'cold-open', running: true },
+        started: Boolean(task),
+      })
+    }
     case 'derive': {
       const id = String(body.id ?? '')
       await store.read()
@@ -4990,6 +5331,12 @@ async function route(ctx, store, req, res) {
       const only = Array.isArray(body.only) ? body.only.map(String) : null
       await startVoice(store, secrets, id, only)
       return json(res, 200, { task: publicTask(id) })
+    }
+    case 'style-sheet': {
+      const id = String(body.id ?? '')
+      await store.read()
+      const task = await startStyleSheet(ctx, store, id)
+      return json(res, 200, { task: publicTask(id) ?? { kind: 'style-sheet', running: true }, started: Boolean(task) })
     }
     case 'image': {
       const id = String(body.id ?? '')

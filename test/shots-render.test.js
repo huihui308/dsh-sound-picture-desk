@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -54,7 +54,10 @@ test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeou
       createdAt: now,
       updatedAt: now,
       log: [],
-      settings: { shotMode: 'sentence', kenBurns: false, burnSubtitles: false, transition: 'none', intro: 'none' },
+      settings: {
+        shotMode: 'sentence', shotMaxSeconds: 0.6,
+        kenBurns: false, burnSubtitles: false, transition: 'none', intro: 'none',
+      },
       segments: [1, 2].map(n => ({
         id: `seg_${n}`,
         idx: n - 1,
@@ -120,6 +123,14 @@ test('一句一镜：逐句出镜、段音频套回、字幕按句界', { timeou
     assert.match(srt, /第2段第2句。/)
     // 第二段的字幕从第一段 span 之后开始，不是从 0 重来
     assert.match(srt, /00:00:02,2/)
+    // 每句约 1 秒，上限 0.6 秒会切开；每句至少留下第二个小镜
+    for (const dir of ['seg-001', 'seg-002']) {
+      const files = await readdir(join(project, 'work', dir))
+      const parts = files.filter(name => /^part-\d+-\d+\.mp4$/.test(name))
+      assert.ok(parts.length >= 4)
+      assert.ok(parts.some(name => name.startsWith('part-1-2.')))
+      assert.ok(parts.some(name => name.startsWith('part-2-2.')))
+    }
   } finally {
     await new Promise(resolve => server.close(resolve))
     process.env.HOME = saved.HOME

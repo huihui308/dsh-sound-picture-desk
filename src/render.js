@@ -481,6 +481,25 @@ export async function renderShotClip({ image, output, frames, width, height, ken
 }
 
 /**
+ * 把一个长镜头按最大帧数切开。前几段吃满上限，最后一段收尾；
+ * maxFrames <= 0 表示关闭快剪。
+ */
+export function planShotSlices(frames, maxFrames) {
+  const total = Math.max(0, Math.round(Number(frames) || 0))
+  const max = Math.max(0, Math.round(Number(maxFrames) || 0))
+  if (!total) return [0]
+  if (!max || total <= max) return [total]
+  const out = []
+  let remain = total
+  while (remain > 0) {
+    const part = Math.min(max, remain)
+    out.push(part)
+    remain -= part
+  }
+  return out
+}
+
+/**
  * 跑一次 ffmpeg；硬件编码器开不出会话时换 CPU 参数重跑，并让调用方记账。
  * 转场阶段每条都是最后才跑，一次瞬时的 NVENC/QSV 失败不能让整条渲染白跑。
  * 已经是 CPU 参数就不重试同样的命令，免得把别处的错误当成硬件故障再跑一遍。

@@ -6,7 +6,7 @@
 //
 // 同一套判据给三方用：界面（GET /sound-picture-desk/checks）、命令行
 // （scripts/check.js）、agent（直接读 JSON）。所以这里只做纯函数，不碰文件、不碰网络。
-import { RAW_TEXT_MAX, chapterChars, expectedSegmentChars } from './script.js'
+import { RAW_TEXT_MAX, VISUAL_STYLES, chapterChars, expectedSegmentChars } from './script.js'
 
 /** 判据版本：加了新规则就改它，方便对照「这条片子是按哪版标准体检的」。 */
 export const CHECK_VERSION = '2026-11-30'
@@ -105,6 +105,36 @@ export function runChecks(item, settings = {}) {
     push('info', 'cold-open-missing', '没有冷开场',
       '长解说的前 20–30 秒会直接进第一章；你点赞的那批片子通常先给一个独立的钩子。',
       { hint: '在大纲页点「添加冷开场」（2–4 条 beats、20–30 秒），或重新生成大纲。' })
+  }
+  // 插画风格最怕逐句提示词写进写实细节：模型会把「50mm/景深/明暗比/木纹」
+  // 当成媒介指令，把平涂画成半写实。只提示，不自动改稿。
+  const styleId = settings?.visualStyle ?? item?.settings?.visualStyle
+  const styleRow = VISUAL_STYLES[styleId]
+  if (styleRow?.lock) {
+    const prompts = []
+    for (const segment of segments) {
+      for (const shot of segment?.shots ?? []) {
+        if (shot?.prompt) prompts.push(String(shot.prompt))
+      }
+    }
+    const photoTerms = /(?:\d+\s*mm|景深|虚化|明暗比|暗部细节|毛孔|皮肤纹理|电影感|胶片颗粒|木纹|石纹|反光|尘埃|体积光)/i
+    const risky = prompts.filter(text => photoTerms.test(text) || text.length > 320)
+    if (risky.length) {
+      push('info', 'style-drift', '提示词可能把插画带成半写实',
+        `${risky.length}/${prompts.length} 句提示词带写实细节或超过 320 字。`,
+        { hint: '去「分镜图」页生成风格板；或把提示词压到 220 字内，删掉镜头毫米数、明暗比、木纹/反光/尘埃。' })
+    }
+  }
+
+  // 派生项目是按「源段属于哪一章」分组的；源段 chapter 丢了就会全并到第 1 章，
+  // 章节时间轴只剩一条，几百镜的片子看起来像没有结构。
+  if (derivedShared && segments.length > 1 && (item?.outline?.chapters?.length ?? 0) > 1) {
+    const titles = new Set(segments.map(row => String(row?.chapter ?? '').trim()).filter(Boolean))
+    if (titles.size <= 1) {
+      push('warn', 'chapter-collapse', '派生项目的章节全并到一章',
+        `大纲有 ${item.outline.chapters.length} 章，但 ${segments.length} 段只标了 ${titles.size || 0} 个章节名。`,
+        { hint: '回源项目确认每段有 chapter，再重新派生；或在大纲页保存一次后重新派生。' })
+    }
   }
 
   // ── 材料 ────────────────────────────────────────────────────────────────

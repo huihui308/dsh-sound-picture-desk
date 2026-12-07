@@ -69,6 +69,53 @@ test('英文短视频体检按词数而不是字符数', () => {
   assert.ok(!codes(result).includes('segment-length'), JSON.stringify(result.issues.filter(row => row.code === 'segment-length')))
 })
 
+test('插画风格的提示词带写实词：体检提示风格漂移', () => {
+  const result = runChecks(item({
+    format: 'long',
+    settings: { format: 'long', segmentSeconds: 90, visualStyle: 'flatExplain', shotMode: 'sentence' },
+    segments: [seg(1, '字'.repeat(100), {
+      shots: [{ id: 's1', text: '一句话', prompt: 'Frame: 特写，50mm，景深很浅\nSubject: 一个人的脸' }],
+    })],
+    outline: { coldOpen: { title: '冷开场', seconds: 25, beats: ['hook'] }, chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }] },
+  }), { format: 'long', segmentSeconds: 90, visualStyle: 'flatExplain' })
+  assert.ok(codes(result).includes('style-drift'), JSON.stringify(result.issues.map(row => row.code)))
+})
+
+test('写实风格不提示风格漂移', () => {
+  const result = runChecks(item({
+    format: 'long',
+    settings: { format: 'long', segmentSeconds: 90, visualStyle: 'cinematic', shotMode: 'sentence' },
+    segments: [seg(1, '字'.repeat(100), {
+      shots: [{ id: 's1', text: '一句话', prompt: 'Frame: 特写，50mm，景深很浅\nSubject: 一个人的脸' }],
+    })],
+    outline: { coldOpen: { title: '冷开场', seconds: 25, beats: ['hook'] }, chapters: [{ title: '第一章', seconds: 90, beats: ['a'] }] },
+  }), { format: 'long', segmentSeconds: 90, visualStyle: 'cinematic' })
+  assert.ok(!codes(result).includes('style-drift'))
+})
+
+test('派生项目的段全标成同一章：体检提醒章节塌陷', () => {
+  const result = runChecks(item({
+    format: 'long',
+    derivedMode: 'sharedShots',
+    settings: { format: 'long', segmentSeconds: 90 },
+    outline: {
+      chapters: [
+        { title: '第一章', seconds: 90, beats: ['a'] },
+        { title: '第二章', seconds: 90, beats: ['b'] },
+      ],
+    },
+    segments: [
+      seg(1, '字'.repeat(100), { chapter: '第一章', shots: [{ id: 's1', imagePath: 'images/s001-1.png' }] }),
+      seg(2, '字'.repeat(100), { chapter: '第一章', shots: [{ id: 's2', imagePath: 'images/s002-1.png' }] }),
+    ],
+    shotPlan: [
+      { imagePath: 'images/s001-1.png', targetSeconds: 5 },
+      { imagePath: 'images/s002-1.png', targetSeconds: 5 },
+    ],
+  }), { format: 'long', segmentSeconds: 90 })
+  assert.ok(codes(result).includes('chapter-collapse'), JSON.stringify(result.issues.map(row => row.code)))
+})
+
 test('长解说大纲有冷开场：不再提示', () => {
   const result = runChecks(item({
     format: 'long',

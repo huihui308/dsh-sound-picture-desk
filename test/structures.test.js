@@ -38,6 +38,15 @@ test('所有结构都给冷开场：五种结构的 system prompt 都含必填�
   }
 })
 
+test('normalizeStructuredOutline：英文章节名保留到 60 字，不被 40 字截断', () => {
+  const title = '2007–2009: Hong Kong Listing, Double 11 and Alibaba Cloud'
+  const outline = normalizeStructuredOutline({
+    title: 'Alibaba',
+    chapters: [{ title, seconds: 90, beats: ['a'] }, ...chapters(9)],
+  }, { structure: 'entireHistory', minutes: 16, language: 'en' })
+  assert.equal(outline.chapters[0].title, title)
+})
+
 test('normalizeStructuredOutline：漏冷开场时给出警告而不是静默', () => {
   const outline = normalizeStructuredOutline({ title: '阿里巴巴的整个历史，16 分钟讲完', chapters: chapters(10) }, { structure: 'companyHistory', minutes: 16 })
   assert.equal(outline.coldOpen, null)

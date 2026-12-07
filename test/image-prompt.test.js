@@ -67,9 +67,22 @@ test('所有画风都使用同一画幅字段，且不重复追加', () => {
   assert.equal(out.match(/Aspect:/g)?.length, 1)
 })
 
-test('只有 body 时退化成两段，不产生空段', () => {
+test('只有 body 时退化成四段：风格 + 正文 + 风格锁 + 画幅', () => {
   const out = composePrompt({ body: 'a scene' }, 'flatStory', { width: 2048, height: 1152 })
-  assert.equal(out.split('\n\n').length, 3) // 风格 + 正文 + 画幅
+  const lines = out.split('\n\n')
+  assert.equal(lines.length, 4)
+  assert.match(lines[2], /^Style lock:/)
+  assert.match(lines[3], /^Aspect:/)
+})
+
+test('插画风格尾部追加 Style lock；写实风格不加', () => {
+  const flat = composePrompt({ body: 'a scene' }, 'flatExplain', { width: 2048, height: 1152 })
+  assert.match(flat, /Style lock: flat 2D explainer/)
+  assert.match(flat, /no gradients/)
+  assert.ok(flat.split('\n\n').at(-2).startsWith('Style lock:'), '风格锁应在画幅前')
+
+  const photo = composePrompt({ body: 'a scene' }, 'cinematic', { width: 2048, height: 1152 })
+  assert.doesNotMatch(photo, /Style lock:/)
 })
 
 test('composePrompt 接受纯字符串，等价于只有 body', () => {

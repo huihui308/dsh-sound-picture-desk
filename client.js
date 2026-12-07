@@ -3023,8 +3023,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(() => cloneOutline(outline))
       const [confirmReplace, setConfirmReplace] = useState(false)
       const [confirmRegenerate, setConfirmRegenerate] = useState(false)
-      // 只在「生成了新大纲」或「换项目」时重置草稿；轮询返回同一个对象不打断编辑
-      useEffect(() => { setDraft(cloneOutline(outline)) }, [item.id, outline?.generatedAt])
+      // 只在「生成了新大纲」「补写了冷开场」或「换项目」时重置草稿；轮询返回同一个对象不打断编辑
+      useEffect(() => { setDraft(cloneOutline(outline)) }, [item.id, outline?.generatedAt, outline?.coldOpen?.title])
 
       if (!outline) {
         return h('div', { className: 'sd-card-block' },
@@ -3111,12 +3111,34 @@ window.__ModuleLoader__.load({
               value: draft.coldOpen.beats.join('\n'), disabled: busy,
               placeholder: '冷开场必须讲到的事实，一行一条（2–4 条）',
               onChange: event => patchCold({ beats: event.target.value.split('\n') }),
-            }))
-          : h('button', {
-            className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
-            style: { marginTop: 8 },
-            onClick: () => setDraft(prev => ({ ...prev, coldOpen: { title: '冷开场', seconds: 25, beats: [] } })),
-          }, '+ 添加冷开场'),
+            }),
+            (() => {
+              const coldTitle = String(draft.coldOpen.title ?? '').trim()
+              const done = coldTitle && (item.segments ?? []).some(seg => String(seg.chapter ?? '').trim() === coldTitle)
+              return done
+                ? h('div', { className: 'sd-hint', style: { marginTop: 6 } }, '冷开场已经入稿，去「旁白」配音、「分镜图」补图即可')
+                : h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+                  style: { marginTop: 6 },
+                  onClick: () => onAction('cold-open', {
+                    id: item.id,
+                    coldOpen: {
+                      title: String(draft.coldOpen.title ?? '').trim(),
+                      seconds: Number(draft.coldOpen.seconds) || 25,
+                      beats: (draft.coldOpen.beats ?? []).map(s => String(s).trim()).filter(Boolean),
+                    },
+                  }, '正在写冷开场…'),
+                }, 'AI 写冷开场旁白')
+            })())
+          : h('div', { className: 'sd-row', style: { gap: 8, marginTop: 8 } },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+              onClick: () => setDraft(prev => ({ ...prev, coldOpen: { title: '冷开场', seconds: 25, beats: [] } })),
+            }, '+ 添加冷开场'),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: busy,
+              onClick: () => onAction('cold-open', { id: item.id }, '正在写冷开场…'),
+            }, 'AI 补冷开场')),
         draft.chapters.map((row, index) => h('div', {
           key: index, className: 'sd-card', style: { marginTop: 8, padding: 10 },
         },
@@ -3994,6 +4016,43 @@ window.__ModuleLoader__.load({
               '定稿人物当参考图'),
             h('div', { className: 'sd-hint', style: { flex: 1 } },
               '只在该镜点名了这位人物时挂 1 张；只对本机生图生效，云端通道会忽略。挂图后出图约慢一倍。')),
+
+          // 风格板：无人物参考图，锁媒介/线条/配色；人物仍由角色锁和定稿图管
+          (() => {
+            const styleRow = (data.styles ?? []).find(row => row.id === settings.visualStyle)
+            if (!styleRow?.styleBoard) return null
+            const info = data.styleSheets?.[settings.visualStyle]
+            const sheetBusy = task?.running && task.kind === 'style-sheet'
+            const src = `${API}/style-sheet/${encodeURIComponent(settings.visualStyle)}.png${info?.at ? `?v=${info.at}` : ''}`
+            return h('div', { className: 'sd-field', style: { marginTop: 10 } },
+              h('label', null, '风格板（无人物参考图）'),
+              h('div', { className: 'sd-row', style: { gap: 10, alignItems: 'center' } },
+                info?.exists
+                  ? h('img', {
+                    src, alt: '风格板',
+                    style: { width: 160, height: 90, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l2)' },
+                  })
+                  : h('div', {
+                    style: {
+                      width: 160, height: 90, borderRadius: 6, border: '1px dashed var(--dsw-alias-border-l2)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    },
+                  }, h('span', { className: 'sd-hint' }, '还没有风格板')),
+                h('div', { style: { flex: 1 } },
+                  h('div', { className: 'sd-hint' },
+                    '所有使用这个画风的项目共用；生图时挂在参考图第一位，锁住粗描边和平涂。无人物，人物仍由角色锁/定稿人物图管。'),
+                  h('label', { className: 'sd-hint', style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, cursor: 'pointer' } },
+                    h('input', {
+                      type: 'checkbox', checked: settings.styleSheet !== false, disabled: busy,
+                      onChange: event => patch({ styleSheet: event.target.checked }),
+                    }),
+                    '生图时使用风格板')),
+                h('button', {
+                  className: 'sd-btn', type: 'button', disabled: busy || Boolean(task?.running),
+                  onClick: () => onAction('style-sheet', { id: item.id }, null),
+                }, sheetBusy ? `生成中 ${task.done}/${task.total}` : info?.exists ? '重新生成风格板' : '生成风格板'))
+            )
+          })(),
           error ? h('div', { className: 'sd-hint', style: { marginTop: 8, color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
 
           h('div', { className: 'sd-hint', style: { marginTop: 8 } },
@@ -4247,6 +4306,16 @@ window.__ModuleLoader__.load({
                 h('option', { value: 'tilt-down' }, '下摇'),
                 h('option', { value: 'none' }, '固定不动'))),
             h('div', { className: 'sd-field', style: { flex: 1, minWidth: 150 } },
+              h('label', null, '最长单镜'),
+              h('select', {
+                className: 'sd-select', value: String(settings.shotMaxSeconds ?? 0),
+                onChange: event => patch({ shotMaxSeconds: Number(event.target.value) }),
+              },
+                h('option', { value: '0' }, '跟随句子（不拆）'),
+                h('option', { value: '6' }, '最长 6 秒'),
+                h('option', { value: '4.5' }, '快剪 · 4.5 秒（推荐）'),
+                h('option', { value: '3' }, '快剪 · 3 秒'))),
+            h('div', { className: 'sd-field', style: { flex: 1, minWidth: 150 } },
               h('label', null, '调色'),
               h('select', {
                 className: 'sd-select', value: settings.grade || 'none',
@@ -4426,7 +4495,8 @@ window.__ModuleLoader__.load({
               }),
               h('div', { style: { flex: 1, minWidth: 0 } },
                 h('div', { className: 'sd-hint' }, `标题：${item.cover.title}`),
-                h('div', { className: 'sd-hint', style: { marginTop: 4 } }, `${item.cover.width}×${item.cover.height} · 平台竖版`),
+                h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+                  `${item.cover.width}×${item.cover.height} · ${item.cover.width > item.cover.height ? '横版' : '竖版'}`),
                 h('div', { className: 'sd-row', style: { gap: 8, marginTop: 10 } },
                   h('a', {
                     className: 'sd-btn', 'data-kind': 'ghost',
@@ -4621,6 +4691,9 @@ window.__ModuleLoader__.load({
       const [copyNote, setCopyNote] = useState('')
       const [pickedPlatform, setPickedPlatform] = useState('')
       const [ytCoverTitle, setYtCoverTitle] = useState('')
+      const [ytCoverSubline, setYtCoverSubline] = useState('')
+      const [ytCoverBadge, setYtCoverBadge] = useState('')
+      const [ytCoverStyle, setYtCoverStyle] = useState('right')
       const [feedbackOpen, setFeedbackOpen] = useState(false)
       const [feedbackText, setFeedbackText] = useState('')
       const [feedbackScopes, setFeedbackScopes] = useState([])
@@ -4686,7 +4759,10 @@ window.__ModuleLoader__.load({
             setCoverTitle(nextView.cover?.title || nextView.variants?.xiaohongshu?.title || item.title || '')
           }
           if (!ytCoverTouchedRef.current) {
-            setYtCoverTitle(nextView.coverYoutube?.title || nextView.variants?.youtube?.title || item.title || '')
+            setYtCoverTitle(nextView.coverYoutube?.headline || nextView.coverYoutube?.title || '')
+            setYtCoverSubline(nextView.coverYoutube?.subline || '')
+            setYtCoverBadge(nextView.coverYoutube?.badge || '')
+            setYtCoverStyle(nextView.coverYoutube?.style || 'right')
           }
           setLoadError(null)
         } catch (err) {
@@ -4964,12 +5040,36 @@ window.__ModuleLoader__.load({
           const body = await post('publish/cover', {
             id: item.id,
             platform: 'youtube',
-            title: ytCoverTouchedRef.current ? ytCoverTitle.trim() : '',
+            headline: ytCoverTouchedRef.current ? (ytCoverTitle.trim() || undefined) : undefined,
+            subline: ytCoverTouchedRef.current ? (ytCoverSubline.trim() || undefined) : undefined,
+            badge: ytCoverTouchedRef.current ? (ytCoverBadge.trim() || undefined) : undefined,
+            style: ytCoverStyle,
             textSource: ytCoverTouchedRef.current ? 'manual' : (view.coverYoutube?.textSource || 'auto'),
           })
           ytCoverTouchedRef.current = false
           setView(body.publish)
+          setYtCoverTitle(body.publish?.coverYoutube?.headline || body.publish?.coverYoutube?.title || '')
+          setYtCoverSubline(body.publish?.coverYoutube?.subline || '')
+          setYtCoverBadge(body.publish?.coverYoutube?.badge || '')
+          setYtCoverStyle(body.publish?.coverYoutube?.style || 'right')
           setNote({ tone: 'ok', text: 'YouTube 缩略图已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingCover(false)
+        }
+      }
+
+      const makeYoutubeCoverAsVideo = async () => {
+        if (makingCover || taskRunning || !view.coverYoutube?.path) return
+        setMakingCover(true)
+        setNote(null)
+        try {
+          const saved = await save({})
+          if (!saved) return
+          const body = await post('publish/cover-as-video', { id: item.id })
+          setView(body.publish)
+          await onAction('render', { id: item.id }, 'YouTube 封面已设为视频首帧，正在重新合成…')
         } catch (err) {
           setNote({ tone: 'error', text: err.message })
         } finally {
@@ -5643,17 +5743,49 @@ window.__ModuleLoader__.load({
               })
               : h('div', { className: 'sd-pub-cover-empty' }, '还没有缩略图')),
           h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 } },
-            h('div', { className: 'sd-hint' }, 'YouTube 缩略图 1280×720；大字建议 4–8 个词。'),
+            h('div', { className: 'sd-hint' }, 'YouTube 缩略图 1280×720；主标题只放 2–6 个词，完整标题留给视频标题。'),
+            h('div', { className: 'sd-hint' },
+              '发布缩略图和视频首帧是两套字段。要让成片页和视频开头也显示这张图，点下面「设为视频首帧并重合成」。'),
             h('div', { className: 'sd-field', style: { marginTop: 0 } },
-              h('label', null, '缩略图大字'),
+              h('label', null, '封面主标题'),
               h('input', {
-                className: 'sd-input', value: ytCoverTitle, maxLength: 40,
+                className: 'sd-input', value: ytCoverTitle, maxLength: 20,
+                placeholder: '留空则自动提取短标题',
                 onChange: event => { ytCoverTouchedRef.current = true; setYtCoverTitle(event.target.value) },
-              }),
-              ytCoverTouchedRef.current && ytCoverTitle.trim() !== (view.coverYoutube?.title ?? '')
-                ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
-                  '缩略图大字还没生成：改完要点下面的「重新生成」才会生效。')
-                : null),
+              })),
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+              h('div', { className: 'sd-field', style: { marginTop: 0 } },
+                h('label', null, '副标题'),
+                h('input', {
+                  className: 'sd-input', value: ytCoverSubline, maxLength: 24,
+                  placeholder: '1999 → 2026',
+                  onChange: event => { ytCoverTouchedRef.current = true; setYtCoverSubline(event.target.value) },
+                })),
+              h('div', { className: 'sd-field', style: { marginTop: 0 } },
+                h('label', null, '徽章'),
+                h('input', {
+                  className: 'sd-input', value: ytCoverBadge, maxLength: 16,
+                  placeholder: '27 YEARS',
+                  onChange: event => { ytCoverTouchedRef.current = true; setYtCoverBadge(event.target.value) },
+                }))),
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, '排版'),
+              h('select', {
+                className: 'sd-select', value: ytCoverStyle,
+                onChange: event => { ytCoverTouchedRef.current = true; setYtCoverStyle(event.target.value) },
+              },
+              h('option', { value: 'right' }, '人物左 · 信息右'),
+              h('option', { value: 'left' }, '信息左 · 人物右'),
+              h('option', { value: 'top' }, '顶部横幅 · 全景'))),
+            ytCoverTouchedRef.current && (
+              ytCoverTitle.trim() !== (view.coverYoutube?.headline ?? view.coverYoutube?.title ?? '')
+              || ytCoverSubline.trim() !== (view.coverYoutube?.subline ?? '')
+              || ytCoverBadge.trim() !== (view.coverYoutube?.badge ?? '')
+              || ytCoverStyle !== (view.coverYoutube?.style ?? 'right')
+            )
+              ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
+                '封面设置还没生成：改完要点下面的「重新生成」才会生效。')
+              : null,
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
               h('button', {
                 className: 'sd-btn', 'data-kind': view.coverYoutube?.path ? undefined : 'primary', type: 'button',
@@ -5663,7 +5795,12 @@ window.__ModuleLoader__.load({
                 className: 'sd-btn', 'data-kind': 'ghost',
                 href: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
                 download: 'thumbnail-1280x720.png', target: '_blank', rel: 'noreferrer',
-              }, '下载缩略图') : null))))
+              }, '下载缩略图') : null,
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                disabled: ytCoverBusy || !view.coverYoutube?.path,
+                onClick: makeYoutubeCoverAsVideo,
+              }, makingCover ? '处理中…' : '设为视频首帧并重合成')))))
 
       const guideCard = h('div', { className: 'sd-pub-card', style: { gap: 6 } },
         h('div', { className: 'sd-pub-card-head' },

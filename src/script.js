@@ -17,16 +17,22 @@ export const VISUAL_STYLES = {
     label: '国画工笔',
     suffix:
       'traditional Chinese gongbi fine-brush painting, mineral pigments, ink outlines, silk texture, muted earth palette, no text, no seal, no calligraphy',
+    lock:
+      'Style lock: traditional gongbi linework with mineral-pigment flat fills; no photoreal light, no skin texture, no gradients.',
   },
   comic: {
     label: '连环画',
     suffix:
       'Chinese lianhuanhua storybook illustration, ink-wash line work with flat color wash, 1980s printed book texture, no text, no speech bubble, no lettering',
+    lock:
+      'Style lock: 1980s lianhuanhua ink outline with flat colour wash; no photoreal light, no gradients, no skin texture.',
   },
   ink: {
     label: '水墨写意',
     suffix:
       'Chinese ink wash painting, expressive brush strokes, generous negative space, monochrome with one restrained accent color, rice paper grain, no text, no seal, no calligraphy',
+    lock:
+      'Style lock: Chinese ink wash; monochrome brush strokes and negative space; no colour realism, no gradients.',
   },
   flatStory: {
     label: '扁平插画',
@@ -34,6 +40,8 @@ export const VISUAL_STYLES = {
     aspectless: true,
     suffix:
       'flat vector cartoon illustration, comic book style, every shape closed by a uniform bold dark outline, every surface filled with one flat unshaded colour, no gradients, no highlights, no metallic rendering, no texture, no airbrush, no text, no lettering, no watermark',
+    lock:
+      'Style lock: flat vector comic; one uniform bold dark outline around every shape; flat unshaded colour fills; no gradients, no shading, no texture, no realism.',
   },
   dark: {
     label: '暗调悬疑',
@@ -47,6 +55,8 @@ export const VISUAL_STYLES = {
     aspectless: true,
     suffix:
       'flat 2D explainer cartoon, simple geometric shapes, one uniform bold dark outline around every shape, flat unshaded colour fills, no gradients, no shading, no texture, centered composition, clean uncluttered background, no text, no lettering, no watermark',
+    lock:
+      'Style lock: flat 2D explainer cartoon; simple geometric shapes; one uniform bold dark outline; flat unshaded colour fills; no gradients, no shading, no texture, no realism.',
   },
   // 2026-12-03 点赞里的白板手绘（Soozify / Life Made Better 那一类）：
   // 暖白纸、粗黑马克笔、圆头火柴人；背景有一层单色蜡笔擦痕，场景靠几笔桌柜和地线站住。
@@ -57,6 +67,8 @@ export const VISUAL_STYLES = {
     aspectless: true,
     suffix:
       'hand-drawn whiteboard explainer doodle, thick black marker ink on warm off-white paper with subtle paper grain, a soft single-hue pastel crayon wash behind the scene, simple round-headed stick figures with dot eyes, eyebrows and expressive mouths, thin open-line bodies with no filled clothing, confident slightly wobbly outlines, pastel crayon colour only in the background wash and a few props, simple staged scene with a few bold props and a hand-drawn ground line, small scribbled shadows, generous margins, no gradients, no 3D, no text, no lettering, no watermark',
+    lock:
+      'Style lock: hand-drawn whiteboard doodle; thick black marker lines on warm off-white paper; open-line bodies; pastel crayon only in the background wash and props; no gradients, no 3D, no realism.',
   },
 }
 
@@ -356,6 +368,64 @@ export function buildChapterBatchPrompt({ chapters, topic, previousTail, languag
   return lines.join('\n')
 }
 
+/** 旁白长度：中文按字，英文按词。写稿预算、补写闸门、体检共用。 */
+export function chapterLength(text, language = 'zh') {
+  const value = String(text ?? '').trim()
+  return language === 'en'
+    ? value.split(/\s+/).filter(Boolean).length
+    : [...value].length
+}
+
+/** 章节旁白明显短于预算时，补问一次；保留已有事实，只要求扩写。 */
+export function buildChapterExpandPrompt({ chapters, current, topic, previousTail, language = 'zh' }) {
+  const lines = [language === 'en' ? `Episode topic: ${topic}` : `这一期的题材：${topic}`]
+  lines.push(language === 'en'
+    ? 'The chapters below are far shorter than their speech budget. Expand them: keep every existing fact, add concrete details, cause and effect, and a closing hook. Do not repeat sentences and do not invent unrelated material.'
+    : '下面这些章节的旁白明显短于预算。请扩写：保留已有事实，补具体细节、因果和结尾扣子；不要重复，也不要新增无关内容。')
+  if (previousTail) lines.push('', language === 'en' ? `Previous chapter ended with: ${previousTail}` : `上一章结尾（接住它）：${previousTail}`)
+  chapters.forEach((chapter, index) => {
+    const budget = chapterChars(chapter.seconds, language)
+    const unit = language === 'en' ? '词' : '字'
+    const now = chapterLength(current?.[index]?.text, language)
+    lines.push('', `【第 ${index + 1} 章】${chapter.title}（约 ${chapter.seconds} 秒，预算约 ${budget} ${unit}；现在约 ${now} ${unit}）`)
+    lines.push(language === 'en' ? 'Must cover:' : '必须讲到的：')
+    chapter.beats.forEach(beat => lines.push(`- ${beat}`))
+    if (current?.[index]?.text) lines.push(language === 'en' ? 'Current narration (expand it):' : '现在的旁白（扩写它）：', current[index].text)
+  })
+  lines.push('', language === 'en' ? 'Output JSON only: {"chapters":[{"idx":0,"text":"...","image":"..."}]}' : '只输出 JSON：{"chapters":[{"idx":0,"text":"...","image":"..."}]}')
+  return lines.join('\n')
+}
+
+async function repairShortChapterRows(ctx, rows, chapters, {
+  topic, previousTail, language = 'zh', signal, route, onProgress, system,
+}) {
+  const short = rows.filter(row => {
+    const budget = chapterChars(chapters[row.idx]?.seconds, language)
+    return chapterLength(row.text, language) < budget * 0.7
+  })
+  if (!short.length) return rows
+  const retryChapters = short.map(row => chapters[row.idx])
+  const current = short.map(row => ({ text: row.text }))
+  const call = await callModel(ctx, {
+    system,
+    user: buildChapterExpandPrompt({ chapters: retryChapters, current, topic, previousTail, language }),
+    maxTokens: Math.min(24000, 2000 + retryChapters.reduce((sum, row) => sum + chapterChars(row.seconds, language), 0) * 2),
+    signal,
+    route,
+    reasoningPreference: 'quality',
+    onProgress,
+  })
+  const expanded = normalizeChapterExpand(extractJson(call.text), retryChapters)
+  const better = new Map()
+  for (const row of expanded) {
+    const original = short[row.idx]
+    if (!original) continue
+    if (chapterLength(row.text, language) > chapterLength(original.text, language)) better.set(original.idx, row)
+  }
+  if (!better.size) return rows
+  return rows.map(row => (better.has(row.idx) ? { ...row, ...better.get(row.idx) } : row))
+}
+
 export function normalizeChapterExpand(parsed, chapters) {
   const rows = Array.isArray(parsed?.chapters) ? parsed.chapters : []
   const out = []
@@ -449,8 +519,48 @@ async function repairColdOpen(ctx, outline, { topic, route, signal, language = '
   }
 }
 
+/** 写冷开场旁白：已有 beats 就直接写；没有就先用模型补 beats。返回大纲快照和正文。 */
+export async function writeColdOpenSegment(ctx, outline, {
+  topic, signal, route, language = 'zh', onProgress = null,
+} = {}) {
+  let nextOutline = outline
+  let cold = outline?.coldOpen
+  if (!cold?.beats?.length) {
+    cold = await repairColdOpen(ctx, outline, { topic, route, signal, language, onProgress })
+    if (!cold?.beats?.length) throw new Error('冷开场没写出来（模型返回为空），重试一次')
+    nextOutline = { ...outline, coldOpen: cold }
+  }
+  const chapter = {
+    title: cold.title || (language === 'en' ? 'Cold Open' : '冷开场'),
+    seconds: cold.seconds || 25,
+    beats: cold.beats,
+  }
+  const row = await writeColdOpenNarration(ctx, chapter, {
+    topic: outline?.title || topic, language, signal, route, onProgress,
+  })
+  return { outline: nextOutline, chapter, text: row.text, image: row.image }
+}
+
 /** 按已有大纲分批扩写，每章按句打包成段。返回结构和 writeScript 一样。 */
-export async function expandOutline(ctx, outline, { topic, settings, signal, route, onProgress, language = 'zh' }) {
+async function writeColdOpenNarration(ctx, chapter, {
+  topic, previousTail = '', signal, route, language = 'zh', onProgress = null,
+}) {
+  const call = await callModel(ctx, {
+    system: buildColdOpenSystem(language),
+    user: buildChapterBatchPrompt({ chapters: [chapter], topic, previousTail, language }),
+    maxTokens: 5000,
+    signal,
+    route,
+    reasoningPreference: 'quality',
+    onProgress,
+  })
+  const rows = normalizeChapterExpand(extractJson(call.text), [chapter])
+  if (!rows.length) throw new Error('冷开场没写出来（模型返回为空），重试一次')
+  return rows[0]
+}
+
+/** 按已有大纲分批扩写，每章按句打包成段。返回结构和 writeScript 一样。 */
+export async function expandOutline(ctx, outline, { topic, settings, signal, route, onProgress, language = 'zh', lengthGate = false }) {
   const shape = structureOf(outline?.structure ?? settings?.structure ?? 'entireHistory')
   const chapters = Array.isArray(outline?.chapters) ? outline.chapters : []
   if (!chapters.length) throw new Error('还没有大纲，先生成大纲')
@@ -464,18 +574,9 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
       seconds: cold.seconds || 25,
       beats: cold.beats,
     }
-    const call = await callModel(ctx, {
-      system: buildColdOpenSystem(language),
-      user: buildChapterBatchPrompt({ chapters: [coldChapter], topic: outline.title || topic, previousTail: '', language }),
-      maxTokens: 5000,
-      signal,
-      route,
-      reasoningPreference: 'quality',
-      onProgress,
+    const row = await writeColdOpenNarration(ctx, coldChapter, {
+      topic: outline.title || topic, signal, route, language, onProgress,
     })
-    const rows = normalizeChapterExpand(extractJson(call.text), [coldChapter])
-    if (!rows.length) throw new Error('冷开场没写出来（模型返回为空），重试一次')
-    const row = rows[0]
     const chunks = packChapterSegments(row.text, coldChapter.seconds, language)
     chunks.forEach((text, index) => {
       segments.push({
@@ -530,6 +631,19 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
       if (missing.length) {
         throw new Error(`扩写缺章：${missing.map(idx => batch[idx].title).join('、')}，重试一次`)
       }
+    }
+    // 模型经常只写半章：90 秒的章只落 200 字。短于预算 70% 时补问一次，
+    // 仍然短就按现状往下走（不阻断），至少不会把半章当完整稿直接进配音。
+    if (lengthGate) {
+      rows = await repairShortChapterRows(ctx, rows, batch, {
+        topic: outline.title || topic,
+        previousTail: tail,
+        language,
+        signal,
+        route,
+        onProgress,
+        system: shape.chapterSystem(language, { motif: outline.motif }),
+      })
     }
     for (const row of rows) {
       const chapter = batch[row.idx]

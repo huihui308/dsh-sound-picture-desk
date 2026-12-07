@@ -3,6 +3,7 @@
 // 做法：句长权重给一个初值，再让切点落到最近的静音里。
 // 不追求逐字对齐——画面换在停顿处，观众看到的就是"这句话说完了"。
 import { segmentSpan } from './render.js'
+import { inferChapterIndexes } from './chapters.js'
 
 const MIN_SHOT = 0.35
 
@@ -130,14 +131,21 @@ export function chapterTimeline(segments, outline, { overlap = 0, offset = 0 } =
   const rows = []
   let cursor = offset
   let last = null
-  for (const seg of segments ?? []) {
-    const title = String(seg.chapter ?? '').trim() || String(outline?.chapters?.[rows.length]?.title ?? '').trim()
+  // 老项目/派生项目的段可能没写 chapter：按文本推断，否则章节会从第二段开始被吞掉。
+  const list = segments ?? []
+  const inferred = inferChapterIndexes(list, outline)
+  list.forEach((seg, index) => {
+    const chapterIdx = inferred[index] ?? 0
+    const fallbackTitle = chapterIdx === -1
+      ? String(outline?.coldOpen?.title ?? '')
+      : String(outline?.chapters?.[chapterIdx]?.title ?? '')
+    const title = String(seg.chapter ?? '').trim() || fallbackTitle.trim()
     if (title && title !== last) {
       rows.push({ title, start: Math.max(0, cursor) })
       last = title
     }
     cursor += segmentSpan(seg.audioSecs) - overlap
-  }
+  })
   if (rows.length && rows[0].start > 0.5) rows.unshift({ title: 'Intro', start: 0 })
   return rows
 }

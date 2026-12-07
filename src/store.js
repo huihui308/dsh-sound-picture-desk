@@ -46,8 +46,13 @@ export const DEFAULT_SETTINGS = {
   imageHeight: 2048,
   // 定稿人物图当生图参考：只在本机端点生效（平台通道走纯文生图），每镜最多 1 张
   anchorRefs: true,
+  // 风格板：按画风一张无人物参考图，生图时挂在参考图第一位；路径为空时自动找 assets/style-sheets
+  styleSheet: true,
+  styleRef: '',
   // 一句一镜：出图前把每段按句切开；老项目没有这个字段时仍按段出图
   shotMode: 'segment',
+  // 长解说快剪：单镜超过这个秒数就复用同图重新起幅，0 = 关闭
+  shotMaxSeconds: 0,
   // 体裁：short = 竖屏短视频（默认），long = 长解说（10–30 分钟，先大纲再扩写）
   format: 'short',
   // 角色锁：写进每张图的提示词，跨几百镜保持一致；空 = 不锁

@@ -32,12 +32,16 @@
 
 基准是 David 点赞的那批 YouTube 历史长解说（Genius History / The Entire War / Stickman Shogun / Ink Explainer）：一句一镜、4–6 秒一换、10 章上下、单一主角贯穿全片。和竖屏短视频不是同一种结构，所以单独一条写稿路径：
 
-写稿拆成两步：先出大纲，界面直接改章节名/秒数/beats，再按大纲扩写。结构模板在 `src/structures.js`，现有 `entireHistory`（通史压缩）/ `ordeal`（第二人称流程）/ `dailyLife`（日常史）/ `thesis`（论点驱动）/ `povLadder`（POV 阶梯）；结构在新建项目时定，生成大纲后只读。
+写稿拆成两步：先出大纲，界面直接改章节名/秒数/beats，再按大纲扩写。结构模板在 `src/structures.js`，现有 `entireHistory`（通史压缩）/ `ordeal`（第二人称流程）/ `dailyLife`（日常史）/ `thesis`（论点驱动）/ `povLadder`（POV 阶梯）/ `companyHistory`（公司编年）；结构在新建项目时定，生成大纲后只读。
 
 1. **大纲**：模型先给 10–13 章，每章 60–120 秒 + 3–5 条必须讲到的具体事实（人名、年份、数字、器物）；另给一条 `coldOpen`（2–4 条 beats、20–30 秒）。章太少直接报错重试，不写残稿；正片章节只分「目标 - 冷开场秒数」，整片总长仍接近目标。`outline` / `outline/save` / `expand` 三个接口分别负责生成、保存和扩写。
-2. **逐章扩写**：先单独写冷开场（2–4 句、20–30 秒，独立系统提示），再每批 3 章扩写；每章句数按 `chapter.seconds` 的字数/词数预算动态给出（每句 18–30 个汉字 / 英文 10–16 词），句号收尾——句子就是后面的分镜单位。冷开场段落的 `chapter` 是冷开场标题，排在所有正片段前面。
+2. **逐章扩写**：先单独写冷开场（2–4 句、20–30 秒，独立系统提示），再每批 3 章扩写；每章句数按 `chapter.seconds` 的字数/词数预算动态给出（每句 18–30 个汉字 / 英文 10–16 词），句号收尾——句子就是后面的分镜单位。冷开场段落的 `chapter` 是冷开场标题，排在所有正片段前面。扩写后单章短于预算 70% 会补问一次，仍短才按现状继续。
+3. **旧项目补冷开场**：`cold-open` 接口只给已有长解说补片头这一段（生成 beats → 写 20–30 秒旁白 → 按句切镜），不动正片；配音和出图仍走现有「一键出片」补缺。
+4. **章节推断**：`src/chapters.js` 先按章节名精确匹配，再按段文本与 `title/beats` 的 token 重叠推断，最后按段位置比例兜底。派生（`flattenShotPlan`）和 `chapterTimeline` 都用它，老项目 `chapter` 丢失时不会全并到第 1 章；`scripts/repair-chapters.js` 可批量修已有项目。
 3. **按句打包成段**：一章按句子预算（4.2 字/秒）打包成 1–2 段，段是 TTS 与时间轴单位；出图仍走一句一镜。
 4. **配图**：风格 `flatExplain`（粗描边、平涂、无渐变）+ `settings.character` 角色锁。角色锁插在风格段之后、内容段之前；句层分镜师提示也带角色锁，并把「下部留给字幕」换成横屏构图。
+5. **风格板**：插画风格按 `assets/style-sheets/<style>.png` 挂一张无人物参考图。`styleSheets.js` 生成固定空场景提示词；`effectiveSettings` 在 `styleSheet`（默认 true）开启且文件存在时把它写进 `settings.styleRef`，`referenceImages` 把风格板排在参考图第一位、人物定稿图第二。风格板必须无人物，否则脸型会串进每一张。`composePrompt` 还会在正文后追加 `Style lock`，压住长提示词里细节对风格的稀释。写实/暗调不生成风格板。
+6. **补段后的图片命名**：`imageNameFor(seg, shot)` 优先复用 `shot.imagePath`，没有才按 `seg.imagePrefix` 或段号生成；冷开场段固定 `imagePrefix: 'cold'`。这样补冷开场后段落 `idx` 后移，不会把第一章的 `s001-*` 覆盖；派生项目一个源前缀跨多段（如 `s001-5..8`）也不会互相覆盖。
 5. **体检**：长解说的段是一章，按 4.2 字/秒算预算，不再套短视频 260 字上限；标题放宽到 45 字；一句一镜不再要求段上有 imagePrompt。
 
 入口：新建项目选「长解说」（默认 16:9 / 18 分钟 / 90 秒一章），或选题池勾「长解说」（可选中/英文）出一份带章节骨架的题。选题池支持五种结构（`entireHistory` / `ordeal` / `dailyLife` / `thesis` / `povLadder`）和「系列」模式；系列一次给 8–10 集选题，收进池子时带 `seriesName / seriesFormat / seriesMotif`，候选的 `format / minutes / structure / language` 会带进新建项目。
@@ -105,6 +109,8 @@
 - **一句一镜的装配**：段内每句先用 `renderShotClip` 出一个无声小镜（帧数由句界量化到 30fps），段内 concat 成无声段视频，再用 `muxSegmentAudio` 把原段 mp3 补齐到 `segmentSpan` 套回去。旁白始终是原来那一条，不逐句重配。
 - **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。中文按 17 个汉字一行；英文复用 `splitSentences` 的切句规则（3.5 / U.S. 不误切），按单词折行、绝不切单词中间，横屏 42 字符/行、竖屏 30 字符/行，并使用 `DejaVu Sans`。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
 - **背景音乐**：`settings.bgm` 只存 `assets/bgm/` 下的裸文件名；`/state` 列出可选文件，`/bgm/<name>` 供试听（拒绝目录穿越）。渲染在字幕压制之后调 `mixBackgroundMusic`：BGM 循环到成片长度、首尾淡入淡出，`bgmDuck` 打开时以旁白轨做 sidechain 自动压低音乐。文件不存在在开渲前直接 400；混音失败保留旁白版成片并写日志。
+- **YouTube 封面工坊**：`src/covers.js` 从完整标题提取短主标题、年份副标题和年数徽章，并优先选择前 3 段里含人物动作的近景，跳过空建立镜头。`renderYouTubeCover` 输出 1280×720，支持 `right` / `left` / `top` 三种排版；文字走临时 textfile 传给 ffmpeg。`publish.coverYoutube` 保存 `headline / subline / badge / style / sourceRef`，成片完成后缺文件会自动补。横屏开渲前由 `ensureYouTubeVideoCover` 把缩略图同步到 `item.cover`，发布页也可通过 `publish/cover-as-video` 单独设为首帧后重合成。
+- **长解说快剪**：`settings.shotMaxSeconds` 默认 0，新增长解说写 4.5。一句一镜渲染时，`planShotSlices` 把超过上限的帧数切开，每片复用同一张分镜图并重新起幅；只增加本地 ffmpeg 编码，不新增生图请求，字幕时间轴仍按原句不变。
 
 ## 服务商预设
 

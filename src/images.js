@@ -61,6 +61,9 @@ export function composePrompt(spec, styleId, { width, height } = {}) {
   if (src.subject) blocks.push(`Subject: ${String(src.subject).trim()}`)
   if (src.background) blocks.push(`Background: ${String(src.background).trim()}`)
   if (body) blocks.push(body)
+  // 插画风格在尾部再压一次：模型对长提示词的注意力衰减，风格只放开头会被
+  // 「木地板/吊灯/窗光」这类内容细节盖过去，画出半写实背景。
+  if (style.lock) blocks.push(style.lock)
   // 画风只负责媒介与质感，画幅始终按实际请求尺寸追加，横竖屏共用同一套风格。
   blocks.push(`Aspect: ${aspectPhrase(width, height)}`)
   return blocks.join('\n\n')

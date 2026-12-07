@@ -342,7 +342,7 @@ export function normalizeColdOpen(parsed, language = 'zh') {
     .slice(0, 4)
   if (!beats.length) return null
   return {
-    title: String(raw.title ?? '').trim().slice(0, 40) || (language === 'en' ? 'Cold Open' : '冷开场'),
+    title: String(raw.title ?? '').trim().slice(0, 60) || (language === 'en' ? 'Cold Open' : '冷开场'),
     seconds: Math.max(20, Math.min(30, Math.round(Number(raw.seconds) || 25))),
     beats,
   }
@@ -387,7 +387,7 @@ export function normalizeStructuredOutline(parsed, { structure = 'entireHistory'
   const raw = Array.isArray(parsed?.chapters) ? parsed.chapters : []
   const chapters = raw
     .map(row => ({
-      title: String(row?.title ?? '').trim().slice(0, 40),
+      title: String(row?.title ?? '').trim().slice(0, 60),
       seconds: Math.max(shape.minSeconds, Math.min(shape.maxSeconds, Math.round(Number(row?.seconds) || 90))),
       beats: (Array.isArray(row?.beats) ? row.beats : [])
         .map(beat => String(beat ?? '').trim().slice(0, 160))

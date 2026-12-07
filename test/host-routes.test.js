@@ -34,6 +34,7 @@ let savedEnv = {}
 // 提取参考图要调模型：这两项让测试能控制「模型返回什么」和「慢多久」
 let llmReply = 'anchors'
 let llmText = ''
+let llmQueue = []
 let llmDelayMs = 0
 
 const ANCHOR_REPLY = JSON.stringify({
@@ -119,7 +120,7 @@ before(async () => {
       log: [],
       render: { path: 'renders/video.mp4', secs: 12, at: new Date().toISOString() },
       segments: [{
-        id: 'seg_1', idx: 0, text: '第一段', imagePrompt: '画面', audioPath: null, audioSecs: 0, imagePath: 'images/s001.png',
+        id: 'seg_1', idx: 0, text: '第一段', chapter: '第一章', imagePrompt: '画面', audioPath: null, audioSecs: 0, imagePath: 'images/s001.png',
         shots: [{
           id: 'shot_1', idx: 0, text: '第一句。', prompt: '第一句。', promptSource: 'fallback', needsRepair: true,
         }],
@@ -142,7 +143,8 @@ before(async () => {
         if (llmReply === 'timeout') {
           throw Object.assign(new Error('模型调用超时'), { name: 'TimeoutError' })
         }
-        yield { type: 'text-delta', text: llmText || ANCHOR_REPLY }
+        const text = llmQueue.length ? llmQueue.shift() : (llmText || ANCHOR_REPLY)
+        yield { type: 'text-delta', text }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     }),
@@ -219,6 +221,12 @@ test('POST item-raw：返回 rawText，且 /state 不泄露 rawText', async () =
   assert.ok(item, '/state 里应该有这个项目')
   assert.equal(Object.prototype.hasOwnProperty.call(item, 'rawText'), false, '/state 不能带 rawText')
   assert.equal(state.secrets.ttsKey, false)
+})
+
+test('GET /state：段摘要保留 chapter（派生和章节时间轴都要用）', async () => {
+  const state = await (await probe('/state')).json()
+  const item = state.items.find(row => row.id === ITEM_ID)
+  assert.equal(item.segments[0].chapter, '第一章')
 })
 
 test('POST item-raw：项目不存在 → 404', async () => {
@@ -359,11 +367,13 @@ test('POST create：长解说默认不加独立片头，短视频默认加', asy
   assert.equal(long.status, 200)
   const longData = await long.json()
   assert.equal(longData.items[0].settings.intro, 'none')
+  assert.equal(longData.items[0].settings.shotMaxSeconds, 4.5)
 
   const short = await postJson('/create', { topic: '短视频片头默认 ' + Date.now(), format: 'short', targetMinutes: 6 })
   assert.equal(short.status, 200)
   const shortData = await short.json()
   assert.equal(shortData.items[0].settings.intro, 'title')
+  assert.equal(shortData.items[0].settings.shotMaxSeconds, 0)
 })
 
 test('POST image：锁定画面可跳过重画，并在状态视图和跳过响应里明确体现', async () => {
@@ -674,5 +684,55 @@ test('未预期异常回 500 通用文案，不把内部路径交给前端', asy
     assert.deepEqual(await res.json(), { error: '服务器内部错误' })
   } finally {
     await writeFile(stateFile, original)
+  }
+})
+
+test('POST cold-open：旧长解说补出冷开场旁白和按句分镜', async () => {
+  const id = 'bk_coldopen'
+  await patchState(draft => {
+    draft.items.unshift({
+      id,
+      title: '阿里巴巴',
+      topic: '阿里巴巴',
+      language: 'zh',
+      format: 'long',
+      targetMinutes: 12,
+      settings: {
+        format: 'long', structure: 'thesis', shotMode: 'sentence', visualStyle: 'flatExplain',
+        width: 1920, height: 1080, imageWidth: 2048, imageHeight: 1152,
+      },
+      outline: {
+        title: '阿里巴巴',
+        structure: 'thesis',
+        coldOpen: null,
+        chapters: Array.from({ length: 8 }, (_, i) => ({
+          title: `第 ${i + 1} 章`, seconds: 90, beats: ['一个具体事实'],
+        })),
+      },
+      segments: [],
+      shotPlan: [],
+      log: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+  })
+  llmQueue = [
+    JSON.stringify({ coldOpen: { title: '罚单', seconds: 25, beats: ['2021 年 4 月，182.28 亿元罚单'] } }),
+    JSON.stringify({ chapters: [{ idx: 0, text: '2021 年 4 月，一张 182.28 亿元的罚单落下。', image: '一张罚单压在桌上' }] }),
+    JSON.stringify({ segments: [{ idx: 0, prompts: [{ frame: '近景', subject: '一张罚单压在桌上', environment: '办公室', foreground: '无', light: '侧光' }] }] }),
+  ]
+  try {
+    const res = await postJson('/cold-open', { id })
+    assert.equal(res.status, 200, await res.text())
+    const item = await waitTask(id, 5000)
+    assert.equal(item.task.error, null)
+    assert.equal(item.outline.coldOpen.title, '罚单')
+    assert.equal(item.segments[0].chapter, '罚单')
+    assert.equal(item.segments[0].imagePrefix, 'cold', '冷开场要用 cold-* 命名，不能占用正片 s001')
+    assert.match(item.segments[0].text, /182\.28/)
+    assert.ok(item.segments[0].shots.length >= 1, '冷开场应该已经按句切好镜')
+    assert.match(item.segments[0].shots[0].prompt, /Frame:/)
+  } finally {
+    llmQueue = []
   }
 })

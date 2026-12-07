@@ -50,3 +50,22 @@ test('anchorRefs=false 时整体关闭', () => {
   assert.deepEqual(referenceImages(item, '班超登上城头', dirs, { anchorRefs: false }), [])
   assert.equal(referenceImages(item, '班超登上城头', dirs, { anchorRefs: true }).length, 1)
 })
+
+test('风格板排在参考图第一位，人物排第二', () => {
+  const refs = referenceImages(item, '班超登上城头', dirs, { styleRef: '/tmp/style/flatExplain.png' })
+  assert.deepEqual(refs, ['/tmp/style/flatExplain.png', '/tmp/sd-ref-pick/anchors/ban.png'])
+})
+
+test('anchorRefs=false 只关人物，不关风格板', () => {
+  assert.deepEqual(
+    referenceImages(item, '班超登上城头', dirs, { styleRef: '/tmp/style/flatExplain.png', anchorRefs: false }),
+    ['/tmp/style/flatExplain.png'],
+  )
+})
+
+test('styleSheet=false 时风格板也关掉', () => {
+  assert.deepEqual(
+    referenceImages(item, '班超登上城头', dirs, { styleRef: '/tmp/style/flatExplain.png', styleSheet: false }),
+    ['/tmp/sd-ref-pick/anchors/ban.png'],
+  )
+})
