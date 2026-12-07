@@ -1,7 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { deriveCoverCopy, pickYouTubeCoverImage, wrapCoverHeadline } from '../src/covers.js'
+import { buildCoverBackgroundPrompt, deriveCoverCopy, pickYouTubeCoverImage, wrapCoverHeadline } from '../src/covers.js'
+
+test('H3 封面底图提示词：带主题、右侧纯深色信息区、禁文字', () => {
+  const en = buildCoverBackgroundPrompt({ topic: 'Alibaba 1999 to 2026', language: 'en' })
+  assert.match(en, /Alibaba 1999 to 2026/)
+  assert.match(en, /right 30%/)
+  assert.match(en, /dark navy/i)
+  assert.match(en, /no text/i)
+
+  const zh = buildCoverBackgroundPrompt({ topic: '阿里巴巴 1999-2026', language: 'zh' })
+  assert.match(zh, /阿里巴巴 1999-2026/)
+  assert.match(zh, /右侧 30%/)
+  assert.match(zh, /不要文字/)
+})
 
 test('英文公司标题拆成短主标题、年份副标题和年数徽章', () => {
   assert.deepEqual(deriveCoverCopy({

@@ -736,3 +736,25 @@ test('POST cold-open：旧长解说补出冷开场旁白和按句分镜', async 
     llmQueue = []
   }
 })
+
+test('POST settings/secrets：封面通道地址、模型、密钥独立保存', async () => {
+  const res = await postJson('/settings', {
+    settings: {
+      coverImageEndpoint: 'https://api.minimaxi.com/v1',
+      coverImageModel: 'MiniMax-H3-Image-Highspeed',
+    },
+  })
+  assert.equal(res.status, 200)
+  const saved = await res.json()
+  assert.equal(saved.settings.coverImageEndpoint, 'https://api.minimaxi.com/v1')
+  assert.equal(saved.settings.coverImageModel, 'MiniMax-H3-Image-Highspeed')
+
+  const secret = await postJson('/secrets', { coverImageKey: 'sk-test-cover' })
+  assert.equal(secret.status, 200)
+  assert.equal((await secret.json()).secrets.coverImageKey, true)
+
+  const state = await (await probe('/state')).json()
+  assert.equal(state.settings.coverImageEndpoint, 'https://api.minimaxi.com/v1')
+  assert.equal(state.settings.coverImageModel, 'MiniMax-H3-Image-Highspeed')
+  assert.equal(state.secrets.coverImageKey, true)
+})

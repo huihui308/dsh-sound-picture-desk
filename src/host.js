@@ -33,7 +33,7 @@ import { PLATFORMS, PLATFORM_ORDER, RULE_VERSION, clipWindow, composeCopy, count
 import { generateCopyVariants } from './publish/copy.js'
 import { reviseCopy } from './publish/revise.js'
 import { buildExport } from './publish/export.js'
-import { deriveCoverCopy, pickYouTubeCoverImage, renderYouTubeCover } from './covers.js'
+import { buildCoverBackgroundPrompt, deriveCoverCopy, pickYouTubeCoverImage, renderYouTubeCover } from './covers.js'
 
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_JSON = 8_000_000
@@ -1585,6 +1585,82 @@ async function startStyleSheet(ctx, store, itemId) {
     await writeFile(file, raw)
     report(1, '风格板已生成')
     return { style, path: file }
+  })
+}
+
+/**
+ * H3 封面底图：走独立的封面通道（coverImageEndpoint/Model/Key），生成 1280×720
+ * 底图后用现有封面排版压标题，写回 publish.coverYoutube。和分镜生图完全分开，
+ * 改封面通道不会影响正文画面。
+ */
+async function startCoverBackground(store, itemId, options = {}) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = settingsFor(state)
+  const secrets = await store.readSecrets()
+  const endpoint = String(options.endpoint ?? settings.coverImageEndpoint ?? '').trim()
+  const model = String(options.model ?? settings.coverImageModel ?? '').trim()
+  const key = String(secrets.coverImageKey ?? '').trim()
+  if (!endpoint || !model) throw Object.assign(new Error('封面通道还没有地址或模型'), { status: 400 })
+  if (!key) throw Object.assign(new Error('封面通道还没有密钥：设置 →「封面底图」填一次 MiniMax key'), { status: 400 })
+  const language = item.language === 'en' ? 'en' : 'zh'
+  const prompt = String(options.prompt ?? '').trim()
+    || buildCoverBackgroundPrompt({ title: item.title, topic: item.topic, angle: item.angle, language })
+  const dirs = await store.ensureItemDirs(itemId)
+  return startTask(itemId, 'publish-cover-ai', 2, async ({ report, signal }) => {
+    report(0, '正在生成 H3 封面底图…')
+    const raw = await generateImage(
+      { ...settings, imageEndpoint: endpoint, imageModel: model, character: '', styleRef: '' },
+      { imageKey: key },
+      { content: prompt, width: 1280, height: 720, references: [], signal },
+    )
+    const norm = await normalizeImageBuffer(raw, dirs, 1280, 720, signal)
+    await mkdir(join(dirs.base, 'covers'), { recursive: true })
+    const stamp = Date.now()
+    const bgRel = `covers/ai-bg-${stamp}.png`
+    await writeFile(join(dirs.base, bgRel), norm.buffer)
+
+    report(1, '正在排版封面…')
+    const publish = await store.readPublish(itemId)
+    const existing = publish.coverYoutube ?? {}
+    const derived = deriveCoverCopy({ title: item.title, angle: item.angle, language })
+    const copy = {
+      headline: String(options.headline ?? existing.headline ?? existing.title ?? derived.headline ?? '').trim(),
+      subline: String(options.subline ?? existing.subline ?? derived.subline ?? '').trim(),
+      badge: String(options.badge ?? existing.badge ?? derived.badge ?? '').trim(),
+    }
+    const style = ['right', 'left', 'top'].includes(options.style) ? options.style : (existing.style || 'right')
+    const outRel = `covers/youtube-ai-${stamp}.png`
+    await renderYouTubeCover({
+      source: join(dirs.base, bgRel),
+      output: join(dirs.base, outRel),
+      workDir: dirs.work,
+      copy,
+      style,
+      width: 1280,
+      height: 720,
+      signal,
+    })
+    await store.mutatePublish(itemId, draft => {
+      draft.coverYoutube = {
+        path: outRel,
+        title: copy.headline,
+        headline: copy.headline,
+        subline: copy.subline,
+        badge: copy.badge,
+        style,
+        width: 1280,
+        height: 720,
+        at: new Date().toISOString(),
+        sourceRef: bgRel,
+        layout: 'bottom',
+        fontScale: 1,
+        textSource: 'manual',
+      }
+      return null
+    })
+    report(2, 'H3 封面已更新')
+    return { path: outRel }
   })
 }
 
@@ -3793,7 +3869,11 @@ async function route(ctx, store, req, res) {
         items: state.items.filter(item => !item.deletedAt).map(itemView),
         series: state.series ?? [],
         settings: publicSettings(settings),
-        secrets: { ttsKey: Boolean(secrets.ttsKey), imageKey: Boolean(secrets.imageKey) },
+        secrets: {
+          ttsKey: Boolean(secrets.ttsKey),
+          imageKey: Boolean(secrets.imageKey),
+          coverImageKey: Boolean(secrets.coverImageKey),
+        },
         voices: TTS_VOICES,
         // 两套声线都带上，前端按当前服务商和项目语言切换
         minimaxVoices: voicesFor('minimax'),
@@ -4323,6 +4403,14 @@ async function route(ctx, store, req, res) {
         })
         return json(res, 200, result)
       }
+      if (target === 'cover') {
+        const result = await testImageChannel({
+          endpoint: String(body.endpoint ?? settings.coverImageEndpoint),
+          model: String(body.model ?? settings.coverImageModel),
+          key: String(body.key ?? '').trim() || secrets.coverImageKey,
+        })
+        return json(res, 200, result)
+      }
       if (target === 'tts') {
         const result = await testTtsChannel({
           endpoint: String(body.endpoint ?? settings.ttsEndpoint),
@@ -4334,7 +4422,7 @@ async function route(ctx, store, req, res) {
         })
         return json(res, 200, result)
       }
-      return json(res, 400, { ok: false, detail: 'target 只能是 image 或 tts' })
+      return json(res, 400, { ok: false, detail: 'target 只能是 image、cover 或 tts' })
     }
     case 'topic/suggest': {
       // 按题目估一个合适时长，用户再改。只给建议，不替他定
@@ -4843,6 +4931,17 @@ async function route(ctx, store, req, res) {
       if (platform === 'youtube') await makeYouTubeCover(store, id, options)
       else await makePublishCover(store, id, options)
       return json(res, 200, { publish: await publishView(store, state, id) })
+    }
+    case 'publish/cover-ai': {
+      const id = String(body.id ?? '')
+      const conflict = busyConflictError(id, '正在跑任务，等结束再生成封面')
+      if (conflict) throw conflict
+      await store.read()
+      const task = await startCoverBackground(store, id, body)
+      return json(res, 200, {
+        task: publicTask(id) ?? { kind: 'publish-cover-ai', running: true },
+        started: Boolean(task),
+      })
     }
     case 'publish/cover-as-video': {
       const id = String(body.id ?? '')
@@ -5403,9 +5502,16 @@ async function route(ctx, store, req, res) {
       const patch = {}
       if (typeof body.ttsKey === 'string') patch.ttsKey = body.ttsKey.trim()
       if (typeof body.imageKey === 'string') patch.imageKey = body.imageKey.trim()
+      if (typeof body.coverImageKey === 'string') patch.coverImageKey = body.coverImageKey.trim()
       if (!Object.keys(patch).length) return json(res, 400, { error: '没有要保存的密钥' })
       const secrets = await store.writeSecrets(patch)
-      return json(res, 200, { secrets: { ttsKey: Boolean(secrets.ttsKey), imageKey: Boolean(secrets.imageKey) } })
+      return json(res, 200, {
+        secrets: {
+          ttsKey: Boolean(secrets.ttsKey),
+          imageKey: Boolean(secrets.imageKey),
+          coverImageKey: Boolean(secrets.coverImageKey),
+        },
+      })
     }
     default:
       return json(res, 404, { error: '接口不存在' })

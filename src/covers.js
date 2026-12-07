@@ -78,6 +78,20 @@ export function deriveCoverCopy({ title, angle = '', language = 'zh', years } = 
 }
 
 /**
+ * 给 H3 封面底图的默认提示词：主体在左、信息区在右，禁止文字。
+ * 右侧 30% 必须是纯深色竖条——封面排版会在那里压标题，底图不能有高对比物件。
+ */
+export function buildCoverBackgroundPrompt({ title = '', topic = '', angle = '', language = 'zh' } = {}) {
+  const subject = String(topic || title || angle || '').replace(/\s+/g, ' ').trim()
+  if (language === 'en') {
+    const about = subject || 'a company history'
+    return `Flat 2D explainer YouTube thumbnail background for a video about: ${about}. Composition: on the left 40%, a middle-aged entrepreneur in a dark suit beside a whiteboard with a rising bar chart; in the center 30%, a stack of gold coins and a wooden judge gavel, with a cloud data center and a city skyline behind; the right 30% is a solid dark navy vertical panel from top to bottom with no objects, reserved for a title. Bold uniform black outlines, flat unshaded colors, clean composition, high contrast, no text, no letters, no numbers, no watermark.`
+  }
+  const about = subject || '一段公司史'
+  return `扁平 2D 解说风格 YouTube 封面底图，主题：${about}。构图：左侧 40% 一位穿深色西装的中年企业家站在白板旁，白板上有上升柱状图；中间 30% 一叠金币和一把木制法槌，背景是云机房和城市天际线；右侧 30% 是纯深蓝竖向信息区，从上到下没有物件，留给标题。统一粗黑描边，平涂，高对比，不要文字、字母、数字、水印。`
+}
+
+/**
  * 封面优先挑有主体的镜头。建立镜头常是空房间，视觉信息量最低，
  * 即使排在第一位也不该成为默认封面。
  */

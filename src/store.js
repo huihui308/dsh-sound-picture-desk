@@ -73,6 +73,9 @@ export const DEFAULT_SETTINGS = {
   bgmDuck: true,
   imageEndpoint: 'http://127.0.0.1:30021/v1',
   imageModel: 'qwen-image-2.1-turbo',
+  // 封面底图单独一条通道：默认 MiniMax H3-Image，密钥在 secrets.coverImageKey
+  coverImageEndpoint: 'https://api.minimaxi.com/v1',
+  coverImageModel: 'MiniMax-H3-Image-Highspeed',
   ttsEndpoint: 'https://token-plan-cn.xiaomimimo.com/v1',
   ttsModel: 'mimo-v2.5-tts',
   // 服务商决定请求协议：mimo 走 chat/completions，minimax 走 t2a_v2

@@ -4694,6 +4694,8 @@ window.__ModuleLoader__.load({
       const [ytCoverSubline, setYtCoverSubline] = useState('')
       const [ytCoverBadge, setYtCoverBadge] = useState('')
       const [ytCoverStyle, setYtCoverStyle] = useState('right')
+      const [ytCoverAiPrompt, setYtCoverAiPrompt] = useState('')
+      const [makingCoverAi, setMakingCoverAi] = useState(false)
       const [feedbackOpen, setFeedbackOpen] = useState(false)
       const [feedbackText, setFeedbackText] = useState('')
       const [feedbackScopes, setFeedbackScopes] = useState([])
@@ -5057,6 +5059,30 @@ window.__ModuleLoader__.load({
           setNote({ tone: 'error', text: err.message })
         } finally {
           setMakingCover(false)
+        }
+      }
+
+      const makeYoutubeCoverAi = async () => {
+        if (makingCoverAi || taskRunning) return
+        setMakingCoverAi(true)
+        setNote(null)
+        try {
+          const saved = await save({})
+          if (!saved) return
+          await post('publish/cover-ai', {
+            id: item.id,
+            prompt: ytCoverAiPrompt.trim() || undefined,
+            headline: ytCoverTouchedRef.current ? (ytCoverTitle.trim() || undefined) : undefined,
+            subline: ytCoverTouchedRef.current ? (ytCoverSubline.trim() || undefined) : undefined,
+            badge: ytCoverTouchedRef.current ? (ytCoverBadge.trim() || undefined) : undefined,
+            style: ytCoverStyle,
+          })
+          ytCoverTouchedRef.current = false
+          setNote({ tone: 'ok', text: 'H3 封面底图已生成，排版完成后自动刷新' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingCoverAi(false)
         }
       }
 
@@ -5727,7 +5753,7 @@ window.__ModuleLoader__.load({
             disabled: saving, onClick: () => doCopy('youtube'),
           }, '复制文案')))
 
-      const ytCoverBusy = makingCover || taskRunning || revising || saving
+      const ytCoverBusy = makingCover || makingCoverAi || taskRunning || revising || saving
       const youtubeCoverCard = h('div', { className: 'sd-pub-card' },
         h('div', { className: 'sd-pub-card-head' },
           h('span', { className: 'sd-pub-card-title' }, 'YouTube 缩略图'),
@@ -5786,6 +5812,20 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
                 '封面设置还没生成：改完要点下面的「重新生成」才会生效。')
               : null,
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, 'H3 封面底图提示词（留空按题材自动生成）'),
+              h('textarea', {
+                className: 'sd-input sd-textarea', rows: 2,
+                value: ytCoverAiPrompt,
+                placeholder: '描述画面；右侧留出深色标题区。留空则按项目题材生成。',
+                onChange: event => setYtCoverAiPrompt(event.target.value),
+              }),
+              h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' } },
+                h('button', {
+                  className: 'sd-btn', type: 'button', disabled: ytCoverBusy,
+                  onClick: makeYoutubeCoverAi,
+                }, makingCoverAi ? 'H3 生成中…' : 'H3 生成封面底图'),
+                h('span', { className: 'sd-hint' }, 'MiniMax H3 · 约 ¥0.25/张 · 用设置 →「封面底图」的密钥'))),
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
               h('button', {
                 className: 'sd-btn', 'data-kind': view.coverYoutube?.path ? undefined : 'primary', type: 'button',
@@ -7202,21 +7242,26 @@ window.__ModuleLoader__.load({
       const [form, setForm] = useState(() => ({ ...settings }))
       const [ttsKey, setTtsKey] = useState('')
       const [imageKey, setImageKey] = useState('')
+      const [coverKey, setCoverKey] = useState('')
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
-      const [test, setTest] = useState({ image: null, tts: null })
+      const [test, setTest] = useState({ image: null, cover: null, tts: null })
       const [tab, setTab] = useState('image')
       const [modelManual, setModelManual] = useState(false)
 
       const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }))
-      const keyFor = target => (target === 'image' ? imageKey.trim() : ttsKey.trim())
+      const keyFor = target => (
+        target === 'image' ? imageKey.trim()
+          : target === 'cover' ? coverKey.trim()
+            : ttsKey.trim()
+      )
 
       // 有未保存改动时点遮罩/取消要先确认，别一声不吭把填的东西全丢了
       const dirty = useMemo(() => {
         const base = settings ?? {}
         const changed = Object.keys({ ...base, ...form }).some(key => JSON.stringify(form[key]) !== JSON.stringify(base[key]))
-        return changed || Boolean(ttsKey.trim() || imageKey.trim())
-      }, [form, settings, ttsKey, imageKey])
+        return changed || Boolean(ttsKey.trim() || imageKey.trim() || coverKey.trim())
+      }, [form, settings, ttsKey, imageKey, coverKey])
       const requestClose = useCallback(() => {
         if (!dirty || window.confirm('设置有改动还没保存，确定关闭？')) onClose()
       }, [dirty, onClose])
@@ -7234,6 +7279,10 @@ window.__ModuleLoader__.load({
         ? [...new Set([form.ttsModel, ...ttsPresetModels].filter(Boolean))]
         : []
       const imagePreset = (data.imagePresets ?? []).find(row => row.id === imagePresetId)
+      // 封面通道只有 MiniMax H3 一个预设；其余走自定义地址/模型
+      const coverPresets = (data.imagePresets ?? []).filter(row => row.id === 'minimax-h3')
+      const coverPresetId = presetIdOf(data.imagePresets, form.coverImageEndpoint, form.coverImageModel)
+      const coverPreset = (data.imagePresets ?? []).find(row => row.id === coverPresetId)
 
       // 选服务商就把地址和模型填好；选「自定义」只把地址留给用户改，不动已经填的内容
       const changeImagePreset = id => {
@@ -7241,6 +7290,13 @@ window.__ModuleLoader__.load({
         const preset = (data.imagePresets ?? []).find(row => row.id === id)
         if (!preset) return
         setForm(prev => ({ ...prev, imageEndpoint: preset.endpoint, imageModel: preset.model }))
+      }
+
+      const changeCoverPreset = id => {
+        setTest(prev => ({ ...prev, cover: null }))
+        const preset = (data.imagePresets ?? []).find(row => row.id === id)
+        if (!preset) return
+        setForm(prev => ({ ...prev, coverImageEndpoint: preset.endpoint, coverImageModel: preset.model }))
       }
 
       const changeTtsPreset = id => {
@@ -7262,7 +7318,9 @@ window.__ModuleLoader__.load({
         try {
           const payload = target === 'image'
             ? { target: 'image', endpoint: form.imageEndpoint, model: form.imageModel, key: keyFor('image') }
-            : { target: 'tts', endpoint: form.ttsEndpoint, model: form.ttsModel, key: keyFor('tts'), voice: form.voice, provider: form.ttsProvider ?? 'mimo', groupId: form.ttsGroupId ?? '' }
+            : target === 'cover'
+              ? { target: 'cover', endpoint: form.coverImageEndpoint, model: form.coverImageModel, key: keyFor('cover') }
+              : { target: 'tts', endpoint: form.ttsEndpoint, model: form.ttsModel, key: keyFor('tts'), voice: form.voice, provider: form.ttsProvider ?? 'mimo', groupId: form.ttsGroupId ?? '' }
           // TTS 检测服务端自带 60 秒上限：客户端要等它先返回具体原因，别在 60 秒同时掐断
           const result = await post('test', payload, { timeoutMs: 90_000 })
           setTest(prev => ({
@@ -7283,6 +7341,7 @@ window.__ModuleLoader__.load({
           await post('settings', { settings: { ...form, segmentSeconds, theme } })
           if (ttsKey.trim()) await post('secrets', { ttsKey: ttsKey.trim() })
           if (imageKey.trim()) await post('secrets', { imageKey: imageKey.trim() })
+          if (coverKey.trim()) await post('secrets', { coverImageKey: coverKey.trim() })
           await onSaved()
         } catch (err) {
           setError(err.message)
@@ -7310,6 +7369,11 @@ window.__ModuleLoader__.load({
               'data-on': tab === 'image' ? '1' : '0', 'aria-selected': tab === 'image' ? 'true' : 'false',
               onClick: () => setTab('image'),
             }, '生成图片'),
+            h('button', {
+              className: 'sd-tab', type: 'button', role: 'tab',
+              'data-on': tab === 'cover' ? '1' : '0', 'aria-selected': tab === 'cover' ? 'true' : 'false',
+              onClick: () => setTab('cover'),
+            }, '封面底图'),
             h('button', {
               className: 'sd-tab', type: 'button', role: 'tab',
               'data-on': tab === 'tts' ? '1' : '0', 'aria-selected': tab === 'tts' ? 'true' : 'false',
@@ -7422,6 +7486,44 @@ window.__ModuleLoader__.load({
                 disabled: test.image?.busy, onClick: () => runTest('image'),
               }, test.image?.busy ? '检测中…' : '检测连接')),
             h(TestResult, { state: test.image }))
+              : tab === 'cover'
+                ? h('div', { className: 'sd-section' },
+                h('div', { className: 'sd-section-title' }, '封面底图'),
+            h('div', { className: 'sd-field' },
+              h('label', null, '服务商'),
+              h('select', {
+                className: 'sd-select', value: coverPresetId,
+                onChange: event => changeCoverPreset(event.target.value),
+              }, providerOptions(coverPresets))),
+            h('div', { className: 'sd-field' },
+              h('label', null, '地址'),
+              h('input', {
+                className: 'sd-input', value: form.coverImageEndpoint, spellCheck: false,
+                placeholder: 'https://api.minimaxi.com/v1',
+                onChange: event => { set('coverImageEndpoint', event.target.value); setTest(prev => ({ ...prev, cover: null })) },
+              })),
+            h('div', { className: 'sd-field' },
+              h('label', null, '模型'),
+              h('input', {
+                className: 'sd-input', value: form.coverImageModel, spellCheck: false,
+                placeholder: 'MiniMax-H3-Image-Highspeed',
+                onChange: event => { set('coverImageModel', event.target.value); setTest(prev => ({ ...prev, cover: null })) },
+              })),
+            h('div', { className: 'sd-field' },
+              h('label', null, `密钥${data.secrets.coverImageKey ? '（已配置，留空不改）' : ''}`),
+              h('input', {
+                className: 'sd-input', type: 'password', value: coverKey, spellCheck: false,
+                placeholder: '填 MiniMax 的 sk-api key；只写不读',
+                onChange: event => { setCoverKey(event.target.value); setTest(prev => ({ ...prev, cover: null })) },
+              })),
+            h('div', { className: 'sd-hint', style: { marginTop: 4 } },
+              coverPreset?.note || '封面底图走独立通道，和分镜生图分开计费；H3-Image 约 ¥0.25/张。'),
+            h('div', { className: 'sd-row', style: { marginTop: 10, gap: 8 } },
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                disabled: test.cover?.busy, onClick: () => runTest('cover'),
+              }, test.cover?.busy ? '检测中…' : '检测连接')),
+            h(TestResult, { state: test.cover }))
               : tab === 'tts'
                 ? h('div', { className: 'sd-section' },
                 h('div', { className: 'sd-section-title' }, '生成声音'),

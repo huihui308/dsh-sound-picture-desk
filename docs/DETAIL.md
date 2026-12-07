@@ -110,6 +110,7 @@
 - **字幕**：一句一镜的段直接用合成时算好的句界（`layoutCues` 读 `row.shots[].start/end`），不再按字数比例切；一段一图的老项目仍按句末标点切、按字数占比分配。中文按 17 个汉字一行；英文复用 `splitSentences` 的切句规则（3.5 / U.S. 不误切），按单词折行、绝不切单词中间，横屏 42 字符/行、竖屏 30 字符/行，并使用 `DejaVu Sans`。烧录用 ASS 并在文件头写死 `PlayResX/PlayResY`——不写的话 libass 按默认 384×288 排版，字号会被放大数倍、位置跑到画面外。
 - **背景音乐**：`settings.bgm` 只存 `assets/bgm/` 下的裸文件名；`/state` 列出可选文件，`/bgm/<name>` 供试听（拒绝目录穿越）。渲染在字幕压制之后调 `mixBackgroundMusic`：BGM 循环到成片长度、首尾淡入淡出，`bgmDuck` 打开时以旁白轨做 sidechain 自动压低音乐。文件不存在在开渲前直接 400；混音失败保留旁白版成片并写日志。
 - **YouTube 封面工坊**：`src/covers.js` 从完整标题提取短主标题、年份副标题和年数徽章，并优先选择前 3 段里含人物动作的近景，跳过空建立镜头。`renderYouTubeCover` 输出 1280×720，支持 `right` / `left` / `top` 三种排版；文字走临时 textfile 传给 ffmpeg。`publish.coverYoutube` 保存 `headline / subline / badge / style / sourceRef`，成片完成后缺文件会自动补。横屏开渲前由 `ensureYouTubeVideoCover` 把缩略图同步到 `item.cover`，发布页也可通过 `publish/cover-as-video` 单独设为首帧后重合成。
+- **H3 封面底图**：`publish/cover-ai` 使用独立的 `coverImageEndpoint / coverImageModel` 和 `secrets.coverImageKey`（默认 MiniMax H3-Image），由 `buildCoverBackgroundPrompt` 按题材生成 1280×720 底图，再用 `renderYouTubeCover` 压标题；和分镜生图通道完全分开，改封面通道不影响正文画面。
 - **长解说快剪**：`settings.shotMaxSeconds` 默认 0，新增长解说写 4.5。一句一镜渲染时，`planShotSlices` 把超过上限的帧数切开，每片复用同一张分镜图并重新起幅；只增加本地 ffmpeg 编码，不新增生图请求，字幕时间轴仍按原句不变。
 
 ## 服务商预设
