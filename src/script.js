@@ -585,6 +585,9 @@ export async function expandOutline(ctx, outline, { topic, settings, signal, rou
         text,
         imagePrompt: index === 0 ? row.image : '',
         chapter: coldChapter.title,
+        // 冷开场用独立前缀：后续章节 idx 后移时，图片和音频都不会覆盖正片 s001
+        imagePrefix: 'cold',
+        audioPrefix: 'cold',
         imagePath: null,
         audioPath: null,
         audioSecs: 0,

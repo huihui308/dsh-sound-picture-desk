@@ -874,7 +874,7 @@ export function layoutCues(segments, maxChars = CUE_MAX_CHARS.zh, { overlap = 0,
     }
     cursor += span - overlap
   }
-  return cues
+  return mergeTinyCues(cues, { language, maxChars })
 }
 
 /** 按句末标点切短句，单句过长再按语言规则切，保证一块不超过一行。 */
@@ -898,15 +898,17 @@ function splitCues(text, maxChars, language = 'zh') {
     }
     let current = ''
     for (const part of head.match(/[^，、；：]+[，、；：]?/g) ?? [head]) {
-      if (current && current.length + part.length > maxChars) {
+      if (current && [...current].length + [...part].length > maxChars) {
         cues.push(current)
         current = part
       } else {
         current += part
       }
-      while (current.length > maxChars) {
-        cues.push(current.slice(0, maxChars))
-        current = current.slice(maxChars)
+      while ([...current].length > maxChars) {
+        const chars = [...current]
+        const cut = safeCut(chars, maxChars)
+        cues.push(chars.slice(0, cut).join(''))
+        current = chars.slice(cut).join('')
       }
     }
     if (current) cues.push(current)
@@ -955,6 +957,25 @@ export function buildSrt(segments, options = {}) {
     .join('\n')
 }
 
+// 收尾标点不能单独落在下一行行首。硬切时把前一个字一起挪过去，
+// 让下一行至少以「字。/字，"」开头，而不是只剩一个句号在闪。
+const NO_LINE_START = new Set([...'。！？…，、；：）】》」』”’"'])
+const LATIN_CHAR = /[A-Za-z0-9]/
+
+/** 中文超宽时的安全断点：不拆拉丁词/数字串，不让收尾标点独占行首。 */
+function safeCut(chars, maxChars) {
+  let cut = Math.min(maxChars, chars.length)
+  if (cut <= 0 || cut >= chars.length) return cut
+  if (LATIN_CHAR.test(chars[cut - 1]) && LATIN_CHAR.test(chars[cut])) {
+    let start = cut
+    while (start > 0 && LATIN_CHAR.test(chars[start - 1])) start -= 1
+    // 整个词比一行还长时没有更靠前的断点，只能硬切
+    if (start > 0) cut = start
+  }
+  while (cut > 0 && cut < chars.length && NO_LINE_START.has(chars[cut])) cut -= 1
+  return cut > 0 ? cut : Math.min(maxChars, chars.length)
+}
+
 export function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
   const source = String(text)
   if (language === 'en') return wrapEnglishWords(source, maxChars).join('\n')
@@ -972,12 +993,39 @@ export function wrapCue(text, maxChars = CUE_MAX_CHARS.zh, language = 'zh') {
     }
     while ([...current].length > maxChars) {
       const chars = [...current]
-      lines.push(chars.slice(0, maxChars).join(''))
-      current = chars.slice(maxChars).join('')
+      const cut = safeCut(chars, maxChars)
+      lines.push(chars.slice(0, cut).join(''))
+      current = chars.slice(cut).join('')
     }
   }
   if (current) lines.push(current)
   return (lines.length ? lines : [source.trim()]).join('\n')
+}
+
+// 0.2–0.5 秒的短 cue 在成片里就是一闪；并进相邻 cue，别让观众追着字看。
+const TINY_CUE_SECONDS = 0.6
+
+function mergeTinyCues(cues, { language = 'zh', maxChars = CUE_MAX_CHARS.zh, maxLines = 2 } = {}) {
+  const out = []
+  for (const cue of cues) {
+    const prev = out[out.length - 1]
+    if (!prev) {
+      out.push({ ...cue })
+      continue
+    }
+    const tiny = cue.end - cue.start < TINY_CUE_SECONDS
+    const punctuationOnly = !/[\p{L}\p{N}]/u.test(String(cue.text ?? ''))
+    // 英文只在两个词之间补空格；并入一个孤立的句号时不要变成「word .」
+    const joined = `${prev.text}${language === 'en' && !punctuationOnly ? ' ' : ''}${cue.text}`
+    const fits = [...joined].length <= maxChars * maxLines
+    if ((tiny || punctuationOnly) && fits && cue.start <= prev.end + 0.05) {
+      prev.text = joined
+      prev.end = Math.max(prev.end, cue.end)
+    } else {
+      out.push({ ...cue })
+    }
+  }
+  return out
 }
 
 /**

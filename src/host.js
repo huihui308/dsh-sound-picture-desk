@@ -1064,8 +1064,9 @@ async function startColdOpen(ctx, store, itemId, seed = {}) {
     const seg = {
       id: newId('seg'),
       idx: 0,
-      // 冷开场用独立文件名，不占用正片第一章的 s001-*
+      // 冷开场用独立文件名，不占用正片第一章的 s001-*；音频同理，避免覆盖第一章旁白
       imagePrefix: 'cold',
+      audioPrefix: 'cold',
       text: result.text,
       chapter: result.chapter.title,
       imagePrompt: result.image || '',
@@ -1366,7 +1367,7 @@ async function runVoiceBody(store, secrets, itemId, onlyIds, report, signal) {
           provider: settings.ttsProvider,
           groupId: settings.ttsGroupId,
         }), { signal: inner.signal })
-        const name = `s${String(row.idx + 1).padStart(3, '0')}.mp3`
+        const name = audioNameFor(row)
         const file = join(dirs.audio, name)
         await writeFile(file, buffer)
         const secs = await probeDuration(file)
@@ -1423,7 +1424,7 @@ async function runVoiceBody(store, secrets, itemId, onlyIds, report, signal) {
   return { done, total: pending.length }
 }
 
-async function startVoice(store, secrets, itemId, onlyIds) {
+export async function startVoice(store, secrets, itemId, onlyIds) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const targets = item.segments.filter(row => (!onlyIds?.length || onlyIds.includes(row.id)))
@@ -1623,7 +1624,12 @@ async function startCoverBackground(store, itemId, options = {}) {
     report(1, '正在排版封面…')
     const publish = await store.readPublish(itemId)
     const existing = publish.coverYoutube ?? {}
-    const derived = deriveCoverCopy({ title: item.title, angle: item.angle, language })
+    const derived = deriveCoverCopy({
+      title: item.title,
+      angle: item.angle,
+      language,
+      hook: item.outline?.coldOpen?.title ?? '',
+    })
     const copy = {
       headline: String(options.headline ?? existing.headline ?? existing.title ?? derived.headline ?? '').trim(),
       subline: String(options.subline ?? existing.subline ?? derived.subline ?? '').trim(),
@@ -2055,6 +2061,22 @@ async function withTransientRetry(fn, { signal, attempts = 3, baseMs = 300 } = {
     }
   }
   throw last
+}
+
+/**
+ * 旁白文件名。重配同一段必须沿用原 audioPath：补冷开场会让 segments[].idx 整体后移，
+ * 再按 idx 命名就会把第一章的 s001.mp3 覆盖成冷开场音频（成片会重播片头 + 20 秒静音）。
+ * 新段按 audioPrefix → imagePrefix → 段号；冷开场用 audioPrefix（cold）避开正片 s001。
+ */
+export function audioNameFor(seg) {
+  const existing = String(seg?.audioPath ?? '').trim()
+  const hit = existing.match(/^audio\/([A-Za-z0-9_.-]+\.mp3)$/)
+  if (hit) return hit[1]
+  const explicit = String(seg?.audioPrefix ?? '').trim()
+  if (/^[A-Za-z0-9_-]{1,20}$/.test(explicit)) return `${explicit}.mp3`
+  const imagePrefix = String(seg?.imagePrefix ?? '').trim()
+  if (/^[A-Za-z0-9_-]{1,20}$/.test(imagePrefix)) return `${imagePrefix}.mp3`
+  return `s${String((Number(seg?.idx) || 0) + 1).padStart(3, '0')}.mp3`
 }
 
 /**
@@ -3543,6 +3565,7 @@ async function makeYouTubeCover(store, itemId, {
     title: fallbackTitle || item.title,
     angle: item.angle || item.outline?.angle,
     language: item.language,
+    hook: item.outline?.coldOpen?.title ?? '',
   })
   const useHeadline = typedHeadline || typedTitle
     || String(existing?.headline ?? existing?.title ?? '').trim()
@@ -3770,7 +3793,7 @@ function encoderArgsSyncFallback() {
   }
 }
 
-async function startRender(store, itemId) {
+export async function startRender(store, itemId) {
   const state = await store.read()
   const item = findItem(state, itemId)
   const missingAudio = item.segments.filter(row => !row.audioPath)
@@ -3788,7 +3811,7 @@ async function startRender(store, itemId) {
 }
 
 /** 最后一步：缺的配音补上，然后直接合成，一次点完。 */
-async function startFinish(store, secrets, itemId) {
+export async function startFinish(store, secrets, itemId) {
   const state = await store.read()
   const item = findItem(state, itemId)
   if (!item.segments.length) throw Object.assign(new Error('还没有分段，先写稿'), { status: 400 })

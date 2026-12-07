@@ -43,9 +43,10 @@ function stripKnownSeriesWords(text, language) {
 
 /**
  * 封面只放能一眼扫完的主标题、年份和徽章。
- * 输入完整视频标题，输出不依赖项目状态的纯文案，便于测试和复用。
+ * 优先用冷开场标题做钩子（「182 亿的罚单」比「阿里巴巴」有点击欲）；
+ * 没有钩子才退回视频标题里的实体名。输出不依赖项目状态，便于测试和复用。
  */
-export function deriveCoverCopy({ title, angle = '', language = 'zh', years } = {}) {
+export function deriveCoverCopy({ title, angle = '', language = 'zh', years, hook = '' } = {}) {
   const lang = language === 'en' ? 'en' : 'zh'
   const source = String(title ?? '').replace(/\s+/g, ' ').trim()
   const match = YEAR_RANGE.exec(source)
@@ -62,18 +63,26 @@ export function deriveCoverCopy({ title, angle = '', language = 'zh', years } = 
     ? `${range[1] - range[0]}${lang === 'en' ? ' YEARS' : ' 年'}`
     : ''
 
-  let headline = source
-  const cut = range ? source.search(YEAR_RANGE) : -1
-  if (cut >= 0) headline = source.slice(0, cut)
-  headline = headline
-    .replace(/^[\s:：—–-]+|[\s:：—–-]+$/g, '')
-    .replace(/\s*[:：]\s*.*$/, '')
-    .replace(/\s*[—–-]\s*$/g, '')
-    .trim()
-  headline = stripKnownSeriesWords(headline, lang)
-  if (!headline) headline = String(angle ?? '').replace(/\s+/g, ' ').trim()
+  // 钩子可以放两行；实体名只放一行，避免主标题变成一串公司全称。
+  const maxOneLine = lang === 'en' ? 20 : 12
+  const maxHook = lang === 'en' ? 36 : 24
+  const wanted = String(hook ?? '').replace(/\s+/g, ' ').trim()
+
+  let headline = wanted ? stripKnownSeriesWords(wanted, lang) : ''
+  if (!headline) {
+    let sourceHeadline = source
+    const cut = range ? source.search(YEAR_RANGE) : -1
+    if (cut >= 0) sourceHeadline = source.slice(0, cut)
+    sourceHeadline = sourceHeadline
+      .replace(/^[\s:：—–-]+|[\s:：—–-]+$/g, '')
+      .replace(/\s*[:：]\s*.*$/, '')
+      .replace(/\s*[—–-]\s*$/g, '')
+      .trim()
+    headline = stripKnownSeriesWords(sourceHeadline, lang)
+    if (!headline) headline = String(angle ?? '').replace(/\s+/g, ' ').trim()
+  }
   if (lang === 'en') headline = headline.toUpperCase()
-  headline = clampText(headline, lang === 'en' ? 20 : 12, lang)
+  headline = clampText(headline, wanted ? maxHook : maxOneLine, lang)
   return { headline, subline, badge }
 }
 

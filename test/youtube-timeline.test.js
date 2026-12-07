@@ -42,9 +42,7 @@ test('chapterTimeline：段上没有 chapter 时按文本推断，不把后几�
   ])
 })
 
-test('chapterTimeline：片头/封面后补一条 Intro 00:00', () => {
+test('chapterTimeline：片头/封面后第一章回到 00:00，不再插一条 Intro', () => {
   const rows = chapterTimeline([{ chapter: '第一章', audioSecs: 10 }], null, { offset: 3.8 })
-  assert.equal(rows[0].title, 'Intro')
-  assert.equal(rows[0].start, 0)
-  assert.equal(rows[1].start, 3.8)
+  assert.deepEqual(rows, [{ title: '第一章', start: 0 }])
 })

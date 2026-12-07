@@ -146,6 +146,8 @@ export function chapterTimeline(segments, outline, { overlap = 0, offset = 0 } =
     }
     cursor += segmentSpan(seg.audioSecs) - overlap
   })
-  if (rows.length && rows[0].start > 0.5) rows.unshift({ title: 'Intro', start: 0 })
+  // YouTube 要求首条章节从 0:00 开始；但不要为了满足它插一条空洞的「Intro」。
+  // 片头/封面占掉前几秒时，把第一个真实章节的起点拉回 0，章节名仍然是内容标题。
+  if (rows.length && rows[0].start > 0.5) rows[0].start = 0
   return rows
 }

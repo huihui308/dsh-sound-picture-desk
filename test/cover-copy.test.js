@@ -38,6 +38,27 @@ test('中文公司标题同样拆成年份信息，但徽章用中文', () => {
   })
 })
 
+test('冷开场标题优先做封面钩子，年份副标题和徽章仍保留', () => {
+  assert.deepEqual(deriveCoverCopy({
+    title: 'Alibaba: From 1999 to 2026',
+    hook: 'The 18.2 Billion Yuan Fine',
+    language: 'en',
+  }), {
+    headline: 'THE 18.2 BILLION YUAN FINE',
+    subline: '1999 → 2026',
+    badge: '27 YEARS',
+  })
+  assert.deepEqual(deriveCoverCopy({
+    title: '阿里巴巴 1999-2026',
+    hook: '182 亿的罚单',
+    language: 'zh',
+  }), {
+    headline: '182 亿的罚单',
+    subline: '1999 → 2026',
+    badge: '27 年',
+  })
+})
+
 test('没有年份的标题保留可读主标题，不凭空编徽章', () => {
   assert.deepEqual(deriveCoverCopy({
     title: '为什么罗马会灭亡',
