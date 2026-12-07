@@ -14,10 +14,13 @@ test('styleSheetFile：插画风格落到 assets/style-sheets/<style>.png，写�
   assert.ok(!styleSheetStyles().includes('cinematic'))
 })
 
-test('buildStyleSheetPrompt：无人物、带风格锁和画幅', () => {
+test('buildStyleSheetPrompt：抽象几何、无家具无人物、带风格锁和画幅', () => {
   const prompt = buildStyleSheetPrompt('flatExplain')
   assert.match(prompt, /flat 2D explainer/)
-  assert.match(prompt, /没有人|no people/i)
+  assert.match(prompt, /几何形状/)
+  assert.match(prompt, /没有家具|没有桌子/)
+  assert.match(prompt, /没有人物/)
+  assert.doesNotMatch(prompt, /一张木桌|三把空椅/)
   assert.match(prompt, /Style lock: flat 2D explainer/)
   assert.match(prompt, /Aspect: wide 16:9 framing$/)
 })

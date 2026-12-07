@@ -40,7 +40,7 @@
 4. **章节推断**：`src/chapters.js` 先按章节名精确匹配，再按段文本与 `title/beats` 的 token 重叠推断，最后按段位置比例兜底。派生（`flattenShotPlan`）和 `chapterTimeline` 都用它，老项目 `chapter` 丢失时不会全并到第 1 章；`scripts/repair-chapters.js` 可批量修已有项目。
 3. **按句打包成段**：一章按句子预算（4.2 字/秒）打包成 1–2 段，段是 TTS 与时间轴单位；出图仍走一句一镜。
 4. **配图**：风格 `flatExplain`（粗描边、平涂、无渐变）+ `settings.character` 角色锁。角色锁插在风格段之后、内容段之前；句层分镜师提示也带角色锁，并把「下部留给字幕」换成横屏构图。
-5. **风格板**：插画风格按 `assets/style-sheets/<style>.png` 挂一张无人物参考图。`styleSheets.js` 生成固定空场景提示词；`effectiveSettings` 在 `styleSheet`（默认 true）开启且文件存在时把它写进 `settings.styleRef`，`referenceImages` 把风格板排在参考图第一位、人物定稿图第二。风格板必须无人物，否则脸型会串进每一张。`composePrompt` 还会在正文后追加 `Style lock`，压住长提示词里细节对风格的稀释。写实/暗调不生成风格板。
+5. **风格板**：插画风格按 `assets/style-sheets/<style>.png` 挂一张无人物参考图。`styleSheets.js` 生成固定抽象几何提示词（圆/方/三角，无家具无人物）；`effectiveSettings` 在 `styleSheet`（默认 true）开启且文件存在时把它写进 `settings.styleRef`，`referenceImages` 把风格板排在参考图第一位、人物定稿图第二。风格板必须无人物，否则脸型会串进每一张。`composePrompt` 还会在正文后追加 `Style lock`，压住长提示词里细节对风格的稀释。写实/暗调不生成风格板。
 6. **补段后的图片命名**：`imageNameFor(seg, shot)` 优先复用 `shot.imagePath`，没有才按 `seg.imagePrefix` 或段号生成；冷开场段固定 `imagePrefix: 'cold'`。这样补冷开场后段落 `idx` 后移，不会把第一章的 `s001-*` 覆盖；派生项目一个源前缀跨多段（如 `s001-5..8`）也不会互相覆盖。
 5. **体检**：长解说的段是一章，按 4.2 字/秒算预算，不再套短视频 260 字上限；标题放宽到 45 字；一句一镜不再要求段上有 imagePrompt。
 

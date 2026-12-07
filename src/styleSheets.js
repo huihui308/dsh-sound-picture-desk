@@ -21,14 +21,18 @@ export function styleSheetFile(home, styleId) {
   return join(home, 'sound-picture-desk', 'assets', 'style-sheets', `${styleId}.png`)
 }
 
-/** 生成风格板的固定提示词：空场景 + 两三件道具，绝对不能有人。 */
+/**
+ * 生成风格板的固定提示词：只有几何形状，不能有家具、人物或房间。
+ * 实测带桌椅的风格板会把“桌子+杯子+窗”搬进空房间、机房等不相干镜头；
+ * 纯几何板只传递线宽、平涂和配色，内容几乎不渗。
+ */
 export function buildStyleSheetPrompt(styleId) {
   if (!styleSheetStyles().includes(styleId)) return ''
   const body = [
-    'Frame: 全景，平视，主体占画面六成',
-    'Subject: 一张木桌、三把空椅；桌上一叠白纸、一只杯子、一支笔；画面里没有人',
-    'Environment: 白天，米白墙面，左侧一扇窗',
-    'Light: 左侧窗光，平光',
+    'Frame: 平视，画面中央三个几何形状并排，占画面三分之一',
+    'Subject: 一个红色圆形、一个蓝色方形、一个黄色三角形；每个形状都有统一的粗黑描边，内部平涂，没有家具、没有人物、没有文字',
+    'Environment: 空白的浅米色背景，没有桌子、没有椅子、没有房间',
+    'Light: 平光',
   ].join('\n')
   return composePrompt({ body }, styleId, { width: 2048, height: 1152 })
 }
