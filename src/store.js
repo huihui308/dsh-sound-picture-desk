@@ -59,6 +59,8 @@ export const DEFAULT_SETTINGS = {
   format: 'short',
   // 角色锁：写进每张图的提示词，跨几百镜保持一致；空 = 不锁
   character: '',
+  // 外观锁：族群/面孔/年龄这类硬约束，单独成字段，结构化逐句提示词也会追加
+  appearance: '',
   burnSubtitles: false,
   // 响度归一：成片默认抬到 -14 LUFS，短视频和长解说都更接近平台播放电平
   normalizeAudio: true,
@@ -83,6 +85,8 @@ export const DEFAULT_SETTINGS = {
   // 服务商决定请求协议：mimo 走 chat/completions，minimax 走 t2a_v2
   ttsProvider: 'mimo',
   ttsGroupId: '',
+  // 旁白语速：1 = 原速；MiniMax 官方范围 0.5–2。长解说常用 0.92–0.96 压节奏。
+  ttsSpeed: 1,
 }
 
 /** 每条时间轴分段都要齐了才算进入下一阶段，所以阶段是派生的，不单独存。 */

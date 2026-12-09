@@ -134,12 +134,12 @@ test('YouTube：计数、清洗与空值', () => {
 })
 
 test('平台按体裁分流；YouTube 的 publish.json 不被吞掉', () => {
-  assert.deepEqual(platformsForFormat('long'), ['youtube'])
+  assert.deepEqual(platformsForFormat('long'), ['xiaohongshu', 'youtube', 'bilibili'])
   assert.deepEqual(platformsForFormat('short'), ['xiaohongshu', 'x'])
-  assert.deepEqual(normalizeTargets(['youtube'], ['youtube']), ['youtube'])
-  assert.deepEqual(normalizeTargets([], ['youtube']), ['youtube'])
+  assert.deepEqual(normalizeTargets(['youtube'], ['xiaohongshu', 'youtube', 'bilibili']), ['youtube'])
+  assert.deepEqual(normalizeTargets([], ['xiaohongshu', 'youtube', 'bilibili']), ['xiaohongshu', 'youtube', 'bilibili'])
   const publish = normalizePublish({ targets: ['youtube'], variants: { youtube: { title: 'T', description: 'B' } } })
-  assert.deepEqual(publish.targets, ['youtube'])
+  assert.deepEqual(publish.targets, ['xiaohongshu', 'youtube', 'bilibili'])
   assert.equal(publish.variants.youtube.title, 'T')
 })
 
@@ -218,8 +218,26 @@ test('小红书置顶评论：长度校验，正文提到但没写时给 warn', 
   assert.equal(over.find(row => row.id === 'comment').state, 'error')
 })
 
-test('横屏项目选 YouTube，竖屏短项目仍走小红书/X', () => {
-  assert.deepEqual(platformsForItem({ format: 'short', settings: { width: 1920, height: 1080 } }), ['youtube'])
+test('中文横屏长片走小红书 + YouTube + B站，竖屏短项目仍走小红书/X', () => {
+  assert.deepEqual(platformsForItem({ format: 'short', settings: { width: 1920, height: 1080 } }), ['xiaohongshu', 'youtube', 'bilibili'])
   assert.deepEqual(platformsForItem({ format: 'short', settings: { width: 1080, height: 1920 } }), ['xiaohongshu', 'x'])
-  assert.deepEqual(platformsForItem({ format: 'long', settings: { width: 1080, height: 1920 } }), ['youtube'])
+  assert.deepEqual(platformsForItem({ format: 'long', language: 'zh', settings: { width: 1080, height: 1920 } }), ['xiaohongshu', 'youtube', 'bilibili'])
+  // 英文长片仍只走 YouTube：小红书/X 的中文文案模型不适用
+  assert.deepEqual(platformsForItem({ format: 'long', language: 'en', settings: { width: 1920, height: 1080 } }), ['youtube'])
+})
+
+test('publish.json 的竖版派生片字段可归一化', () => {
+  const publish = normalizePublish({
+    vertical: {
+      path: 'renders/v.mp4', width: 1080, height: 1920, secs: 31.2, bytes: 1024,
+      sourcePath: 'renders/video.mp4', sourceRenderAt: '2026-12-08T00:00:00.000Z',
+    },
+  })
+  assert.equal(publish.vertical.path, 'renders/v.mp4')
+  assert.equal(publish.vertical.width, 1080)
+  assert.equal(publish.vertical.height, 1920)
+  assert.equal(publish.vertical.secs, 31.2)
+  assert.equal(publish.vertical.sourceRenderAt, '2026-12-08T00:00:00.000Z')
+  assert.equal(publish.vertical.subtitles, true)
+  assert.equal(normalizePublish(null).vertical, null)
 })

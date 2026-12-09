@@ -100,3 +100,70 @@ test('发布包：X thread 分段、置顶评论 comment.md 与发布后清单',
     await rm(baseDir, { recursive: true, force: true })
   }
 })
+
+test('发布包：小红书用竖版派生片，YouTube/B站仍用横屏母版', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'sd-export-vertical-'))
+  try {
+    await mkdir(join(baseDir, 'renders'), { recursive: true })
+    await writeFile(join(baseDir, 'renders', 'master.mp4'), 'master-video')
+    await writeFile(join(baseDir, 'renders', 'vertical.mp4'), 'vertical-video')
+    const result = await buildExport({
+      baseDir,
+      item: { id: 'item_vertical', title: '横屏长片', render: { path: 'renders/master.mp4', secs: 600 } },
+      publish: {
+        vertical: { path: 'renders/vertical.mp4', width: 1080, height: 1920, secs: 600, bytes: 13 },
+        variants: {
+          xiaohongshu: { title: '标题', body: '正文', tags: ['历史'] },
+          youtube: { title: 'T', description: 'B', tags: ['a'] },
+          bilibili: { title: 'B', description: 'D', tags: ['a'] },
+        },
+      },
+      targets: ['xiaohongshu', 'youtube', 'bilibili'],
+      ruleVersion: 'test',
+    })
+    const xhsVideo = await readFile(join(result.absDir, 'xiaohongshu/video.mp4'), 'utf8')
+    const ytVideo = await readFile(join(result.absDir, 'youtube/video.mp4'), 'utf8')
+    const biliVideo = await readFile(join(result.absDir, 'bilibili/video.mp4'), 'utf8')
+    assert.equal(xhsVideo, 'vertical-video')
+    assert.equal(ytVideo, 'master-video')
+    assert.equal(biliVideo, 'master-video')
+    const readme = await readFile(join(result.absDir, 'README.md'), 'utf8')
+    assert.match(readme, /1080×1920 竖版/)
+    const checklist = await readFile(join(result.absDir, 'checklist.md'), 'utf8')
+    assert.match(checklist, /1080×1920 竖版/)
+  } finally {
+    await rm(baseDir, { recursive: true, force: true })
+  }
+})
+
+test('发布包：小红书封面缺失时不能拿 B站封面冒充，checklist 也不指向不存在的封面', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'sd-export-cover-flags-'))
+  try {
+    await mkdir(join(baseDir, 'renders'), { recursive: true })
+    await mkdir(join(baseDir, 'covers'), { recursive: true })
+    await writeFile(join(baseDir, 'renders', 'v.mp4'), 'fake-video')
+    await writeFile(join(baseDir, 'covers', 'bili.png'), 'fake-bili-cover')
+    const result = await buildExport({
+      baseDir,
+      item: { id: 'item_cover_flags', title: '封面标志', render: { path: 'renders/v.mp4', secs: 60 } },
+      publish: {
+        cover: null,
+        coverBilibili: { path: 'covers/bili.png', width: 1200, height: 900, title: 'B站封面' },
+        variants: {
+          xiaohongshu: { title: '标题', body: '正文', tags: ['历史'] },
+          bilibili: { title: 'B站标题', description: 'B站简介', tags: ['历史', '案件', '刑侦'] },
+        },
+      },
+      targets: ['xiaohongshu', 'bilibili'],
+      ruleVersion: 'test',
+    })
+    const readme = await readFile(join(result.absDir, 'README.md'), 'utf8')
+    assert.ok(!readme.includes('xiaohongshu/cover-1080x1440.png'), readme)
+    assert.match(readme, /bilibili\/cover-1200x900\.png/)
+    assert.ok(!readme.includes('封面：本包未包含'), '有 B站封面时不能再说本包未包含封面')
+    const checklist = await readFile(join(result.absDir, 'checklist.md'), 'utf8')
+    assert.match(checklist, /bilibili\/cover-1200x900|封面用 cover-1200x900/)
+  } finally {
+    await rm(baseDir, { recursive: true, force: true })
+  }
+})

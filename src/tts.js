@@ -155,17 +155,19 @@ function describeFailure(status, body) {
  * MiniMax 官方 T2A：和 MiMo 完全是另一套协议。
  * 返回的是 hex 字符串（不是 base64），URL 上要带 GroupId。
  */
-async function synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language = 'zh' }) {
+async function synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language = 'zh', speed = 1 }) {
   const base = String(endpoint).replace(/\/+$/, '')
   const url = `${base}/t2a_v2${groupId ? `?GroupId=${encodeURIComponent(groupId)}` : ''}`
   // 预置以外的 voice id 也放行：用户可能粘贴克隆声线或官方列表里没预置的声音
   const voiceId = [...MINIMAX_VOICES, ...MINIMAX_VOICES_EN].some(row => row.id === voice)
     ? voice
     : (String(voice ?? '').trim() || 'presenter_male')
+  // 官方 range 0.5–2；越界会让接口直接 400，先在本地夹住。
+  const rate = Math.max(0.5, Math.min(2, Number(speed) || 1))
   const body = {
     model: model || 'speech-2.8-hd',
     text: content,
-    voice_setting: { voice_id: voiceId, speed: 1, vol: 1, pitch: 0 },
+    voice_setting: { voice_id: voiceId, speed: rate, vol: 1, pitch: 0 },
     audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
     language_boost: language === 'en' ? 'English' : 'Chinese',
     stream: false,
@@ -210,14 +212,14 @@ async function synthesizeMinimax({ endpoint, model, key, voice, content, signal,
  * 合成一段旁白音频。
  * @returns {Promise<Buffer>} mp3 字节。
  */
-export async function synthesize({ endpoint, model, key, voice, text, signal, language = 'zh', provider = 'mimo', groupId = '' }) {
+export async function synthesize({ endpoint, model, key, voice, text, signal, language = 'zh', provider = 'mimo', groupId = '', speed = 1 }) {
   if (!key) throw new Error('还没有配置音频密钥，去设置里填一次')
   const rawText = String(text ?? '').trim()
   // 中文年份 / B2B 这类读法只改 TTS 输入，稿子和字幕仍保留原字
   const content = language === 'en' ? rawText : normalizeChineseSpeech(rawText)
   if (!content) throw new Error('这一段没有文字，无法合成')
   if (provider === 'minimax') {
-    return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language })
+    return synthesizeMinimax({ endpoint, model, key, voice, content, signal, groupId, language, speed })
   }
   const url = `${String(endpoint).replace(/\/+$/, '')}/chat/completions`
   const body = {

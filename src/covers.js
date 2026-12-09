@@ -202,8 +202,8 @@ function textFilter({ font, file, size, color, x, y, border, lineSpacing = 0 }) 
 }
 
 /**
- * 生成 1280×720 YouTube 封面。文字走 textfile，避免中文、箭头和冒号
- * 在 ffmpeg filtergraph 里被当成语法字符。
+ * 生成宽幅封面（YouTube 1280×720 / B站 1200×900）。文字走 textfile，避免
+ * 中文、箭头和冒号在 ffmpeg filtergraph 里被当成语法字符。
  */
 export async function renderYouTubeCover({
   source,
@@ -235,8 +235,10 @@ export async function renderYouTubeCover({
     badge: join(workDir, `youtube-cover-${stamp}-badge.txt`),
   }
 
+  // B站 4:3 封面在外站会按 16:9 再裁一次：把文字面板压进中间安全区，标题才不会被切头。
+  const safeTop = Math.max(0, Math.round((h - Math.min(h, (w * 9) / 16)) / 2))
   const panelX = layout === 'right' ? Math.round(w * 0.62) : layout === 'left' ? 36 : 24
-  const panelY = layout === 'top' ? 22 : 28
+  const panelY = layout === 'top' ? Math.max(22, safeTop) : Math.max(28, safeTop)
   const panelW = layout === 'top' ? w - 48 : layout === 'right' ? Math.round(w * 0.34) : Math.round(w * 0.40)
   const panelH = layout === 'top' ? 300 : Math.round(h * 0.45)
   const innerX = layout === 'top' ? panelX + 36 : panelX + 38
@@ -300,7 +302,7 @@ export async function renderYouTubeCover({
         '-frames:v', '1',
         output,
       ], { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, signal },
-      err => (err ? reject(new Error(`YouTube 封面生成失败：${String(err.message).slice(0, 200)}`)) : resolve()))
+      err => (err ? reject(new Error(`封面生成失败：${String(err.message).slice(0, 200)}`)) : resolve()))
     })
   } finally {
     await Promise.all(Object.values(files).map(file => rm(file, { force: true }).catch(() => {})))

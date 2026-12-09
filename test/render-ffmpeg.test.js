@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { burnSubtitles, concatShots, concatWithFade, renderShot, segmentSpan } from '../src/render.js'
+import { burnSubtitles, concatShots, concatWithFade, renderShot, renderVerticalRendition, segmentSpan } from '../src/render.js'
 
 const FFPROBE = process.env.PICTURE_DESK_FFPROBE || process.env.STORY_DESK_FFPROBE || 'ffprobe'
 const FFMPEG = process.env.PICTURE_DESK_FFMPEG || process.env.STORY_DESK_FFMPEG || 'ffmpeg'
@@ -203,6 +203,37 @@ test('转场拼接：xfade 切片 + concat 出片，混编码强制重编码也�
     const mixedVideo = mixed.find(row => row.type === 'video')
     assert.ok(mixedVideo && Math.abs(mixedVideo.duration - expected) <= 0.15,
       `重编码拼接时长应约 ${expected.toFixed(2)}s，实际 ${mixedVideo?.duration}s`)
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('竖版派生：横屏母版输出 1080×1920，音视频流都在', async t => {
+  if (!(await hasTool(FFMPEG)) || !(await hasTool(FFPROBE))) {
+    t.skip('本机没有 ffmpeg/ffprobe，跳过真机回归')
+    return
+  }
+  const work = await mkdtemp(join(tmpdir(), 'sound-picture-desk-vertical-'))
+  try {
+    const input = join(work, 'landscape.mp4')
+    await run(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=44100',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-shortest', input])
+    const output = join(work, 'vertical.mp4')
+    await renderVerticalRendition(input, output, { width: 1080, height: 1920 })
+    const { stdout } = await run(FFPROBE, [
+      '-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration',
+      '-of', 'json', output,
+    ], { timeout: 30_000 })
+    const streams = JSON.parse(stdout).streams ?? []
+    const video = streams.find(row => row.codec_type === 'video')
+    const audio = streams.find(row => row.codec_type === 'audio')
+    assert.equal(video?.width, 1080)
+    assert.equal(video?.height, 1920)
+    assert.ok(Math.abs(Number(video?.duration) - 2) <= 0.2, '竖版时长应保持 2s 左右')
+    assert.ok(audio, '竖版必须保留音轨')
   } finally {
     await rm(work, { recursive: true, force: true })
   }

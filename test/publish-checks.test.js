@@ -59,3 +59,19 @@ test('文案都合规、只有视频超限时没有阻断项', () => {
   const checks = publishChecks(publish, ['xiaohongshu', 'x'], { secs: 200, bytes: 3 * 1024 ** 3, width: 1080, height: 1920 }, true)
   assert.equal(checks.filter(row => row.state === 'error').length, 0)
 })
+
+test('横屏长片发小红书：有竖版就按 1080×1920 检查，缺竖版只 warn', () => {
+  const publish = {
+    variants: { xiaohongshu: { title: '正常标题', body: '正常正文', tags: ['历史', '案件'] } },
+    cover: { width: 1080, height: 1440 },
+  }
+  const video = { width: 1920, height: 1080, secs: 600, bytes: 1000 }
+  const missing = publishChecks(publish, ['xiaohongshu'], video, true)
+  assert.equal(missing.find(row => row.id === 'xiaohongshu-vertical')?.state, 'warn')
+
+  const vertical = { width: 1080, height: 1920, secs: 600, bytes: 900 }
+  const ready = publishChecks(publish, ['xiaohongshu'], video, true, { vertical, verticalExists: true })
+  assert.equal(ready.find(row => row.id === 'xiaohongshu-vertical')?.state, 'ok')
+  assert.ok(ready.some(row => row.id === 'video' && /1080×1920/.test(row.detail)))
+  assert.ok(!ready.some(row => row.id === 'video-ratio'))
+})

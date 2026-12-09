@@ -88,7 +88,7 @@ after(async () => {
   }
 })
 
-test('长解说发布视图：只出 YouTube，章节按时间轴生成', async () => {
+test('长解说发布视图：英文只出 YouTube，章节按时间轴生成', async () => {
   const res = await postJson('/publish/read', { id: ITEM_ID })
   assert.equal(res.status, 200)
   const { publish } = await res.json()

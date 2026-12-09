@@ -172,7 +172,14 @@ export function runChecks(item, settings = {}) {
       const expected = expectedFor(segment)
       const actual = lengthOf(text)
       const ratio = expected ? actual / expected : 1
-      if (ratio < LENGTH_RATIO_MIN || ratio > LENGTH_RATIO_MAX) {
+      // 长解说里的短钩子/过渡段是刻意写短的（例如冷开场、段间提问）。
+      // 只要已经配音且语速在正常区间，就不该拿「每段 90 秒」去判它缺字。
+      const audioSecs = Number(segment?.audioSecs) || 0
+      const spokenPerSec = audioSecs > 0 ? actual / audioSecs : 0
+      const paceMin = language === 'en' ? 1.4 : 3.0
+      const paceMax = language === 'en' ? 3.2 : 6.5
+      const paced = audioSecs > 0 && spokenPerSec >= paceMin && spokenPerSec <= paceMax
+      if (!paced && (ratio < LENGTH_RATIO_MIN || ratio > LENGTH_RATIO_MAX)) {
         const short = ratio < LENGTH_RATIO_MIN
         push('warn', 'segment-length', `第 ${no} 段字数对不上段长`,
           `${actual} ${unit}，约 ${formatSecs(actual / perSecond)}；目标约 ${expected} ${unit}。` +

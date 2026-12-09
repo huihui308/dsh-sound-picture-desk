@@ -274,6 +274,7 @@ window.__ModuleLoader__.load({
 .sd-pub-picon{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:7px;font-weight:700;color:#fff;flex:0 0 auto;letter-spacing:.02em;text-align:center;line-height:1.1}
 .sd-pub-picon[data-platform="xiaohongshu"]{background:#ff2442}
 .sd-pub-picon[data-platform="x"]{background:#000;font-size:14px}
+.sd-pub-picon[data-platform="bilibili"]{background:#00aeec}
 .sd-pub-pname{font-size:12px;font-weight:600;display:block}
 .sd-pub-pmeta{font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-top:1px;display:block}
 .sd-pub-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;margin-top:12px;align-items:start}
@@ -287,7 +288,9 @@ window.__ModuleLoader__.load({
 .sd-pub-tagx{border:none;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font:inherit;font-size:11px;padding:0 0 0 2px;line-height:1}
 .sd-pub-coverrow{display:flex;gap:10px;align-items:flex-start}
 .sd-pub-coverbox{width:132px;height:176px;flex:0 0 132px;border-radius:7px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);position:relative}
-.sd-pub-coverbox img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-pub-coverbox[data-ratio="4/3"]{width:132px;height:99px;flex:0 0 132px}
+.sd-pub-coverbox[data-ratio="9/16"]{width:99px;height:176px;flex:0 0 99px}
+.sd-pub-coverbox img,.sd-pub-coverbox video{width:100%;height:100%;object-fit:cover;display:block}
 .sd-pub-cover-empty{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;text-align:center;padding:8px;line-height:1.5}
 .sd-pub-checkrow{display:flex;align-items:center;gap:8px;min-height:22px;font-size:11px;border-top:1px solid var(--dsw-alias-border-l1)}
 .sd-pub-checkrow:first-of-type{border-top:none}
@@ -312,6 +315,7 @@ window.__ModuleLoader__.load({
 .sd-pub-pv-shell{max-width:300px;width:100%;margin:0 auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .sd-pub-pv-cover{width:100%;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;text-align:center;padding:10px;line-height:1.5}
 .sd-pub-pv-cover[data-ratio="16/9"]{aspect-ratio:16/9}
+.sd-pub-pv-cover[data-ratio="4/3"]{aspect-ratio:4/3}
 .sd-pub-pv-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .sd-pub-pv-title{font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word}
 .sd-pub-pv-text{font-size:11px;line-height:1.7;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:hidden}
@@ -363,6 +367,52 @@ window.__ModuleLoader__.load({
 .sd-rev-tabs{display:flex;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l1);margin:2px 0 1px}
 .sd-rev-tab{border:none;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;padding:4px 9px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .sd-rev-tab[data-on="1"]{color:var(--dsw-alias-brand-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
+
+.sd-pub-picon[data-platform="youtube"]{background:#ff0033}
+
+/* ---- 题目级发布（A 卡片 + B 矩阵） ---- */
+.sd-hub-list{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+.sd-hub-row{display:flex;align-items:center;gap:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;min-width:0}
+.sd-hub-rowmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.sd-hub-title{font-size:13.5px;font-weight:650;line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-hub-meta{font-size:10.5px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-hub-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px;align-items:start}
+.sd-hub-card{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.sd-hub-cardhead{display:flex;align-items:center;gap:9px;min-height:30px}
+.sd-hub-cardtitle{font-size:12.5px;font-weight:650;line-height:1.4}
+.sd-hub-cardsub{font-size:10px;color:var(--dsw-alias-label-tertiary);margin-top:1px;line-height:1.4}
+.sd-hub-eds{display:flex;flex-direction:column;gap:12px}
+.sd-hub-ed{display:flex;gap:12px;align-items:flex-start;min-width:0;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-hub-ed:first-child{padding-top:0;border-top:0}
+.sd-hub-edmain{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:5px}
+.sd-hub-video{flex:0 0 auto;border-radius:8px;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+.sd-hub-video[data-shape="portrait"]{width:150px;height:267px}
+.sd-hub-video[data-shape="landscape"]{width:300px;height:169px;max-width:100%}
+.sd-hub-video video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.sd-hub-edhead{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sd-hub-edname{font-size:11.5px;font-weight:650}
+.sd-hub-edmeta{font-size:10px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.sd-hub-copytitle{font-size:11.5px;font-weight:600;line-height:1.5;max-height:36px;overflow:hidden}
+.sd-hub-copytext{font-size:10.5px;line-height:1.65;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word;max-width:820px;max-height:180px;overflow:auto;border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
+.sd-hub-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+.sd-hub-actions .sd-btn{padding:4px 7px;font-size:10px}
+@media (max-width:720px){
+  .sd-hub-ed{flex-direction:column}
+  .sd-hub-edmain{width:100%}
+  .sd-hub-video[data-shape="landscape"]{width:100%;height:auto;aspect-ratio:16/9}
+}
+.sd-hub-matrix{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;overflow:auto;margin-top:12px;background:var(--dsw-alias-bg-layer-1)}
+.sd-hub-mhead,.sd-hub-mrow{display:grid;grid-template-columns:96px 78px 168px minmax(0,1fr) 148px;gap:10px;align-items:start;padding:10px 12px;min-width:780px}
+.sd-hub-mhead{font-size:10px;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary);border-bottom:1px solid var(--dsw-alias-border-l1);position:sticky;top:0;background:var(--dsw-alias-bg-layer-1);z-index:1}
+.sd-hub-mrow + .sd-hub-mrow{border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-hub-mplatform{display:flex;align-items:center;gap:6px;font-size:11.5px}
+.sd-hub-mmeta{font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-hub-mvideo{width:100%;max-height:190px;aspect-ratio:9/16;border-radius:7px;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+.sd-hub-mvideo video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.sd-hub-mcopy{font-size:10.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-height:190px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.sd-hub-mcopy b{display:block;font-size:11.5px;color:var(--dsw-alias-label-primary);margin-bottom:4px;font-weight:600}
+.sd-hub-mactions{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.sd-hub-mactions .sd-btn{font-size:10px;padding:3px 7px}
 
 /* ---- 工作台导航（左栏） ---- */
 .sd-rail{width:258px;flex:0 0 258px;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;min-height:0;padding:0 12px 10px}
@@ -782,6 +832,8 @@ window.__ModuleLoader__.load({
       const [deletingBusy, setDeletingBusy] = useState(false)
       const [trashOpen, setTrashOpen] = useState(false)
       const [view, setView] = useState('home')
+      const [topicAnchor, setTopicAnchor] = useState(null)
+      const [projectTab, setProjectTab] = useState(null)
       const [currentSeriesId, setCurrentSeriesId] = useState(null)
       const [creatingSeries, setCreatingSeries] = useState(false)
       const [editingSeries, setEditingSeries] = useState(false)
@@ -905,6 +957,14 @@ window.__ModuleLoader__.load({
       // 从主页/人物库/发布/数据点回某个项目：切到它并回到项目视图
       const openItem = useCallback(id => {
         setNotice(null)
+        setProjectTab(null)
+        setCurrentId(id)
+        setView('project')
+      }, [])
+
+      const openPublish = useCallback(id => {
+        setNotice(null)
+        setProjectTab('publish')
         setCurrentId(id)
         setView('project')
       }, [])
@@ -946,7 +1006,11 @@ window.__ModuleLoader__.load({
         h('style', null, STYLE),
         h('div', { className: 'sd-root', 'data-theme': theme },
           h(Rail, {
-            items: data.items, view, onView: setView,
+            items: data.items, view, onView: id => {
+              setTopicAnchor(null)
+              setProjectTab(null)
+              setView(id)
+            },
             onCreate: () => { setNotice(null); setNewIdea(null); setCreatingForSeries(null); setCreating(true) },
             trashCount: data.trashCount ?? 0,
             onOpenTrash: () => setTrashOpen(true),
@@ -1000,7 +1064,16 @@ window.__ModuleLoader__.load({
               })
               : view === 'anchors' ? h(AnchorLibrary, { items: data.items, onOpen: openItem })
                 : view === 'assets' ? h(AssetLibrary, { data, onReload: load })
-                  : view === 'publish' ? h(PublishOverview, { items: data.items, onOpen: openItem })
+                  : view === 'publish'
+                    ? topicAnchor
+                      ? h(PublishTopic, {
+                        anchorId: topicAnchor,
+                        items: data.items,
+                        onBack: () => setTopicAnchor(null),
+                        onOpenItem: openItem,
+                        onOpenPublish: openPublish,
+                      })
+                      : h(PublishOverview, { items: data.items, onOpenTopic: id => setTopicAnchor(id) })
                     : view === 'data' ? h(DataOverview, { items: data.items, onOpen: openItem })
                       : current
                         ? h(Project, {
@@ -1008,6 +1081,7 @@ window.__ModuleLoader__.load({
                           key: current.id, item: current, data, busy, notice,
                           onAction: run, onReload: load, onSettings: () => setSettingsOpen(true),
                           onOpenItem: openItem,
+                          initialPicked: projectTab,
                         })
                         : h(EmptyState, { onCreate: () => { setNewIdea(null); setCreating(true) }, model: data.model })),
           // 助手栏已按需求移除：chat 相关逻辑保留，界面不再渲染
@@ -1897,23 +1971,343 @@ window.__ModuleLoader__.load({
     }
 
     /** 发布：把所有已成片的项目列出来，点进去到那一条的发布页。 */
-    function PublishOverview({ items, onOpen }) {
+    // 发布总览按「题目」聚合：上/下集和长版标题去掉括号后是同一个 key
+    function topicKeyOf(item = {}) {
+      const raw = String(item.topic || item.title || '').replace(/\s+/g, ' ').trim()
+      if (!raw) return ''
+      const stripped = raw
+        .replace(/[（(]\s*(?:上|下|中|上集|下集|上篇|下篇|前篇|后篇|part\s*\d+|[ivx]+)\s*[)）]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+      const head = stripped.split(/[：:｜|]/)[0].trim() || stripped
+      return head.replace(/[\s·,，。.!！?？"'“”‘’]/g, '').toLocaleLowerCase()
+    }
+
+    function topicDisplay(item = {}) {
+      const raw = String(item.topic || item.title || '').replace(/\s+/g, ' ').trim()
+      const stripped = raw
+        .replace(/[（(]\s*(?:上|下|中|上集|下集|上篇|下篇|前篇|后篇|part\s*\d+|[ivx]+)\s*[)）]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+      return stripped.split(/[：:｜|]/)[0].trim() || stripped || raw
+    }
+
+    function topicEditionTag(item = {}) {
+      const mark = String(item.title || '').match(/[（(]\s*(上|下|中)\s*[)）]/)
+      if (mark) return mark[1]
+      return Number(item.settings?.width) < Number(item.settings?.height)
+        ? '竖版'
+        : item.language === 'en' ? '英文长版' : '中文长版'
+    }
+
+    const HUB_PLATFORMS = [
+      { id: 'x', label: 'X（Twitter）', icon: '𝕏', note: '60 秒竖版切片' },
+      { id: 'xiaohongshu', label: '小红书', icon: '红', note: '竖版 · 标题 / 正文 / 封面' },
+      { id: 'youtube', label: 'YouTube', icon: '▶', note: '16:9 · 标题 / 简介 / 章节' },
+      { id: 'bilibili', label: 'B站', icon: 'B', note: '4:3 封面 · 标题 / 简介 / 标签' },
+    ]
+
+    function PublishOverview({ items, onOpenTopic }) {
       const ready = items.filter(item => item.render)
+      const groups = []
+      const byKey = new Map()
+      for (const item of ready) {
+        const key = topicKeyOf(item) || item.id
+        let group = byKey.get(key)
+        if (!group) {
+          group = { key, title: topicDisplay(item) || item.title || '未命名', items: [] }
+          byKey.set(key, group)
+          groups.push(group)
+        }
+        group.items.push(item)
+      }
+      for (const group of groups) {
+        group.items.sort((a, b) => {
+          const rank = item => /[（(]\s*上\s*[)）]/.test(item.title || '') ? 0
+            : /[（(]\s*下\s*[)）]/.test(item.title || '') ? 2
+              : Number(item.settings?.width) < Number(item.settings?.height) ? 5 : 9
+          return rank(a) - rank(b) || String(a.title).localeCompare(String(b.title), 'zh')
+        })
+      }
+      groups.sort((a, b) => {
+        const latest = group => Math.max(...group.items.map(item => Date.parse(item.render?.at) || 0))
+        return latest(b) - latest(a)
+      })
       return h('div', { className: 'sd-pane' },
         h('div', { className: 'sd-head' },
           h('h1', { className: 'sd-h1' }, '发布'),
           h('div', { className: 'sd-sub' },
-            ready.length ? `${ready.length} 条已成片，可以生成发布包` : '还没有成片')),
+            ready.length
+              ? `${groups.length} 个题目 · ${ready.length} 条成片，按题目看各平台版本`
+              : '还没有成片')),
         h('div', { className: 'sd-body' },
           ready.length
-            ? h('div', { className: 'sd-rows' }, ready.map(item => h('div', { className: 'sd-rowitem', key: item.id },
-              h('span', { className: 'sd-rowitem-t' }, item.title || '未命名'),
-              h('span', { className: 'sd-rowitem-m' }, `${item.counts.segments} 段 · ${formatSecs(item.render.secs || item.totalSecs || 0)}`),
-              h('span', { className: 'sd-rowitem-m' }, item.cover?.path ? '有封面' : '无封面'),
-              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: () => onOpen(item.id) }, '去发布'))))
+            ? h('div', { className: 'sd-hub-list' },
+              h('div', { className: 'sd-hint', style: { marginBottom: 2 } },
+                '同一题目的上/下集与长版已归到一组；点开题目可以直接看视频、复制各平台文案。'),
+              groups.map(group => {
+                const labels = group.items.map(item => topicEditionTag(item)).filter(Boolean)
+                const platforms = new Set()
+                for (const item of group.items) {
+                  if (Number(item.settings?.width) < Number(item.settings?.height)) {
+                    platforms.add('小红书')
+                    platforms.add('X 切片')
+                  } else if (item.language === 'en') {
+                    platforms.add('YouTube')
+                  } else {
+                    platforms.add('YouTube')
+                    platforms.add('B站')
+                  }
+                }
+                return h('div', { className: 'sd-hub-row', key: group.key },
+                  h('div', { className: 'sd-hub-rowmain' },
+                    h('span', { className: 'sd-hub-title' }, group.title),
+                    h('span', { className: 'sd-hub-meta' },
+                      `${group.items.length} 条成片${labels.length ? ' · ' + labels.join(' / ') : ''}`),
+                    h('span', { className: 'sd-hub-meta' }, [...platforms].join(' · '))),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                    onClick: () => onOpenTopic(group.items[0].id),
+                  }, '打开题目'))
+              }))
             : h('div', { className: 'sd-empty' },
               h('div', null, '还没有成片。'),
               h('div', null, '先去项目里合成一条，这里才会出现可发布的东西。'))))
+    }
+
+    function PublishTopic({ anchorId, items, onBack, onOpenItem, onOpenPublish }) {
+      const [topic, setTopic] = useState(null)
+      const [error, setError] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [mode, setMode] = useState('cards')
+      const [copied, setCopied] = useState('')
+      // 宿主没重启时旧进程还没有 publish/topic；用逐条 publish/read 在客户端拼出同一份聚合，
+      // 不要求用户为了一个只读页去重启整个工作台。
+      const fallbackTopic = async () => {
+        const anchor = (items ?? []).find(row => row.id === anchorId)
+        const key = topicKeyOf(anchor || {})
+        const group = (items ?? []).filter(row => row.render
+          && (topicKeyOf(row) || row.id) === (key || anchorId))
+        const rank = row => {
+          if (/[（(]\s*上\s*[)）]|上集|上篇/.test(row.title || '')) return 0
+          if (/[（(]\s*下\s*[)）]|下集|下篇/.test(row.title || '')) return 2
+          return Number(row.settings?.width) < Number(row.settings?.height) ? 5 : 9
+        }
+        group.sort((a, b) => rank(a) - rank(b) || String(a.title).localeCompare(String(b.title), 'zh'))
+        const rows = await Promise.all(group.map(async row => ({
+          item: row,
+          publish: (await post('publish/read', { id: row.id })).publish,
+        })))
+        const platforms = { x: [], xiaohongshu: [], youtube: [], bilibili: [] }
+        for (const { item, publish } of rows) {
+          const targets = Array.isArray(publish?.targets) ? publish.targets : []
+          const title = String(item.title || '')
+          const mark = title.match(/[（(]\s*(上|下|中)\s*[)）]/)
+          const vertical = publish?.verticalExists && publish?.vertical
+          const dims = vertical ? publish.vertical : publish.video
+          const edition = mark ? mark[1]
+            : Number(publish?.video?.height) > Number(publish?.video?.width) ? '竖版'
+              : item.language === 'en' ? '英文长版' : '中文长版'
+          const base = { itemId: item.id, itemTitle: title, edition, renderAt: publish?.renderAt || null }
+          const check = platform => {
+            const rows2 = (publish?.checks ?? []).filter(c => c.platform === platform)
+            return {
+              errors: rows2.filter(c => c.state === 'error').length,
+              warnings: rows2.filter(c => c.state === 'warn').length,
+              published: Boolean((publish?.records ?? []).some(r => r.platform === platform && r.status === 'published')),
+            }
+          }
+          if (targets.includes('x') && publish?.clip?.path) {
+            platforms.x.push({ ...base, platform: 'x',
+              video: {
+                path: publish.clip.path, secs: publish.clip.secs, at: publish.clip.at,
+                width: publish.video?.width ?? 0, height: publish.video?.height ?? 0,
+              },
+              cover: publish.cover?.path ? publish.cover : null,
+              copyTitle: '',
+              copyText: publish.copyTexts?.x || publish.variants?.x?.text || '',
+              copyBody: publish.variants?.x?.text || '', ...check('x') })
+          }
+          if (targets.includes('xiaohongshu') && dims?.path
+            && Number(dims.height) >= Number(dims.width)) {
+            platforms.xiaohongshu.push({ ...base, platform: 'xiaohongshu', video: dims,
+              cover: publish.cover?.path ? publish.cover : null,
+              copyTitle: publish.variants?.xiaohongshu?.title || '',
+              copyText: publish.copyTexts?.xiaohongshu || publish.variants?.xiaohongshu?.body || '',
+              copyBody: publish.variants?.xiaohongshu?.body || '', ...check('xiaohongshu') })
+          }
+          for (const platform of ['youtube', 'bilibili']) {
+            if (!targets.includes(platform) || !publish?.video?.path) continue
+            const variant = publish.variants?.[platform] || {}
+            const cover = platform === 'youtube' ? publish.coverYoutube : publish.coverBilibili
+            platforms[platform].push({ ...base, platform, video: publish.video,
+              cover: cover?.path ? cover : null,
+              copyTitle: variant.title || '',
+              copyText: publish.copyTexts?.[platform] || variant.description || '',
+              copyBody: variant.description || '', ...check(platform) })
+          }
+        }
+        return {
+          key,
+          title: topicDisplay(anchor || {}) || anchor?.title || '未命名',
+          items: group.map(row => row.id),
+          platforms,
+        }
+      }
+
+      const load = async () => {
+        setLoading(true)
+        setError(null)
+        try {
+          try {
+            const result = await post('publish/topic', { id: anchorId })
+            setTopic(result.topic)
+          } catch (err) {
+            if (!/接口不存在/.test(err.message)) throw err
+            setTopic(await fallbackTopic())
+          }
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setLoading(false)
+        }
+      }
+      useEffect(() => { load() }, [anchorId])
+
+      const copy = async (key, text) => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(key)
+          setTimeout(() => setCopied(''), 1600)
+        } catch (err) {
+          setCopied('')
+        }
+      }
+
+      if (loading && !topic) {
+        return h('div', { className: 'sd-pane' },
+          h('div', { className: 'sd-body', style: { paddingTop: 48, color: 'var(--dsw-alias-label-tertiary)' } }, '正在读这个题目的发布包…'))
+      }
+      if (error) {
+        return h('div', { className: 'sd-pane' },
+          h('div', { className: 'sd-body' },
+            h('div', { className: 'sd-error' }, error),
+            h('button', { className: 'sd-btn', type: 'button', onClick: load }, '重试')))
+      }
+      if (!topic) return null
+
+      const editions = [
+        ...(topic.platforms?.x ?? []).map(ed => ({ platform: HUB_PLATFORMS[0], ed })),
+        ...(topic.platforms?.xiaohongshu ?? []).map(ed => ({ platform: HUB_PLATFORMS[1], ed })),
+        ...(topic.platforms?.youtube ?? []).map(ed => ({ platform: HUB_PLATFORMS[2], ed })),
+        ...(topic.platforms?.bilibili ?? []).map(ed => ({ platform: HUB_PLATFORMS[3], ed })),
+      ]
+
+      const statusOf = ed => {
+        if (ed.errors) return { text: `${ed.errors} 个错误`, tone: 'error' }
+        if (ed.warnings) return { text: `${ed.warnings} 个提醒`, tone: 'warn' }
+        if (ed.published) return { text: '已发布', tone: 'ok' }
+        return { text: '未发布', tone: '' }
+      }
+
+      const videoOf = (ed, className = 'sd-hub-video') => {
+        const version = Date.parse(ed.video?.at || ed.renderAt) || 0
+        const portrait = Number(ed.video?.height) > Number(ed.video?.width)
+        const poster = ed.cover?.path
+          ? mediaUrl(ed.itemId, ed.cover.path, Date.parse(ed.cover.at || ed.renderAt) || version)
+          : undefined
+        return h('div', { className, 'data-shape': portrait ? 'portrait' : 'landscape' },
+          h('video', {
+            controls: true,
+            preload: 'metadata',
+            poster,
+            src: mediaUrl(ed.itemId, ed.video.path, version),
+          }))
+      }
+
+      const editionCard = (ed, platform) => {
+        const status = statusOf(ed)
+        const key = ed.itemId + ':' + platform.id
+        return h('div', { className: 'sd-hub-ed', key },
+          videoOf(ed),
+          h('div', { className: 'sd-hub-edmain' },
+            h('div', { className: 'sd-hub-edhead' },
+              h('span', { className: 'sd-hub-edname' }, ed.edition),
+              h('span', { className: 'sd-pub-chip', 'data-tone': status.tone || undefined }, status.text)),
+            h('div', { className: 'sd-hub-edmeta' },
+              `${formatSecs(ed.video.secs || 0)} · ${ed.video.width}×${ed.video.height}`),
+            h('div', { className: 'sd-hub-copytitle' },
+              ed.copyTitle || (platform.id === 'x' ? 'X 帖文' : '还没有生成标题')),
+            h('div', { className: 'sd-hub-copytext' }, ed.copyBody || ed.copyText || '还没有生成文案，去单条发布页生成。'),
+            h('div', { className: 'sd-hub-actions' },
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: !ed.copyText,
+                onClick: () => copy(key, ed.copyText),
+              }, copied === key ? '已复制' : '复制文案'),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                onClick: () => onOpenPublish?.(ed.itemId),
+              }, '打开发布页'),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                onClick: () => onOpenItem?.(ed.itemId),
+              }, '看成片'))))
+      }
+
+      const cards = HUB_PLATFORMS.map(platform => {
+        const list = topic.platforms?.[platform.id] ?? []
+        if (!list.length) return null
+        return h('div', { className: 'sd-hub-card', key: platform.id },
+          h('div', { className: 'sd-hub-cardhead' },
+            h('span', { className: 'sd-pub-picon', 'data-platform': platform.id }, platform.icon),
+            h('div', { style: { minWidth: 0 } },
+              h('div', { className: 'sd-hub-cardtitle' }, platform.label),
+              h('div', { className: 'sd-hub-cardsub' }, platform.note)),
+            h('span', { className: 'sd-pub-chip' }, `${list.length} 个版本`)),
+          h('div', { className: 'sd-hub-eds' }, list.map(ed => editionCard(ed, platform))))
+      })
+
+      return h('div', { className: 'sd-pane' },
+        h('div', { className: 'sd-head' },
+          h('div', { className: 'sd-head-row' },
+            h('div', { style: { minWidth: 0 } },
+              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onBack }, '← 发布总览'),
+              h('h1', { className: 'sd-h1', style: { marginTop: 8 } }, topic.title || '题目发布'),
+              h('div', { className: 'sd-sub' },
+                `${topic.items?.length ?? 0} 条成片 · ${editions.length} 个平台版本 · 同一题目的上/下集与长版`)),
+            h('div', { className: 'sd-pub-switch', style: { marginTop: 0, alignSelf: 'flex-end' } },
+              h('button', { type: 'button', 'data-on': mode === 'cards' ? '1' : '0', onClick: () => setMode('cards') }, '卡片'),
+              h('button', { type: 'button', 'data-on': mode === 'matrix' ? '1' : '0', onClick: () => setMode('matrix') }, '矩阵')))),
+        h('div', { className: 'sd-body' },
+          mode === 'cards'
+            ? h('div', { className: 'sd-hub-grid' }, cards)
+            : h('div', { className: 'sd-hub-matrix' },
+              h('div', { className: 'sd-hub-mhead' },
+                h('span', null, '平台'), h('span', null, '版本'), h('span', null, '视频'), h('span', null, '发布文案'), h('span', null, '状态')),
+              editions.map(({ platform, ed }) => {
+                const status = statusOf(ed)
+                const key = ed.itemId + ':' + platform.id
+                return h('div', { className: 'sd-hub-mrow', key },
+                  h('div', { className: 'sd-hub-mplatform' },
+                    h('span', { className: 'sd-pub-picon', 'data-platform': platform.id }, platform.icon),
+                    h('span', null, platform.label)),
+                  h('div', null, ed.edition, h('br'), h('span', { className: 'sd-hub-mmeta' }, formatSecs(ed.video.secs || 0))),
+                  h('div', null, videoOf(ed, 'sd-hub-mvideo')),
+                  h('div', { className: 'sd-hub-mcopy' },
+                    h('b', null, ed.copyTitle || (platform.id === 'x' ? 'X 帖文' : '还没有生成标题')),
+                    h('div', null, ed.copyBody || ed.copyText || '还没有生成文案')),
+                  h('div', { className: 'sd-hub-mactions' },
+                    h('span', { className: 'sd-pub-chip', 'data-tone': status.tone || undefined }, status.text),
+                    h('button', {
+                      className: 'sd-btn', 'data-kind': 'ghost', type: 'button', disabled: !ed.copyText,
+                      onClick: () => copy(key, ed.copyText),
+                    }, copied === key ? '已复制' : '复制'),
+                    h('button', {
+                      className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                      onClick: () => onOpenPublish?.(ed.itemId),
+                    }, '打开发布页')))
+              }))))
     }
 
     /** 数据：本地账本。播放量还没有回流通道，这里只算它真能算的。 */
@@ -2071,9 +2465,9 @@ window.__ModuleLoader__.load({
       return TAB_KEYS.find(key => !tabDone(item, key) && !tabOptional(item, key)) ?? 'rendered'
     }
 
-    function Project({ item, data, busy, notice, onAction, onReload, onSettings, onOpenItem }) {
+    function Project({ item, data, busy, notice, onAction, onReload, onSettings, onOpenItem, initialPicked = null }) {
       const [stopping, setStopping] = useState(false)
-      const [picked, setPicked] = useState(null)
+      const [picked, setPicked] = useState(initialPicked)
       // 体检结果：只在点「体检」时拉一次，不跟着轮询重算
       const [audit, setAudit] = useState(null)
       const [auditBusy, setAuditBusy] = useState(false)
@@ -2098,10 +2492,10 @@ window.__ModuleLoader__.load({
       }
       // 换项目时回到自动落页
       useEffect(() => {
-        setPicked(null)
+        setPicked(initialPicked)
         setAudit(null)
         setAuditError(null)
-      }, [item.id])
+      }, [item.id, initialPicked])
 
       // 稿件生成完就带用户去看稿子，不用自己再点一下阶段
       const wasRunning = useRef(false)
@@ -3933,13 +4327,27 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-field', style: { marginTop: 10 } },
             h('label', null, '角色锁（每张图都带上，跨镜保持一致）'),
             h('textarea', {
-              className: 'sd-input', rows: 2, key: `ch-${item.id}`,
+              className: 'sd-input', rows: 2, key: `ch-${item.id}`, maxLength: 600,
               defaultValue: settings.character ?? '',
               placeholder: '例：白色圆头小人，黑色豆眼，没有嘴，细黑线条四肢；三头身，始终朝画面右侧。留空则不锁。',
               onBlur: async event => {
-                const value = event.target.value.trim().slice(0, 400)
+                const value = event.target.value.trim().slice(0, 600)
                 if (value === (settings.character ?? '')) return
                 await patch({ character: value })
+              },
+            })),
+
+          // 外观锁：族群/面孔的硬约束；结构化逐句提示词也会追加到最终 prompt
+          h('div', { className: 'sd-field', style: { marginTop: 10 } },
+            h('label', null, '外观锁（族群/面孔，结构化提示词也会带上）'),
+            h('textarea', {
+              className: 'sd-input', rows: 2, key: `ap-${item.id}`, maxLength: 300,
+              defaultValue: settings.appearance ?? '',
+              placeholder: '例：所有人物为中国人/东亚面孔：黑发、深棕眼、单眼皮或内双、鼻梁不高；禁止白人/欧美/混血面孔。留空则不锁。',
+              onBlur: async event => {
+                const value = event.target.value.trim().slice(0, 300)
+                if (value === (settings.appearance ?? '')) return
+                await patch({ appearance: value })
               },
             })),
 
@@ -4599,6 +5007,16 @@ window.__ModuleLoader__.load({
           disclosure,
         ].filter(Boolean).join('\n\n')
       }
+      if (platformId === 'bilibili') {
+        const parts = []
+        const title = String(variant?.title ?? '').trim()
+        const description = String(variant?.description ?? '').trim()
+        const tags = (Array.isArray(variant?.tags) ? variant.tags : []).map(tag => '#' + String(tag).trim())
+        if (title) parts.push(title)
+        if (description) parts.push(description)
+        if (tags.length) parts.push(tags.join(' '))
+        return parts.join('\n\n')
+      }
       if (platformId === 'xiaohongshu') {
         const parts = []
         const title = String(variant?.title ?? '').trim()
@@ -4696,6 +5114,11 @@ window.__ModuleLoader__.load({
       const [ytCoverStyle, setYtCoverStyle] = useState('right')
       const [ytCoverAiPrompt, setYtCoverAiPrompt] = useState('')
       const [makingCoverAi, setMakingCoverAi] = useState(false)
+      const [biliCoverTitle, setBiliCoverTitle] = useState('')
+      const [biliCoverSubline, setBiliCoverSubline] = useState('')
+      const [biliCoverBadge, setBiliCoverBadge] = useState('')
+      const [biliCoverStyle, setBiliCoverStyle] = useState('right')
+      const [makingVertical, setMakingVertical] = useState(false)
       const [feedbackOpen, setFeedbackOpen] = useState(false)
       const [feedbackText, setFeedbackText] = useState('')
       const [feedbackScopes, setFeedbackScopes] = useState([])
@@ -4717,6 +5140,7 @@ window.__ModuleLoader__.load({
       const dismissedIdRef = useRef('')
       const coverTouchedRef = useRef(false)
       const ytCoverTouchedRef = useRef(false)
+      const biliCoverTouchedRef = useRef(false)
       const saveTimerRef = useRef(null)
       const dirtyRef = useRef(false)
       const draftsRef = useRef(null)
@@ -4765,6 +5189,12 @@ window.__ModuleLoader__.load({
             setYtCoverSubline(nextView.coverYoutube?.subline || '')
             setYtCoverBadge(nextView.coverYoutube?.badge || '')
             setYtCoverStyle(nextView.coverYoutube?.style || 'right')
+          }
+          if (!biliCoverTouchedRef.current) {
+            setBiliCoverTitle(nextView.coverBilibili?.headline || nextView.coverBilibili?.title || '')
+            setBiliCoverSubline(nextView.coverBilibili?.subline || '')
+            setBiliCoverBadge(nextView.coverBilibili?.badge || '')
+            setBiliCoverStyle(nextView.coverBilibili?.style || 'right')
           }
           setLoadError(null)
         } catch (err) {
@@ -4865,6 +5295,13 @@ window.__ModuleLoader__.load({
             body: [...String(draftsSafe.xiaohongshu?.body ?? '')].length,
             tags: (Array.isArray(draftsSafe.xiaohongshu?.tags) ? draftsSafe.xiaohongshu.tags : []).length,
             comment: [...String(draftsSafe.xiaohongshu?.comment ?? '')].length,
+          }
+        }
+        if (platformId === 'bilibili') {
+          return {
+            title: [...String(draftsSafe.bilibili?.title ?? '')].length,
+            description: [...String(draftsSafe.bilibili?.description ?? '')].length,
+            tags: (Array.isArray(draftsSafe.bilibili?.tags) ? draftsSafe.bilibili.tags : []).length,
           }
         }
         const posts = Array.isArray(draftsSafe.x?.posts) && draftsSafe.x.posts.length
@@ -5062,6 +5499,52 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const makeBilibiliCover = async () => {
+        if (makingCover || taskRunning) return
+        setMakingCover(true)
+        setNote(null)
+        try {
+          const saved = await save({})
+          if (!saved) return
+          const body = await post('publish/cover', {
+            id: item.id,
+            platform: 'bilibili',
+            headline: biliCoverTouchedRef.current ? (biliCoverTitle.trim() || undefined) : undefined,
+            subline: biliCoverTouchedRef.current ? (biliCoverSubline.trim() || undefined) : undefined,
+            badge: biliCoverTouchedRef.current ? (biliCoverBadge.trim() || undefined) : undefined,
+            style: biliCoverStyle,
+            textSource: biliCoverTouchedRef.current ? 'manual' : (view.coverBilibili?.textSource || 'auto'),
+          })
+          biliCoverTouchedRef.current = false
+          setView(body.publish)
+          setBiliCoverTitle(body.publish?.coverBilibili?.headline || body.publish?.coverBilibili?.title || '')
+          setBiliCoverSubline(body.publish?.coverBilibili?.subline || '')
+          setBiliCoverBadge(body.publish?.coverBilibili?.badge || '')
+          setBiliCoverStyle(body.publish?.coverBilibili?.style || 'right')
+          setNote({ tone: 'ok', text: 'B站封面已生成' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingCover(false)
+        }
+      }
+
+      const makeVertical = async () => {
+        if (makingVertical || taskRunning) return
+        setMakingVertical(true)
+        setNote(null)
+        try {
+          // 服务端把派生竖版跑成后台任务，和「合成」共用同一把任务锁；
+          // 这里只负责点火，进度和结果靠 item.task 轮询刷新。
+          await post('publish/vertical', { id: item.id, force: true })
+          setNote({ tone: 'ok', text: '小红书竖版已开始生成，完成后会自动刷新' })
+        } catch (err) {
+          setNote({ tone: 'error', text: err.message })
+        } finally {
+          setMakingVertical(false)
+        }
+      }
+
       const makeYoutubeCoverAi = async () => {
         if (makingCoverAi || taskRunning) return
         setMakingCoverAi(true)
@@ -5143,7 +5626,8 @@ window.__ModuleLoader__.load({
         try {
           const saved = await save({})
           if (!saved) return
-          const body = await post('publish/export', { id: item.id, dir })
+          // 导出可能先补竖版再复制几百 MB，默认 60 秒不够。
+          const body = await post('publish/export', { id: item.id, dir }, { timeoutMs: 20 * 60_000 })
           setExportResult(body.export)
           setView(body.publish)
           setNote({ tone: 'ok', text: '发布包已生成' })
@@ -5469,13 +5953,14 @@ window.__ModuleLoader__.load({
             onClick: () => setPickedPlatform(platformId),
           },
             h('span', { className: 'sd-pub-picon', 'data-platform': platformId },
-              platformId === 'xiaohongshu' ? '小红书' : platformId === 'x' ? 'X' : 'YT'),
+              platformId === 'xiaohongshu' ? '小红书' : platformId === 'x' ? 'X' : platformId === 'bilibili' ? 'B' : 'YT'),
             h('span', { style: { minWidth: 0, textAlign: 'left' } },
               h('span', { className: 'sd-pub-pname' }, info.label),
               h('span', { className: 'sd-pub-pmeta' },
                 platformId === 'xiaohongshu' ? '标题 · 正文 · 置顶评论 · 3:4 封面'
                   : platformId === 'x' ? '2–4 条 thread · 每条 ≤280 加权'
-                    : '标题 · 描述 · 章节 · 缩略图')),
+                    : platformId === 'bilibili' ? '标题 · 简介 · 标签 · 4:3 封面'
+                      : '标题 · 描述 · 章节 · 缩略图')),
             errors ? h('span', { className: 'sd-pub-taberr' }, errors)
               : warns ? h('span', { className: 'sd-pub-tabwarn' }, '!') : null)
         }))
@@ -5753,6 +6238,64 @@ window.__ModuleLoader__.load({
             disabled: saving, onClick: () => doCopy('youtube'),
           }, '复制文案')))
 
+      const biliInfo = platformById('bilibili')
+      const bili = draftsSafe.bilibili ?? { title: '', description: '', tags: [] }
+      const biliCount = countsOf('bilibili')
+      const biliCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-picon', 'data-platform': 'bilibili', style: { width: 20, height: 20, fontSize: 9, borderRadius: 5 } }, 'B'),
+          h('span', { className: 'sd-pub-card-title' }, 'B站文案'),
+          dirty ? h('span', { className: 'sd-pub-chip', 'data-tone': 'warn', style: { marginLeft: 'auto' } }, '未保存') : null),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('div', { className: 'sd-pub-labelrow' },
+            h('label', null, '标题'),
+            fieldCount(biliCount.title, biliInfo.title?.max ?? 80)),
+          h('input', {
+            className: 'sd-input', value: bili.title ?? '',
+            placeholder: '80 字以内，前 20 字放冲突或数字',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('bilibili', { title: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '简介'),
+          fieldCount(biliCount.description, biliInfo.description?.max ?? 2000),
+          h('textarea', {
+            className: 'sd-text', value: bili.description ?? '', rows: 10,
+            style: { minHeight: 220, ...(inputsLocked ? { opacity: .6 } : null) },
+            placeholder: '300–800 字；先讲回答什么问题，再给要点；不要写时间戳',
+            disabled: inputsLocked,
+            onChange: event => patchDraft('bilibili', { description: event.target.value }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-field', style: { marginTop: 0 } },
+          h('label', null, '标签（逗号分隔）'),
+          fieldCount(biliCount.tags, biliInfo.tags?.max ?? 10),
+          h('input', {
+            className: 'sd-input', value: (Array.isArray(bili.tags) ? bili.tags : []).join(', '),
+            placeholder: '阿里巴巴, 商业史, 马云',
+            disabled: inputsLocked,
+            style: inputsLocked ? { opacity: .6 } : undefined,
+            onChange: event => patchDraft('bilibili', {
+              tags: event.target.value.split(',').map(tag => tag.trim()).filter(Boolean),
+            }),
+            onBlur: autoSave,
+          })),
+        h('div', { className: 'sd-hint' }, 'B站投稿页需声明 AI 参与；简介别写「本视频由 AI 生成」以外的平台规则承诺。'),
+        h('div', { className: 'sd-card-foot' },
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+            disabled: generating || saving || taskRunning, onClick: generate,
+          }, generating ? '生成中…' : '一键生成'),
+          h('button', { className: 'sd-btn', type: 'button', disabled: saving || taskRunning, onClick: () => save() },
+            saving ? '保存中…' : '保存'),
+          h('span', { style: { flex: 1 } }),
+          h('button', {
+            className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+            disabled: saving, onClick: () => doCopy('bilibili'),
+          }, '复制文案')))
+
       const ytCoverBusy = makingCover || makingCoverAi || taskRunning || revising || saving
       const youtubeCoverCard = h('div', { className: 'sd-pub-card' },
         h('div', { className: 'sd-pub-card-head' },
@@ -5841,6 +6384,113 @@ window.__ModuleLoader__.load({
                 disabled: ytCoverBusy || !view.coverYoutube?.path,
                 onClick: makeYoutubeCoverAsVideo,
               }, makingCover ? '处理中…' : '设为视频首帧并重合成')))))
+
+      const biliCoverBusy = makingCover || taskRunning || revising || saving
+      const biliCoverCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, 'B站封面'),
+          h('span', { className: 'sd-pub-counter' }, view.coverBilibili
+            ? view.coverBilibili.width + '×' + view.coverBilibili.height + ' · 4:3'
+            : '1200×900 · 4:3')),
+        h('div', { className: 'sd-pub-coverrow' },
+          h('div', { className: 'sd-pub-coverbox', 'data-ratio': '4/3' },
+            view.coverBilibili?.path
+              ? h('img', {
+                src: mediaUrl(item.id, view.coverBilibili.path, view.coverBilibili.at ? Date.parse(view.coverBilibili.at) : undefined),
+                alt: 'B站封面预览',
+              })
+              : h('div', { className: 'sd-pub-cover-empty' }, '还没有 B站封面')),
+          h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('div', { className: 'sd-hint' }, 'B站封面 1200×900（4:3）；复用 YouTube 封面底图重排，标题只放 2–6 个字。'),
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, '封面主标题'),
+              h('input', {
+                className: 'sd-input', value: biliCoverTitle, maxLength: 20,
+                placeholder: '留空则自动提取短标题',
+                onChange: event => { biliCoverTouchedRef.current = true; setBiliCoverTitle(event.target.value) },
+              })),
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+              h('div', { className: 'sd-field', style: { marginTop: 0 } },
+                h('label', null, '副标题'),
+                h('input', {
+                  className: 'sd-input', value: biliCoverSubline, maxLength: 24,
+                  placeholder: '1999 → 2026',
+                  onChange: event => { biliCoverTouchedRef.current = true; setBiliCoverSubline(event.target.value) },
+                })),
+              h('div', { className: 'sd-field', style: { marginTop: 0 } },
+                h('label', null, '徽章'),
+                h('input', {
+                  className: 'sd-input', value: biliCoverBadge, maxLength: 16,
+                  placeholder: '27 年',
+                  onChange: event => { biliCoverTouchedRef.current = true; setBiliCoverBadge(event.target.value) },
+                }))),
+            h('div', { className: 'sd-field', style: { marginTop: 0 } },
+              h('label', null, '排版'),
+              h('select', {
+                className: 'sd-select', value: biliCoverStyle,
+                onChange: event => { biliCoverTouchedRef.current = true; setBiliCoverStyle(event.target.value) },
+              },
+              h('option', { value: 'right' }, '人物左 · 信息右'),
+              h('option', { value: 'left' }, '信息左 · 人物右'),
+              h('option', { value: 'top' }, '顶部横幅 · 全景'))),
+            biliCoverTouchedRef.current && (
+              biliCoverTitle.trim() !== (view.coverBilibili?.headline ?? view.coverBilibili?.title ?? '')
+              || biliCoverSubline.trim() !== (view.coverBilibili?.subline ?? '')
+              || biliCoverBadge.trim() !== (view.coverBilibili?.badge ?? '')
+              || biliCoverStyle !== (view.coverBilibili?.style ?? 'right')
+            )
+              ? h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
+                '封面设置还没生成：改完要点下面的「生成封面」才会生效。')
+              : null,
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': view.coverBilibili?.path ? undefined : 'primary', type: 'button',
+                disabled: biliCoverBusy, onClick: makeBilibiliCover,
+              }, makingCover ? '生成中…' : view.coverBilibili?.path ? '重新生成' : '生成封面'),
+              view.coverBilibili?.path ? h('a', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                href: mediaUrl(item.id, view.coverBilibili.path, view.coverBilibili.at ? Date.parse(view.coverBilibili.at) : undefined),
+                download: 'cover-1200x900.png', target: '_blank', rel: 'noreferrer',
+              }, '下载封面') : null))))
+
+      const verticalTask = Boolean(task?.running && task.kind === 'publish-vertical')
+      const verticalBusy = makingVertical || verticalTask || taskRunning || saving
+      // 母版本身就是竖屏时不用派生，卡片别出现，避免点了什么也没发生。
+      const verticalNeeded = Boolean(view.video && Number(view.video.width) > Number(view.video.height))
+      const verticalCard = h('div', { className: 'sd-pub-card' },
+        h('div', { className: 'sd-pub-card-head' },
+          h('span', { className: 'sd-pub-card-title' }, '小红书竖版视频'),
+          h('span', { className: 'sd-pub-counter' }, view.vertical
+            ? view.vertical.width + '×' + view.vertical.height + ' · ' + formatTimestamp(view.vertical.secs)
+            : '1080×1920 · 9:16')),
+        h('div', { className: 'sd-pub-coverrow' },
+          h('div', { className: 'sd-pub-coverbox', 'data-ratio': '9/16', style: { maxWidth: 140 } },
+            view.vertical?.path
+              ? h('video', {
+                src: mediaUrl(item.id, view.vertical.path, view.vertical.at ? Date.parse(view.vertical.at) : undefined),
+                controls: true, preload: 'metadata', playsInline: true,
+                style: { width: '100%', borderRadius: 8, background: '#000' },
+              })
+              : h('div', { className: 'sd-pub-cover-empty' }, '还没有竖版视频')),
+          h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('div', { className: 'sd-hint' }, '横屏母版发小红书会自动转成 1080×1920：16:9 画面居中，上下用模糊放大版补满，底部重新压一遍大号字幕。YouTube / B站 仍用横屏母版。'),
+            view.vertical?.path
+              ? h('div', { className: 'sd-hint' },
+                '源成片：' + (view.vertical.sourcePath || '成片')
+                + (view.vertical.sourceRenderAt ? ' · ' + new Date(view.vertical.sourceRenderAt).toLocaleString('zh-CN', { hour12: false }) : '')
+                + (view.vertical.subtitles ? ' · 已重压字幕' : ' · 字幕沿用母版'))
+              : h('div', { className: 'sd-hint', style: { color: 'var(--dsw-alias-state-warn-primary)' } },
+                '导出时如果还没有竖版，会自动补生成；也可以现在先生成。'),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                className: 'sd-btn', 'data-kind': view.vertical?.path ? undefined : 'primary', type: 'button',
+                disabled: verticalBusy || !view.video, onClick: makeVertical,
+              }, makingVertical || verticalTask ? '生成中…' : view.vertical?.path ? '重新生成' : '生成竖版视频'),
+              view.vertical?.path ? h('a', {
+                className: 'sd-btn', 'data-kind': 'ghost',
+                href: mediaUrl(item.id, view.vertical.path, view.vertical.at ? Date.parse(view.vertical.at) : undefined),
+                download: 'xiaohongshu-vertical-1080x1920.mp4', target: '_blank', rel: 'noreferrer',
+              }, '下载竖版') : null))))
 
       const guideCard = h('div', { className: 'sd-pub-card', style: { gap: 6 } },
         h('div', { className: 'sd-pub-card-head' },
@@ -6155,6 +6805,9 @@ window.__ModuleLoader__.load({
       const recordsByPlatform = new Map((view.records ?? []).map(row => [row.platform, row]))
       const cleanTags = tags => (Array.isArray(tags) ? tags : []).filter(tag => String(tag).trim())
       const ytComposed = composeVariantText('youtube', yt, { chapters: ytChapters, language: item.language })
+      const biliPreview = draftsSafe.bilibili ?? { title: '', description: '', tags: [] }
+      // 预览单独渲染标题行；正文里不要再把标题拼一次
+      const biliComposed = composeVariantText('bilibili', { ...biliPreview, title: '' })
       const previewBody = activePlatform === 'xiaohongshu'
         ? h('div', { className: 'sd-pub-pv-shell' },
           h('div', { className: 'sd-pub-pv-cover' },
@@ -6188,9 +6841,24 @@ window.__ModuleLoader__.load({
             h('div', { className: 'sd-pub-pv-foot' },
               h('span', null, 'X · 主帖 + ' + Math.max(0, xPostsSafe.length - 1) + ' 条回复'),
               h('span', null, '示意')))
-          : h('div', { className: 'sd-pub-pv-shell' },
-            h('div', { className: 'sd-pub-pv-cover', 'data-ratio': '16/9' },
-              view.coverYoutube?.path
+          : activePlatform === 'bilibili'
+            ? h('div', { className: 'sd-pub-pv-shell' },
+              h('div', { className: 'sd-pub-pv-cover', 'data-ratio': '4/3' },
+                view.coverBilibili?.path
+                  ? h('img', {
+                    src: mediaUrl(item.id, view.coverBilibili.path, view.coverBilibili.at ? Date.parse(view.coverBilibili.at) : undefined),
+                    alt: 'B站封面预览',
+                  })
+                  : h('div', null, '还没有 4:3 封面')),
+              h('div', { className: 'sd-pub-pv-title' }, String(biliPreview.title ?? '').trim() || '（还没有标题）'),
+              h('div', { className: 'sd-pub-pv-text', style: { maxHeight: 168 } },
+                String(biliComposed ?? '').trim() || '（还没有简介）'),
+              h('div', { className: 'sd-pub-pv-foot' },
+                h('span', null, 'B站 · 4:3 封面 + 简介 + 标签'),
+                h('span', null, '示意')))
+            : h('div', { className: 'sd-pub-pv-shell' },
+              h('div', { className: 'sd-pub-pv-cover', 'data-ratio': '16/9' },
+                view.coverYoutube?.path
                 ? h('img', {
                   src: mediaUrl(item.id, view.coverYoutube.path, view.coverYoutube.at ? Date.parse(view.coverYoutube.at) : undefined),
                   alt: '缩略图预览',
@@ -6320,11 +6988,16 @@ window.__ModuleLoader__.load({
           'aria-label': platformLabel(activePlatform) + ' 发布页',
         },
           h('div', { className: 'sd-pub-col' },
-            activePlatform === 'xiaohongshu' ? xhsCard : activePlatform === 'x' ? xCard : ytCard,
+            activePlatform === 'xiaohongshu' ? xhsCard
+              : activePlatform === 'x' ? xCard
+                : activePlatform === 'bilibili' ? biliCard : ytCard,
             guideCard),
           h('div', { className: 'sd-pub-col' },
             previewCard,
-            activePlatform === 'xiaohongshu' ? coverCard : activePlatform === 'youtube' ? youtubeCoverCard : null,
+            activePlatform === 'xiaohongshu' && verticalNeeded ? verticalCard : null,
+            activePlatform === 'xiaohongshu' ? coverCard
+              : activePlatform === 'youtube' ? youtubeCoverCard
+                : activePlatform === 'bilibili' ? biliCoverCard : null,
             activePlatform === 'xiaohongshu' ? cardsCard : null,
             checksCard,
             exportCard))),

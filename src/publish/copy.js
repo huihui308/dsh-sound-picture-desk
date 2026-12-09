@@ -1,4 +1,4 @@
-// 发布文案生成：把旁白稿改写成小红书 / X 两个平台的发布文案。
+// 发布文案生成：把旁白稿改写成小红书 / X / YouTube / B站 的发布文案。
 // 只负责生成和解析，不做落盘；调用方（host）决定怎么存、怎么报进度。
 import { callModel, extractJson } from '../llm.js'
 import { PLATFORMS, PLATFORM_ORDER, normalizeTargets, sanitizeVariant, validateCopy } from './rules.js'
@@ -32,6 +32,8 @@ function userPrompt({ item, targets }) {
       lines.push('- X：写 2–4 条 thread（主帖 + 回复），每条都 ≤280 加权字符（中文按 2 计重）。主帖保留最关键的冲突、数字与因果；回复 1 放完整教程/时长，回复 2 放仓库和装法（不知道仓库地址时写「仓库见主页/置顶」，不要编 URL），回复 3 放 MIT 边界或正片提示。最多 2 个话题，话题用 # 号内联；不要外链。输出字段 posts（字符串数组，主帖在前，2–4 条）。')
     } else if (id === 'youtube') {
       lines.push('- YouTube：标题 ≤100 字符；描述 300–800 字（英文 150–400 词），先写钩子段，再写 4–6 个要点；不要自己写时间戳/章节，工作台会按成片时间轴插入；标签 3–15 个，字符串数组。输出字段 title / description / tags。')
+    } else if (id === 'bilibili') {
+      lines.push('- B站：标题 ≤80 字，前 20 字放冲突或数字；简介 300–800 字，分 3–5 段，先讲这条视频回答什么问题，再给要点，结尾邀请讨论；不要写时间戳（B站章节在投稿页单独填）；标签 3–10 个，字符串数组。输出字段 title / description / tags。')
     }
   }
   lines.push('')
@@ -44,7 +46,7 @@ function userPrompt({ item, targets }) {
   for (const id of targets) {
     shape[id] = id === 'xiaohongshu'
       ? { title: '', body: '', tags: [''] }
-      : id === 'youtube' ? { title: '', description: '', tags: [''] } : { posts: ['', ''] }
+      : (id === 'youtube' || id === 'bilibili') ? { title: '', description: '', tags: [''] } : { posts: ['', ''] }
   }
   lines.push(JSON.stringify(shape, null, 2))
   return lines.join('\n')

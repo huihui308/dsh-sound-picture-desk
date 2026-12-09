@@ -48,14 +48,22 @@ function youtubeCopyMarkdown(variant, { chapters = [], language = 'zh' } = {}) {
   return ['【标题】', title, '', '【描述】', description, '', '【标签】', tags.join(', ')].join('\n') + '\n'
 }
 
-function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasComment, hasClip, hasCards, hasYoutubeCover, hasYoutubeChapters, hasSrt }) {
+function bilibiliCopyMarkdown(variant) {
+  const title = String(variant?.title ?? '').trim()
+  const tags = (Array.isArray(variant?.tags) ? variant.tags : []).map(tag => String(tag).trim()).filter(Boolean)
+  const description = String(variant?.description ?? '').trim()
+  return ['【标题】', title, '', '【简介】', description, '', '【标签】', tags.join(', ')].join('\n') + '\n'
+}
+
+function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasAnyCover, hasComment, hasClip, hasCards, hasVertical, hasYoutubeCover, hasBilibiliCover, hasYoutubeChapters, hasSrt }) {
+  const burnedSubtitles = item?.render?.subtitles === true
   const lines = []
   lines.push('# ' + (item.title || '未命名') + ' · 发布包')
   lines.push('')
   lines.push('- 导出时间：' + stamp)
   lines.push('- 规则版本：' + ruleVersion)
   if (video) lines.push('- 视频：' + formatDuration(video.secs) + ' · ' + formatBytes(video.bytes))
-  if (!cover) lines.push('- 封面：本包未包含，上传时用平台默认首帧，或回工作台补生成')
+  if (!hasAnyCover) lines.push('- 封面：本包未包含，上传时用平台默认首帧，或回工作台补生成')
   lines.push('')
   lines.push('## 怎么发')
   for (const id of targets) {
@@ -63,7 +71,9 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
     // 视频上传步骤由各平台自己负责：X 有切片时主帖不能先传全片
     const steps = ['打开 ' + platform.composeUrl]
     if (id === 'xiaohongshu') {
-      steps.push('上传 ' + id + '/video.mp4')
+      steps.push(hasVertical
+        ? '上传 ' + id + '/video.mp4（1080×1920 竖版，画面居中、上下模糊补边）'
+        : '上传 ' + id + '/video.mp4（成片母版；没有竖版派生时按母版比例上传）')
       if (cover) {
         const size = PLATFORMS.xiaohongshu.cover
         steps.push('上传 ' + id + '/cover-' + size.width + 'x' + size.height + '.png 作为封面')
@@ -74,9 +84,18 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
     } else if (id === 'youtube') {
       steps.push('上传 ' + id + '/video.mp4，标题/描述/标签见 ' + id + '/copy.md')
       if (hasYoutubeCover) steps.push('上传 ' + id + '/thumbnail-1280x720.png 作为自定义缩略图')
-      if (hasSrt) steps.push('上传 ' + id + '/subtitles.srt 作为字幕（可选）')
+      if (hasSrt) steps.push(burnedSubtitles
+        ? '成片已烧字幕，不要上传 ' + id + '/subtitles.srt，避免双字幕（包内字幕仅备份）'
+        : '上传 ' + id + '/subtitles.srt 作为字幕（可选）')
       if (hasYoutubeChapters) steps.push('描述里的章节时间戳已按成片时间轴生成；上传后 YouTube 会自动识别')
       steps.push('在「详细信息」里勾选 Altered content（AI 生成内容披露）')
+    } else if (id === 'bilibili') {
+      steps.push('上传 ' + id + '/video.mp4，标题/简介/标签见 ' + id + '/copy.md')
+      if (hasBilibiliCover) steps.push('上传 ' + id + '/cover-1200x900.png 作为封面（4:3，建议自己再裁一次，别用首帧）')
+      if (hasSrt) steps.push(burnedSubtitles
+        ? '成片已烧字幕，不要上传 ' + id + '/subtitles.srt，避免双字幕（包内字幕仅备份）'
+        : '字幕可在「更多设置 → 字幕」上传 ' + id + '/subtitles.srt（可选，需过审）')
+      steps.push('分区选「知识 · 人文历史」；简介里写清 AI 参与方式，原创声明按实际上传时的选项勾')
     } else {
       if (hasClip) steps.push('主帖上传 ' + id + '/video-60s.mp4（≤60 秒切片），回复 1 上传 ' + id + '/video.mp4（全片）')
       else steps.push('上传 ' + id + '/video.mp4')
@@ -95,7 +114,8 @@ function readmeMarkdown({ item, targets, stamp, ruleVersion, video, cover, hasCo
   return lines.join('\n') + '\n'
 }
 
-function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasSrt }) {
+function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasVertical, hasBilibiliCover, hasSrt }) {
+  const burnedSubtitles = item?.render?.subtitles === true
   const lines = [
     '# 发布清单 · ' + (item.title || '未命名'),
     '',
@@ -106,6 +126,7 @@ function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasSr
   lines.push('')
   lines.push('## 发布后')
   if (targets.includes('xiaohongshu')) {
+    lines.push('- 小红书：视频笔记用 video.mp4' + (hasVertical ? '（1080×1920 竖版）' : '（成片母版）') + '；封面用 3:4 图。')
     if (hasCards) lines.push('- 小红书：图文笔记按 cards/01… 顺序上传；视频笔记用 video.mp4。')
     if (hasComment) lines.push('- 小红书：发布后把 comment.md 贴到第一条评论并置顶；定时笔记发布前不能评论。')
   }
@@ -114,7 +135,15 @@ function checklistMarkdown({ item, targets, hasComment, hasClip, hasCards, hasSr
   }
   if (targets.includes('youtube')) {
     lines.push('- YouTube：上传 video.mp4；缩略图用 thumbnail-1280x720.png；标题/描述/标签照 copy.md 填；上传页勾选 Altered content。')
-    if (hasSrt) lines.push('- YouTube：字幕可选上传 subtitles.srt；章节时间戳已在描述里。')
+    if (hasSrt) lines.push(burnedSubtitles
+      ? '- YouTube：成片已烧字幕，不要重复上传 subtitles.srt；章节时间戳已在描述里。'
+      : '- YouTube：字幕可选上传 subtitles.srt；章节时间戳已在描述里。')
+  }
+  if (targets.includes('bilibili')) {
+    lines.push('- B站：上传 video.mp4；' + (hasBilibiliCover ? '封面用 cover-1200x900.png（4:3）；' : '封面还没生成，可回工作台补或让平台取首帧；') + '标题/简介/标签照 copy.md 填；分区选「知识 · 人文历史」。')
+    if (hasSrt) lines.push(burnedSubtitles
+      ? '- B站：成片已烧字幕，不要重复上传 subtitles.srt，避免双字幕；包内字幕仅备份。'
+      : '- B站：字幕可选上传 subtitles.srt，需过审。')
   }
   return lines.join('\n') + '\n'
 }
@@ -149,14 +178,16 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
   const absDir = join(baseDir, 'exports', stamp)
   const tmpDir = join(baseDir, 'exports', '.tmp-' + stamp + '-' + Math.random().toString(36).slice(2, 8))
 
-  const videoSource = join(baseDir, item.render.path)
-  const videoBytes = await fileSize(videoSource)
-  if (!videoBytes) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
+  const masterSource = join(baseDir, item.render.path)
+  const masterBytes = await fileSize(masterSource)
+  if (!masterBytes) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
 
   const files = []
   let clipIncluded = false
   let cardsIncluded = 0
   let youtubeCoverIncluded = null
+  let bilibiliCoverIncluded = null
+  let verticalIncluded = false
   let srtIncluded = false
   let chaptersIncluded = false
   const tmpPath = rel => join(tmpDir, rel.slice(relDir.length + 1))
@@ -180,8 +211,15 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
       const platformDir = join(tmpDir, id)
       await mkdir(platformDir, { recursive: true })
 
+      // 小红书发竖版派生片；YouTube / B站仍用横屏母版。竖版文件丢了就退回母版。
+      const verticalSource = id === 'xiaohongshu' && publish?.vertical?.path
+        ? join(baseDir, publish.vertical.path)
+        : ''
+      const platformSource = verticalSource && await fileSize(verticalSource) ? verticalSource : masterSource
+      const videoBytes = platformSource === masterSource ? masterBytes : await fileSize(platformSource)
+      if (platformSource === verticalSource) verticalIncluded = true
       const videoRel = relDir + '/' + id + '/video.mp4'
-      await copyFile(videoSource, join(platformDir, 'video.mp4'))
+      await copyFile(platformSource, join(platformDir, 'video.mp4'))
       await record(videoRel, { bytes: videoBytes })
 
       // X 主帖单独带 60 秒切片；全片仍留给回复 1
@@ -220,7 +258,18 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
           // 缩略图丢了不阻断导出；README 会提示重新生成
         }
       }
-      if (id === 'youtube' && item.render?.srtPath) {
+      if (id === 'bilibili' && publish?.coverBilibili?.path) {
+        const cover = publish.coverBilibili
+        const coverName = 'cover-' + cover.width + 'x' + cover.height + '.png'
+        try {
+          await copyFile(join(baseDir, cover.path), join(platformDir, coverName))
+          await record(relDir + '/' + id + '/' + coverName)
+          bilibiliCoverIncluded = cover
+        } catch {
+          // 封面文件丢了就跳过，不阻断导出；README 会提示重新生成
+        }
+      }
+      if ((id === 'youtube' || id === 'bilibili') && item.render?.srtPath) {
         try {
           await copyFile(join(baseDir, item.render.srtPath), join(platformDir, 'subtitles.srt'))
           await record(relDir + '/' + id + '/subtitles.srt')
@@ -235,7 +284,9 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
         ? xhsCopyMarkdown(publish?.variants?.xiaohongshu ?? {})
         : id === 'youtube'
           ? youtubeCopyMarkdown(publish?.variants?.youtube ?? {}, { chapters, language })
-          : xCopyMarkdown(publish?.variants?.x ?? {})
+          : id === 'bilibili'
+            ? bilibiliCopyMarkdown(publish?.variants?.bilibili ?? {})
+            : xCopyMarkdown(publish?.variants?.x ?? {})
       await writeFile(join(platformDir, 'copy.md'), markdown, 'utf8')
       await record(copyRel)
 
@@ -271,13 +322,16 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
     const readmeRel = relDir + '/README.md'
     await writeFile(join(tmpDir, 'README.md'), readmeMarkdown({
       item, targets, stamp, ruleVersion, cover: coverIncluded,
+      hasAnyCover: Boolean(coverIncluded || youtubeCoverIncluded || bilibiliCoverIncluded),
       hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
       hasClip: clipIncluded,
       hasCards: cardsIncluded > 0,
+      hasVertical: verticalIncluded,
       hasYoutubeCover: Boolean(youtubeCoverIncluded),
+      hasBilibiliCover: Boolean(bilibiliCoverIncluded),
       hasYoutubeChapters: chaptersIncluded,
       hasSrt: srtIncluded,
-      video: { secs: item.render.secs, bytes: videoBytes },
+      video: { secs: item.render.secs, bytes: masterBytes },
     }), 'utf8')
     await record(readmeRel)
 
@@ -287,6 +341,8 @@ export async function buildExport({ baseDir, item, publish, targets, ruleVersion
       hasComment: Boolean(String(publish?.variants?.xiaohongshu?.comment ?? '').trim()),
       hasClip: clipIncluded,
       hasCards: cardsIncluded > 0,
+      hasVertical: verticalIncluded,
+      hasBilibiliCover: Boolean(bilibiliCoverIncluded),
       hasSrt: srtIncluded,
     }), 'utf8')
     await record(checklistRel)

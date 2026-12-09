@@ -1,21 +1,28 @@
-// 发布规则：小红书 / X。
+// 发布规则：小红书 / X / YouTube / B站。
 // 数值是 2026-11-23 的口径，平台会变；集中放这里，改规则不用翻业务代码。
 // 加权长度按 X 官方口径：CJK 2、URL 23、其余 1。
-export const RULE_VERSION = '2026-12-01'
+export const RULE_VERSION = '2026-12-08'
 
-export const PLATFORM_ORDER = ['xiaohongshu', 'x', 'youtube']
+export const PLATFORM_ORDER = ['xiaohongshu', 'x', 'youtube', 'bilibili']
 export const DEFAULT_TARGETS = ['xiaohongshu', 'x']
 
-/** 发布平台按体裁分流：短视频仍出小红书/X，长解说只出 YouTube。 */
+/** 发布平台按体裁分流：短视频仍出小红书/X，中文长解说三平台一起发。 */
 export function platformsForFormat(format) {
-  return format === 'long' ? ['youtube'] : [...DEFAULT_TARGETS]
+  return format === 'long' ? ['xiaohongshu', 'youtube', 'bilibili'] : [...DEFAULT_TARGETS]
 }
 
-/** 平台按画幅优先：横屏就是 YouTube，竖屏才回到体裁分流。 */
+/**
+ * 平台按画幅优先：中文长视频出小红书 + YouTube + B站；
+ * 英文长视频只走 YouTube；竖屏短视频回到体裁分流。
+ * 横屏长片发小红书时，发布包会用 1080×1920 竖版成片（见 publish.vertical）。
+ */
 export function platformsForItem(item = {}) {
   const settings = item.settings ?? {}
-  if (Number(settings.width) > Number(settings.height)) return ['youtube']
-  return platformsForFormat(item.format === 'long' || settings.format === 'long' ? 'long' : 'short')
+  const isLandscape = Number(settings.width) > Number(settings.height)
+  const isLong = isLandscape || item.format === 'long' || settings.format === 'long'
+  if (!isLong) return platformsForFormat('short')
+  if (item.language === 'en') return ['youtube']
+  return platformsForFormat('long')
 }
 
 export const PLATFORMS = {
@@ -51,6 +58,17 @@ export const PLATFORMS = {
     description: { max: 5000 },
     tags: { max: 15, maxChars: 500, recommended: '建议 3–15 个' },
     chapters: { min: 3, minSeconds: 10 },
+  },
+  bilibili: {
+    id: 'bilibili',
+    label: 'B站',
+    composeUrl: 'https://member.bilibili.com/platform/upload/video/frame',
+    summary: '16:9 长视频 · 封面 4:3 1200×900 · 标题 ≤80 字 · 简介 ≤2000 字 · 标签 ≤10 个',
+    video: { width: 1920, height: 1080, ratio: '16:9', maxSecs: 10 * 3600, maxBytes: 8 * 1024 ** 3 },
+    cover: { width: 1200, height: 900, ratio: '4:3' },
+    title: { max: 80 },
+    description: { max: 2000 },
+    tags: { max: 10, recommended: '建议 3–10 个' },
   },
 }
 
@@ -131,6 +149,14 @@ export function countVariant(platformId, variant = {}, options = {}) {
       tags: Array.isArray(variant.tags) ? variant.tags.filter(tag => String(tag).trim()).length : 0,
       tagChars: (Array.isArray(variant.tags) ? variant.tags : []).join(',').length,
       chapters: chapters.length,
+    }
+  }
+  if (platformId === 'bilibili') {
+    return {
+      title: [...String(variant.title ?? '')].length,
+      description: [...String(variant.description ?? '')].length,
+      tags: Array.isArray(variant.tags) ? variant.tags.filter(tag => String(tag).trim()).length : 0,
+      tagChars: (Array.isArray(variant.tags) ? variant.tags : []).join(',').length,
     }
   }
   if (platformId === 'xiaohongshu') {
@@ -222,6 +248,27 @@ export function validateCopy(platformId, variant = {}, options = {}) {
       checks.push(row('comment', '小红书置顶评论', 'warn',
         '正文提到置顶评论，但评论还没写', '把装法/仓库地址写进置顶评论，发布后再贴'))
     }
+  } else if (platformId === 'bilibili') {
+    const title = String(variant.title ?? '').trim()
+    const description = String(variant.description ?? '').trim()
+    const tags = Array.isArray(variant.tags) ? variant.tags.map(tag => String(tag).trim()).filter(Boolean) : []
+    const titleLen = [...title].length
+    const descriptionLen = [...description].length
+    if (!title) checks.push(row('title', 'B站标题', 'error', '还没填', '写一个 80 字以内的标题'))
+    else if (titleLen > platform.title.max) {
+      checks.push(row('title', 'B站标题', 'error', `${titleLen}/${platform.title.max} 字`, `删掉 ${titleLen - platform.title.max} 个字`))
+    } else checks.push(row('title', 'B站标题', 'ok', `${titleLen}/${platform.title.max} 字`))
+
+    if (!description) checks.push(row('description', 'B站简介', 'error', '还没填', '写 300–800 字简介'))
+    else if (descriptionLen > platform.description.max) {
+      checks.push(row('description', 'B站简介', 'error', `${descriptionLen}/${platform.description.max} 字`, `删掉 ${descriptionLen - platform.description.max} 个字`))
+    } else checks.push(row('description', 'B站简介', 'ok', `${descriptionLen}/${platform.description.max} 字`))
+
+    if (tags.length > platform.tags.max) {
+      checks.push(row('tags', 'B站标签', 'error', `${tags.length}/${platform.tags.max} 个`, '删掉多余标签'))
+    } else if (tags.length < 3) {
+      checks.push(row('tags', 'B站标签', 'warn', `${tags.length}/${platform.tags.max} 个`, '建议至少 3 个'))
+    } else checks.push(row('tags', 'B站标签', 'ok', `${tags.length}/${platform.tags.max} 个`))
   } else if (platformId === 'youtube') {
     const title = String(variant.title ?? '').trim()
     // 「还没填」要看模型写的原始正文：有章节 + AI 披露时拼装结果永远非空
@@ -333,14 +380,14 @@ export function normalizeTargets(value, allowed = DEFAULT_TARGETS) {
 
 export function emptyVariant(platformId) {
   if (platformId === 'xiaohongshu') return { title: '', body: '', tags: [], comment: '' }
-  if (platformId === 'youtube') return { title: '', description: '', tags: [], alteredContent: true }
+  if (platformId === 'youtube' || platformId === 'bilibili') return { title: '', description: '', tags: [], alteredContent: true }
   return { text: '', posts: [] }
 }
 
 /** 某个平台的文案是否为空。多平台生成时用来判断“模型漏了哪个平台”，避免拿空串覆盖旧文案。 */
 export function variantIsEmpty(platformId, variant = {}) {
   if (platformId === 'x') return xPosts(variant).every(post => !String(post).trim())
-  if (platformId === 'youtube') return !String(variant.title ?? '').trim() && !String(variant.description ?? '').trim()
+  if (platformId === 'youtube' || platformId === 'bilibili') return !String(variant.title ?? '').trim() && !String(variant.description ?? '').trim()
   return !String(variant.title ?? '').trim() && !String(variant.body ?? '').trim()
 }
 
@@ -350,7 +397,7 @@ function textOf(value, max) {
 
 /** 只收界面会用的字段，别把用户乱塞的结构写进 publish.json。 */
 export function sanitizeVariant(platformId, input = {}) {
-  if (platformId === 'youtube') {
+  if (platformId === 'youtube' || platformId === 'bilibili') {
     const tags = []
     for (const tag of Array.isArray(input.tags) ? input.tags : []) {
       const text = String(tag ?? '').replace(/^#+/, '').trim().slice(0, 30)
@@ -359,6 +406,7 @@ export function sanitizeVariant(platformId, input = {}) {
     return {
       title: textOf(input.title, 300),
       description: textOf(input.description, 20000),
+      // 和视频号一样多留一点：超限交给 validateCopy 标红，而不是保存时静默吞掉
       tags: tags.slice(0, 20),
       alteredContent: input.alteredContent !== false,
     }
@@ -388,6 +436,12 @@ export function sanitizeVariant(platformId, input = {}) {
 
 export function composeCopy(platformId, variant = {}, options = {}) {
   if (platformId === 'youtube') return youtubeDescription(variant, options)
+  if (platformId === 'bilibili') {
+    const title = String(variant.title ?? '').trim()
+    const description = String(variant.description ?? '').trim()
+    const tags = (Array.isArray(variant.tags) ? variant.tags : []).map(tag => '#' + String(tag).trim()).filter(tag => tag.length > 1)
+    return [title, description, tags.length ? tags.join(' ') : ''].filter(Boolean).join('\n\n')
+  }
   if (platformId === 'xiaohongshu') {
     const parts = []
     const title = String(variant.title ?? '').trim()
@@ -415,6 +469,9 @@ export function emptyPublish() {
     variants,
     cover: null,
     coverYoutube: null,
+    coverBilibili: null,
+    // 横屏母版派生的小红书竖版成片；竖屏项目本身就不用再生成
+    vertical: null,
     clip: null,
     cards: [],
     exports: [],
@@ -479,10 +536,11 @@ export function normalizePublish(raw) {
   const next = emptyPublish()
   if (typeof src.schemaVersion === 'number') next.schemaVersion = src.schemaVersion
   if (typeof src.updatedAt === 'string') next.updatedAt = src.updatedAt
-  // 老文件默认仍是小红书/X；显式带 youtube 的文件保留 YouTube，由 host 按体裁再分流
+  // 老文件带 youtube/bilibili 的按长视频三平台读；只带小红书/X 的仍旧回到默认双平台
   const targetList = Array.isArray(src.targets) ? src.targets.map(String) : []
   const targetHit = PLATFORM_ORDER.filter(id => targetList.includes(id))
-  next.targets = targetHit.includes('youtube') ? ['youtube'] : [...DEFAULT_TARGETS]
+  const hasLong = targetHit.includes('youtube') || targetHit.includes('bilibili')
+  next.targets = hasLong ? ['xiaohongshu', 'youtube', 'bilibili'] : [...DEFAULT_TARGETS]
   for (const id of PLATFORM_ORDER) {
     const base = emptyVariant(id)
     next.variants[id] = sanitizeVariant(id, { ...base, ...(src.variants?.[id] ?? {}) })
@@ -516,6 +574,38 @@ export function normalizePublish(raw) {
       layout: c.layout === 'top' ? 'top' : 'bottom',
       fontScale: Math.min(1.6, Math.max(0.6, Number(c.fontScale) || 1)),
       textSource: c.textSource === 'manual' ? 'manual' : 'auto',
+    }
+  }
+  if (src.coverBilibili && typeof src.coverBilibili === 'object' && typeof src.coverBilibili.path === 'string') {
+    const c = src.coverBilibili
+    next.coverBilibili = {
+      path: c.path,
+      title: String(c.title ?? '').slice(0, 100),
+      headline: String(c.headline ?? c.title ?? '').slice(0, 40),
+      subline: String(c.subline ?? '').slice(0, 40),
+      badge: String(c.badge ?? '').slice(0, 24),
+      style: ['right', 'left', 'top'].includes(c.style) ? c.style : 'right',
+      width: Number(c.width) || PLATFORMS.bilibili.cover.width,
+      height: Number(c.height) || PLATFORMS.bilibili.cover.height,
+      at: typeof c.at === 'string' ? c.at : null,
+      sourceRef: typeof c.sourceRef === 'string' ? c.sourceRef.slice(0, 300) : '',
+      layout: c.layout === 'top' ? 'top' : 'bottom',
+      fontScale: Math.min(1.6, Math.max(0.6, Number(c.fontScale) || 1)),
+      textSource: c.textSource === 'manual' ? 'manual' : 'auto',
+    }
+  }
+  if (src.vertical && typeof src.vertical === 'object' && typeof src.vertical.path === 'string' && src.vertical.path) {
+    const v = src.vertical
+    next.vertical = {
+      path: v.path.slice(0, 300),
+      width: Number(v.width) || PLATFORMS.xiaohongshu.video.width,
+      height: Number(v.height) || PLATFORMS.xiaohongshu.video.height,
+      secs: Math.max(0, Number(v.secs) || 0),
+      bytes: Math.max(0, Number(v.bytes) || 0),
+      at: typeof v.at === 'string' ? v.at : null,
+      sourcePath: typeof v.sourcePath === 'string' ? v.sourcePath.slice(0, 300) : '',
+      sourceRenderAt: typeof v.sourceRenderAt === 'string' ? v.sourceRenderAt : null,
+      subtitles: v.subtitles !== false,
     }
   }
   if (src.clip && typeof src.clip === 'object' && typeof src.clip.path === 'string' && src.clip.path) {

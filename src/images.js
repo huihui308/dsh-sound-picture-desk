@@ -662,6 +662,23 @@ export function attachCharacter(prompt, character) {
   return [parts[0], block, ...parts.slice(1)].join('\n\n')
 }
 
+/**
+ * 结构化逐句提示词已经写过外貌，但模型仍会按训练审美画成欧美脸。
+ * 族群/面孔是硬约束，必须追加在最终 prompt 末尾；放在分镜 system prompt 里不够。
+ */
+export function attachAppearance(prompt, appearance) {
+  const lock = String(appearance ?? '').trim().slice(0, 300)
+  if (!lock) return prompt
+  return `${String(prompt ?? '').trim()}\n\nAppearance lock (same ethnicity, face shape and age in every frame; never switch to a Western/Caucasian face): ${lock}`
+}
+
+/** 结构化提示词的短角色锁：追加在末尾，不打断 Lighting/Frame/Subject 的顺序。 */
+export function attachCharacterTail(prompt, character) {
+  const lock = String(character ?? '').trim().slice(0, 240)
+  if (!lock) return prompt
+  return `${String(prompt ?? '').trim()}\n\nCharacter lock: ${lock}`
+}
+
 export async function generateImage(settings, secrets, { content, spec, width, height, seed, signal, references = [] }) {
   const endpoint = settings.imageEndpoint
   const model = settings.imageModel
@@ -671,9 +688,11 @@ export async function generateImage(settings, secrets, { content, spec, width, h
   const rawPrompt = spec
     ? composePrompt({ ...spec, body: spec.body ?? content }, settings.visualStyle, { width, height })
     : buildPrompt(content, settings.visualStyle, { width, height })
-  const prompt = shouldAttachCharacter(rawPrompt)
+  // 结构化提示词也要拿到角色/外观锁：只在分镜 system prompt 里说，生图模型看不到。
+  const locked = shouldAttachCharacter(rawPrompt)
     ? attachCharacter(rawPrompt, settings.character)
-    : rawPrompt
+    : attachCharacterTail(rawPrompt, settings.character)
+  const prompt = attachAppearance(locked, settings.appearance)
   const refs = Array.isArray(references) ? references.filter(Boolean).slice(0, 2) : []
   try {
     // 只有本机 Qwen 原生接口吃参考图；平台通道忽略参考图，走原来的协议。

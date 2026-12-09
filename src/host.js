@@ -21,7 +21,7 @@ import { runChecks } from './checks.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel, withCompleteChinaMap } from './images.js'
-import { buildAss, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, planShotSlices, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, segmentSpan } from './render.js'
+import { buildAss, buildAssFromCues, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, parseSrt, planShotSlices, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, renderVerticalRendition, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
 import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
@@ -325,6 +325,7 @@ const SETTING_LIMITS = {
   renderWorkers: [0, 16],
   bgmVolume: [0, 1],
   shotMaxSeconds: [0, 20],
+  ttsSpeed: [0.5, 2],
 }
 
 /** 改这些设置会让已成片作废（画面/声音/字幕装配方式变了）。 */
@@ -357,7 +358,12 @@ function platformsFor(item) {
  * 所以风格/音色/画幅/节奏都按项目存，全局设置只当新建时的默认值。
  */
 function effectiveSettings(state, item) {
-  const merged = { ...settingsFor(state), ...(item?.settings && typeof item.settings === 'object' ? item.settings : {}) }
+  const merged = {
+    ...settingsFor(state),
+    ...(item?.settings && typeof item.settings === 'object' ? item.settings : {}),
+    // 语言供生图的外观锁默认值使用；不改项目自己的 settings 字段
+    language: item?.language === 'en' ? 'en' : 'zh',
+  }
   // 风格板默认关：参考图里的几何/色块会被模型当场景元素重复画进分镜。
   // 项目显式打开 styleSheet，或直接给 styleRef 时才挂。
   if (merged.styleSheet !== false && !String(merged.styleRef ?? '').trim()) {
@@ -394,7 +400,7 @@ async function videoInfo(store, state, item) {
 }
 
 /** 把平台规则跑成界面上的检查列表；error 会挡住导出，warn 只提示。 */
-export function publishChecks(publish, targets, video, coverExists, { youtubeCoverExists = false, chapters = [], language = 'zh' } = {}) {
+export function publishChecks(publish, targets, video, coverExists, { youtubeCoverExists = false, bilibiliCoverExists = false, vertical = null, verticalExists = false, chapters = [], language = 'zh' } = {}) {
   const checks = []
   for (const id of targets) {
     const platform = PLATFORMS[id]
@@ -403,10 +409,33 @@ export function publishChecks(publish, targets, video, coverExists, { youtubeCov
       checks.push({ ...check, platform: id, platformLabel: platform.label })
     }
     if (video) {
-      for (const check of validateVideo(id, video)) {
+      // 小红书实际发的是竖版派生片；有竖版就用它的尺寸/时长/大小做检查，不再拿横屏母版报警。
+      const checkedVideo = id === 'xiaohongshu' && vertical && verticalExists
+        ? {
+          ...video,
+          width: Number(vertical.width) || video.width,
+          height: Number(vertical.height) || video.height,
+          secs: Number(vertical.secs) || video.secs,
+          bytes: Number(vertical.bytes) || video.bytes,
+        }
+        : video
+      for (const check of validateVideo(id, checkedVideo)) {
         checks.push({ ...check, platform: id, platformLabel: platform.label, label: platform.label + ' · ' + check.label })
       }
     }
+  }
+  if (targets.includes('xiaohongshu') && video && Number(video.width) > Number(video.height)) {
+    checks.push({
+      id: 'xiaohongshu-vertical',
+      platform: 'xiaohongshu',
+      platformLabel: PLATFORMS.xiaohongshu.label,
+      label: '小红书 · 竖版视频',
+      state: verticalExists ? 'ok' : 'warn',
+      detail: verticalExists
+        ? vertical.width + '×' + vertical.height + (vertical.secs ? ' · ' + formatDuration(vertical.secs) : '')
+        : '还没有 1080×1920 竖版，导出时会自动补',
+      fix: verticalExists ? '' : '点「生成竖版视频」',
+    })
   }
   if (targets.includes('xiaohongshu')) {
     const cover = publish.cover
@@ -436,7 +465,176 @@ export function publishChecks(publish, targets, video, coverExists, { youtubeCov
       fix: youtubeCoverExists ? '' : '点「生成缩略图」',
     })
   }
+  if (targets.includes('bilibili')) {
+    const cover = publish.coverBilibili
+    checks.push({
+      id: 'bilibili-cover',
+      platform: 'bilibili',
+      platformLabel: PLATFORMS.bilibili.label,
+      label: 'B站 · 封面',
+      state: bilibiliCoverExists ? 'ok' : 'warn',
+      detail: bilibiliCoverExists
+        ? cover.width + '×' + cover.height
+        : cover?.path ? '封面文件不见了，重新生成' : '还没有 4:3 封面（1200×900）',
+      fix: bilibiliCoverExists ? '' : '点「生成封面」',
+    })
+  }
   return checks
+}
+
+const VERTICAL_WIDTH = 1080
+const VERTICAL_HEIGHT = 1920
+
+/** 竖版派生片的源：优先渲染时记下的无字幕干净母版，老项目回落到 renders/video.mp4。 */
+function verticalSourceRel(item) {
+  return String(item.render?.cleanPath ?? '').trim() || 'renders/video.mp4'
+}
+
+/**
+ * 生成/复用小红书竖版成片（1080×1920）。
+ * 母版本来就是竖屏时直接跳过；横屏才做「模糊背景 + 居中 16:9 + 竖版大字幕」。
+ * force=false 且源成片没重新渲染时复用旧文件，导出不会每次重编码十分钟。
+ */
+async function buildVerticalRendition(store, state, item, { force = false, signal } = {}) {
+  const settings = effectiveSettings(state, item)
+  const width = Number(settings.width) || 0
+  const height = Number(settings.height) || 0
+  if (width && height && width <= height) return { skipped: true, reason: '母版已经是竖屏' }
+  if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
+
+  const publish = await store.readPublish(item.id)
+  const dirs = await store.ensureItemDirs(item.id)
+  const existing = publish.vertical
+  const existingAbs = existing?.path ? join(dirs.base, existing.path) : ''
+  const existingInfo = existingAbs ? await stat(existingAbs).catch(() => null) : null
+  if (!force && existingInfo?.isFile() && existing.sourceRenderAt && existing.sourceRenderAt === item.render.at) {
+    return { ...existing, reused: true }
+  }
+
+  // 有干净母版才能重新压竖版字幕；否则直接用成片，字幕保持烧在画面里。
+  let sourceRel = verticalSourceRel(item)
+  let sourceAbs = join(dirs.base, sourceRel)
+  let sourceInfo = await stat(sourceAbs).catch(() => null)
+  let clean = Boolean(sourceInfo?.isFile())
+  // cleanPath 可能是上一次合成留下的：优先比渲染时记下的大小/时间；
+  // 老数据没有这两个字段时退回比时长，读不出时长按不安全处理。
+  if (clean) {
+    const recordedSize = Number(item.render.cleanSize) || 0
+    const recordedMtime = Number(item.render.cleanMtimeMs) || 0
+    if (recordedSize && sourceInfo.size !== recordedSize) clean = false
+    else if (recordedMtime && Math.abs(sourceInfo.mtimeMs - recordedMtime) > 2000) clean = false
+    else {
+      const cleanSecs = await probeDuration(sourceAbs)
+      const finalSecs = Number(item.render.secs) || await probeDuration(join(dirs.base, item.render.path))
+      if (!cleanSecs || !finalSecs || Math.abs(cleanSecs - finalSecs) > 0.5) clean = false
+    }
+  }
+  if (!clean) {
+    sourceRel = item.render.path
+    sourceAbs = join(dirs.base, sourceRel)
+    sourceInfo = await stat(sourceAbs).catch(() => null)
+    if (!sourceInfo?.isFile()) throw Object.assign(new Error('成片文件不见了，重新合成一次'), { status: 400 })
+  }
+
+  const srtRel = String(item.render?.srtPath ?? '').trim()
+  const srtAbs = srtRel ? join(dirs.base, srtRel) : ''
+  const srtInfo = srtAbs ? await stat(srtAbs).catch(() => null) : null
+  let subtitleFile = ''
+  if (clean && srtInfo?.isFile()) {
+    const cues = parseSrt(await readFile(srtAbs, 'utf8'))
+    if (cues.length) {
+      subtitleFile = join(dirs.renders, 'video-vertical.ass')
+      await writeFile(subtitleFile, buildAssFromCues(cues, {
+        width: VERTICAL_WIDTH,
+        height: VERTICAL_HEIGHT,
+        language: item.language === 'en' ? 'en' : 'zh',
+      }), 'utf8')
+    }
+  }
+
+  const rel = 'renders/video-vertical-1080x1920.mp4'
+  const outAbs = join(dirs.base, rel)
+  const tmp = outAbs + '.tmp.mp4'
+  await rm(tmp, { force: true }).catch(() => {})
+  try {
+    await renderVerticalRendition(sourceAbs, tmp, {
+      subtitleFile,
+      width: VERTICAL_WIDTH,
+      height: VERTICAL_HEIGHT,
+      signal,
+    })
+    // 干净母版在字幕之后才混 BGM；竖版要自己补一次，否则派生片没有背景音乐。
+    if (clean && settings.bgm) {
+      const bgmFile = bgmPath(settings.bgm)
+      if (bgmFile && (await stat(bgmFile).catch(() => null))?.isFile()) {
+        const secs = await probeDuration(tmp)
+        const mixed = outAbs + '.bgm.mp4'
+        await rm(mixed, { force: true }).catch(() => {})
+        await mixBackgroundMusic(tmp, mixed, {
+          file: bgmFile,
+          volume: settings.bgmVolume,
+          duck: settings.bgmDuck !== false,
+          duration: secs,
+          signal,
+        })
+        await rename(mixed, tmp)
+      }
+    }
+    // 干净母版还没做响度归一；竖版自己补一次，和主成片保持同一电平。
+    if (clean && settings.normalizeAudio !== false) {
+      const normalized = outAbs + '.norm.mp4'
+      await rm(normalized, { force: true }).catch(() => {})
+      try {
+        await normalizeLoudness(tmp, normalized, {
+          duration: await probeDuration(tmp),
+          signal,
+        })
+        await rename(normalized, tmp)
+      } catch (err) {
+        await rm(normalized, { force: true }).catch(() => {})
+        throw err
+      }
+    }
+    await rename(tmp, outAbs)
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(() => {})
+    await rm(outAbs + '.bgm.mp4', { force: true }).catch(() => {})
+    await rm(outAbs + '.norm.mp4', { force: true }).catch(() => {})
+    throw err
+  }
+
+  const info = await stat(outAbs)
+  const secs = await probeDuration(outAbs)
+  const vertical = {
+    path: rel,
+    width: VERTICAL_WIDTH,
+    height: VERTICAL_HEIGHT,
+    secs: secs ? Math.round(secs * 10) / 10 : Number(item.render.secs) || 0,
+    bytes: info.size,
+    at: new Date().toISOString(),
+    sourcePath: sourceRel,
+    sourceRenderAt: item.render.at ?? null,
+    subtitles: Boolean(subtitleFile),
+  }
+  await store.mutatePublish(item.id, draft => {
+    draft.vertical = vertical
+    return null
+  })
+  return vertical
+}
+
+// 同一项目的竖版生成只跑一路：发布页点按钮和导出同时触发时共用同一个 Promise，
+// 避免两个 ffmpeg 往同一个临时文件里写。
+const verticalJobs = new Map()
+
+export function ensureVerticalRendition(store, state, item, options = {}) {
+  const running = verticalJobs.get(item.id)
+  if (running) return running
+  const job = buildVerticalRendition(store, state, item, options).finally(() => {
+    if (verticalJobs.get(item.id) === job) verticalJobs.delete(item.id)
+  })
+  verticalJobs.set(item.id, job)
+  return job
 }
 
 /** 给「发布」页的完整视图。导出前先看 blocking 项。 */
@@ -457,13 +655,23 @@ async function publishView(store, state, itemId) {
   const item = findItem(state, itemId)
   const publish = await store.readPublish(itemId)
   const allowed = platformsFor(item)
-  const targets = normalizeTargets(publish.targets, allowed)
+  // 平台范围由项目体裁/画幅固定：旧 publish.json 里只有 youtube+bilibili 也要补上小红书。
+  const targets = allowed
   const settings = effectiveSettings(state, item)
   const video = await videoInfo(store, state, item)
   const coverPath = publish.cover?.path ? join(store.itemDir(itemId), publish.cover.path) : ''
   const coverExists = coverPath ? Boolean(await stat(coverPath).catch(() => null)) : false
   const youtubeCoverPath = publish.coverYoutube?.path ? join(store.itemDir(itemId), publish.coverYoutube.path) : ''
   const youtubeCoverExists = youtubeCoverPath ? Boolean(await stat(youtubeCoverPath).catch(() => null)) : false
+  const bilibiliCoverPath = publish.coverBilibili?.path ? join(store.itemDir(itemId), publish.coverBilibili.path) : ''
+  const bilibiliCoverExists = bilibiliCoverPath ? Boolean(await stat(bilibiliCoverPath).catch(() => null)) : false
+  const verticalPath = publish.vertical?.path ? join(store.itemDir(itemId), publish.vertical.path) : ''
+  // 母版重渲后旧竖版就作废；sourceRenderAt 对不上时按未生成处理。
+  const verticalExists = Boolean(
+    verticalPath
+    && await stat(verticalPath).catch(() => null)
+    && (!publish.vertical.sourceRenderAt || publish.vertical.sourceRenderAt === item.render?.at),
+  )
   const overlap = settings.transition && settings.transition !== 'none' ? 0.4 : 0
   const offset = (settings.intro === 'title' ? INTRO_SECONDS : 0)
     + (item.cover?.path && settings.coverInVideo !== false ? COVER_SECONDS : 0)
@@ -472,7 +680,14 @@ async function publishView(store, state, itemId) {
     : []
   // 校验和展示必须用同一个语言口径：英文项目的 AI 披露文案和中文长度差几十字符
   const language = item.language === 'en' ? 'en' : 'zh'
-  const checks = publishChecks(publish, targets, video, coverExists, { youtubeCoverExists, chapters: youtubeChapters, language })
+  const checks = publishChecks(publish, targets, video, coverExists, {
+    youtubeCoverExists,
+    bilibiliCoverExists,
+    vertical: publish.vertical,
+    verticalExists,
+    chapters: youtubeChapters,
+    language,
+  })
   const blocking = checks.filter(check => check.state === 'error').length
   const counts = {}
   const copyTexts = {}
@@ -511,6 +726,9 @@ async function publishView(store, state, itemId) {
     copyTexts,
     cover: publish.cover,
     coverYoutube: publish.coverYoutube,
+    coverBilibili: publish.coverBilibili,
+    vertical: verticalExists ? publish.vertical : null,
+    verticalExists,
     clip: publish.clip,
     cards: publish.cards ?? [],
     clipOptions: clipOptionsFor(item),
@@ -524,6 +742,163 @@ async function publishView(store, state, itemId) {
     video,
     canExport: Boolean(video) && targets.length > 0 && blocking === 0,
     renderAt: item.render?.at ?? null,
+  }
+}
+
+
+/** 一个题目的分组键：去掉「（上）/（下）」和副标题，让上/下集与长版落到同一页。 */
+export function topicKeyOf(item = {}) {
+  const raw = String(item.topic || item.title || '').replace(/\s+/g, ' ').trim()
+  if (!raw) return ''
+  const stripped = raw
+    .replace(/[（(]\s*(?:上|下|中|上集|下集|上篇|下篇|前篇|后篇|part\s*\d+|[ivx]+)\s*[)）]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const head = stripped.split(/[：:｜|]/)[0].trim() || stripped
+  return head.replace(/[\s·,，。.!！?？"'“”‘’]/g, '').toLocaleLowerCase()
+}
+
+function topicDisplayTitle(item = {}) {
+  const raw = String(item.topic || item.title || '').replace(/\s+/g, ' ').trim()
+  const stripped = raw
+    .replace(/[（(]\s*(?:上|下|中|上集|下集|上篇|下篇|前篇|后篇|part\s*\d+|[ivx]+)\s*[)）]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return stripped.split(/[：:｜|]/)[0].trim() || stripped || raw
+}
+
+function topicSortRank(item = {}) {
+  const title = String(item.title || '')
+  if (/[（(]\s*上\s*[)）]|上集|上篇/.test(title)) return 0
+  if (/[（(]\s*中\s*[)）]|中集|中篇/.test(title)) return 1
+  if (/[（(]\s*下\s*[)）]|下集|下篇/.test(title)) return 2
+  const horizontal = Number(item.settings?.width) > Number(item.settings?.height) || item.format === 'long'
+  return horizontal ? 9 : 5
+}
+
+function topicEditionName(item = {}, video = null) {
+  const title = String(item.title || '')
+  const mark = title.match(/[（(]\s*(上|下|中)\s*[)）]/)
+  if (mark) return mark[1]
+  if (Number(video?.width) < Number(video?.height)) return '竖版'
+  return item.language === 'en' ? '英文长版' : '中文长版'
+}
+
+async function topicEdition(store, item, view, platformId) {
+  if (!view || !view.video) return null
+  let video = view.video
+  if (platformId === 'x') {
+    if (!view.clip?.path) return null
+    const file = join(store.itemDir(item.id), view.clip.path)
+    const info = await stat(file).catch(() => null)
+    if (!info?.isFile()) return null
+    video = {
+      path: view.clip.path,
+      secs: Number(view.clip.secs) || 0,
+      bytes: info.size,
+      width: Number(view.video.width) || 1080,
+      height: Number(view.video.height) || 1920,
+      at: view.clip.at ?? null,
+      start: Number(view.clip.start) || 0,
+    }
+  } else if (platformId === 'xiaohongshu' && view.verticalExists && view.vertical) {
+    video = {
+      path: view.vertical.path,
+      secs: Number(view.vertical.secs) || 0,
+      bytes: Number(view.vertical.bytes) || 0,
+      width: Number(view.vertical.width) || 1080,
+      height: Number(view.vertical.height) || 1920,
+      at: view.vertical.at ?? null,
+    }
+  }
+  const variant = view.variants?.[platformId] ?? {}
+  const checks = (view.checks ?? []).filter(check => check.platform === platformId)
+  const record = (view.records ?? []).find(row => row.platform === platformId) ?? null
+  const exports = Array.isArray(view.exports) ? view.exports : []
+  const lastExport = [...exports].reverse().find(row => Array.isArray(row.targets) && row.targets.includes(platformId)) ?? null
+  const cover = platformId === 'x' || platformId === 'xiaohongshu'
+    ? (view.cover ?? null)
+    : platformId === 'youtube'
+      ? (view.coverYoutube ?? null)
+      : platformId === 'bilibili'
+        ? (view.coverBilibili ?? null)
+        : null
+  const firstPost = Array.isArray(variant.posts) ? String(variant.posts[0] ?? '') : String(variant.text ?? '')
+  return {
+    itemId: item.id,
+    itemTitle: item.title || '',
+    edition: topicEditionName(item, view.video),
+    platform: platformId,
+    video,
+    cover: cover?.path ? cover : null,
+    copyTitle: platformId === 'x' ? '' : String(variant.title ?? ''),
+    copyText: String(view.copyTexts?.[platformId] ?? ''),
+    copyBody: platformId === 'x'
+      ? String(variant.text ?? '')
+      : platformId === 'xiaohongshu'
+        ? String(variant.body ?? '')
+        : String(variant.description ?? ''),
+    counts: view.counts?.[platformId] ?? {},
+    checks,
+    errors: checks.filter(check => check.state === 'error').length,
+    warnings: checks.filter(check => check.state === 'warn').length,
+    published: record?.status === 'published',
+    record,
+    exportAt: lastExport?.at ?? null,
+    renderAt: item.render?.at ?? null,
+  }
+}
+
+/**
+ * 题目级发布视图：把同一题目的上/下集和长版聚到一页，平台各自给出版本。
+ * 只读聚合，写操作仍走单条 publish/save、publish/export。
+ */
+export async function publishTopicView(store, state, itemId) {
+  const anchor = findItem(state, itemId)
+  const key = topicKeyOf(anchor)
+  const rows = state.items
+    .filter(item => !item.deletedAt && item.render?.path && topicKeyOf(item) === key)
+    .sort((a, b) => topicSortRank(a) - topicSortRank(b) || String(a.title).localeCompare(String(b.title), 'zh'))
+  const loaded = []
+  for (const item of rows) {
+    const view = await publishView(store, state, item.id)
+    loaded.push({ item, view })
+  }
+  const items = loaded.map(({ item, view }) => ({
+    id: item.id,
+    title: item.title || '',
+    secs: Number(view.video?.secs) || 0,
+    width: Number(view.video?.width) || 0,
+    height: Number(view.video?.height) || 0,
+    renderAt: item.render?.at ?? null,
+    subtitlePath: item.render?.srtPath ?? null,
+  }))
+  const xRows = loaded.filter(({ view }) => view.targets.includes('x') && view.clip)
+  const xhsRows = loaded.filter(({ view }) => view.targets.includes('xiaohongshu'))
+  // 一条成片如果有 9:16 竖版就发竖版；长版也可能带竖版（例如 B 站/YouTube 长片另做的小红书版），
+  // 不能再按“母版是否竖”筛掉——那会把长版的竖版漏掉。
+  const xhsChosen = xhsRows
+  const ytRows = loaded.filter(({ view }) => view.targets.includes('youtube'))
+  const biliRows = loaded.filter(({ view }) => view.targets.includes('bilibili'))
+  const collect = async (rows, platformId) => {
+    const out = []
+    for (const { item, view } of rows) {
+      const edition = await topicEdition(store, item, view, platformId)
+      if (edition) out.push(edition)
+    }
+    return out
+  }
+  const platforms = {
+    x: await collect(xRows, 'x'),
+    xiaohongshu: await collect(xhsChosen, 'xiaohongshu'),
+    youtube: await collect(ytRows, 'youtube'),
+    bilibili: await collect(biliRows, 'bilibili'),
+  }
+  return {
+    key,
+    title: topicDisplayTitle(anchor),
+    items,
+    platforms,
   }
 }
 
@@ -800,7 +1175,8 @@ async function createItem(store, body) {
         width,
         height,
         visualStyle: style,
-        character: String(body.character ?? '').slice(0, 400),
+        character: String(body.character ?? '').slice(0, 600),
+        appearance: String(body.appearance ?? '').slice(0, 300),
         // 长解说的第一帧留给冷开场；短视频仍用标题卡开场
         intro: format === 'long' ? 'none' : 'title',
         imageWidth: height >= width ? 1152 : 2048,
@@ -1367,6 +1743,7 @@ async function runVoiceBody(store, secrets, itemId, onlyIds, report, signal) {
           language: item.language === 'en' ? 'en' : 'zh',
           provider: settings.ttsProvider,
           groupId: settings.ttsGroupId,
+          speed: settings.ttsSpeed,
         }), { signal: inner.signal })
         const name = audioNameFor(row)
         const file = join(dirs.audio, name)
@@ -1470,7 +1847,7 @@ function introSubtitle(angle, max = 26) {
   return first.length > max ? `${first.slice(0, max - 1)}…` : first
 }
 /** 封面作为成片第一帧的时长，发布章节时间轴也要算进去。 */
-const COVER_SECONDS = 0.8
+const COVER_SECONDS = 2.5
 
 /** 片尾卡时长。只加在长解说/横屏后面，竖屏短片不加。 */
 const END_CARD_SECONDS = 4
@@ -1835,6 +2212,7 @@ async function planSentenceShots(ctx, store, itemId, { onlyIds, force = false, s
     // 风格决定用镜头语言还是插画语言：扁平/白板照抄 50mm、明暗比会画成半写实
     style: settings.visualStyle,
     character: settings.character,
+    appearance: settings.appearance,
     // 生图模型没有记忆：把定稿人物交给分镜师，每条提示词都重新写一遍外貌速写
     anchors: item.anchors,
   })
@@ -2323,6 +2701,7 @@ async function rewriteShotPrompt(ctx, store, itemId, segId, shotId) {
     burnSubtitles,
     style: settings.visualStyle,
     character: settings.character,
+    appearance: settings.appearance,
     anchors: item.anchors,
   })
   const prev = index > 0 ? shots[index - 1] : null
@@ -3341,6 +3720,8 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
   // finalPath 已经是绝对路径，不能再按项目目录拼一次
   const secs = await probeDuration(finalPath)
   const rel = finalPath.startsWith(dirs.base) ? finalPath.slice(dirs.base.length + 1) : finalPath
+  // 记下干净母版的大小/时间：比当前成片旧或被截断时，竖版派生不要拿它。
+  const cleanInfo = await stat(plain).catch(() => null)
   // 写回前最后确认一次：用户可能刚点「停止」，别把半成品记成当前成片
   if (signal.aborted) throw new Error('已停止')
   await store.mutate(draft => {
@@ -3356,6 +3737,10 @@ async function runRenderBody(store, itemId, report, signal, offset = 0) {
       secs: secs ? Math.round(secs * 10) / 10 : 0,
       subtitles: Boolean(settings.burnSubtitles),
       srtPath: srtFile.slice(dirs.base.length + 1),
+      // 竖版派生片用这份干净母版重新压字幕；老项目没有这个字段就回落到 renders/video.mp4
+      cleanPath: plain.slice(dirs.base.length + 1),
+      cleanSize: cleanInfo?.size ?? null,
+      cleanMtimeMs: cleanInfo?.mtimeMs ?? null,
       at: new Date().toISOString(),
     }
     target.log.push({ at: new Date().toISOString(), text: `合成：${Math.round(secs || 0)} 秒` })
@@ -3621,6 +4006,96 @@ async function makeYouTubeCover(store, itemId, {
       : (existing?.textSource || 'auto'))
   await store.mutatePublish(itemId, draft => {
     draft.coverYoutube = {
+      path: cover.path,
+      title: cover.title,
+      headline: cover.headline,
+      subline: cover.subline,
+      badge: cover.badge,
+      style: cover.style,
+      width: cover.width,
+      height: cover.height,
+      at: new Date().toISOString(),
+      sourceRef: cover.sourceRef,
+      textSource: source,
+    }
+    return null
+  })
+  return cover
+}
+
+/** B站封面：4:3 1200×900，单独存 publish.coverBilibili。 */
+async function makeBilibiliCover(store, itemId, {
+  title, headline, subline, badge, style, ref, textSource,
+} = {}) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const publish = await store.readPublish(itemId)
+  const existing = publish.coverBilibili ?? null
+  const fallbackTitle = String(publish.variants?.bilibili?.title ?? item.title ?? '').trim()
+  const typedTitle = typeof title === 'string' ? title.trim() : ''
+  const typedHeadline = typeof headline === 'string' ? headline.trim() : ''
+  const typedSubline = typeof subline === 'string' ? subline.trim() : undefined
+  const typedBadge = typeof badge === 'string' ? badge.trim() : undefined
+  const derived = deriveCoverCopy({
+    title: fallbackTitle || item.title,
+    angle: item.angle || item.outline?.angle,
+    language: item.language,
+    hook: item.outline?.coldOpen?.title ?? '',
+  })
+  const useHeadline = typedHeadline || typedTitle
+    || String(existing?.headline ?? existing?.title ?? '').trim()
+    || derived.headline
+  const useSubline = typedSubline !== undefined
+    ? typedSubline
+    : String(existing?.subline ?? derived.subline ?? '').trim()
+  const useBadge = typedBadge !== undefined
+    ? typedBadge
+    : String(existing?.badge ?? derived.badge ?? '').trim()
+  const useStyle = style === undefined
+    ? (['right', 'left', 'top'].includes(existing?.style) ? existing.style : 'right')
+    : ['right', 'left', 'top'].includes(style) ? style : 'right'
+  // 优先复用 B站自己的底图，其次复用 YouTube 封面底图，最后回落到分镜图
+  let sourceRef = typeof ref === 'string' && ref.trim() ? ref.trim() : ''
+  if (!sourceRef) sourceRef = String(existing?.sourceRef ?? publish.coverYoutube?.sourceRef ?? '').trim()
+  if (!sourceRef) sourceRef = pickYouTubeCoverImage(item)
+  if (sourceRef && !(await coverRefUsable(store, item, sourceRef))) sourceRef = ''
+  if (!sourceRef) sourceRef = defaultPublishCoverRef(item)
+  if (!sourceRef) throw Object.assign(new Error('没有可用的封面底图，先出分镜图'), { status: 400 })
+
+  const dirs = await store.ensureItemDirs(itemId)
+  await mkdir(join(dirs.base, 'covers'), { recursive: true })
+  const outName = `covers/bilibili-${Date.now()}.png`
+  const output = join(dirs.base, outName)
+  await renderYouTubeCover({
+    source: join(dirs.base, sourceRef),
+    output,
+    workDir: dirs.work,
+    copy: {
+      headline: useHeadline,
+      subline: useSubline,
+      badge: useBadge,
+    },
+    style: useStyle,
+    width: PLATFORMS.bilibili.cover.width,
+    height: PLATFORMS.bilibili.cover.height,
+  })
+  const cover = {
+    path: outName,
+    title: useHeadline,
+    headline: useHeadline,
+    subline: useSubline,
+    badge: useBadge,
+    style: useStyle,
+    width: PLATFORMS.bilibili.cover.width,
+    height: PLATFORMS.bilibili.cover.height,
+    sourceRef,
+  }
+  const source = textSource
+    || (typedHeadline || typedTitle || typedSubline !== undefined || typedBadge !== undefined
+      ? 'manual'
+      : (existing?.textSource || 'auto'))
+  await store.mutatePublish(itemId, draft => {
+    draft.coverBilibili = {
       path: cover.path,
       title: cover.title,
       headline: cover.headline,
@@ -4362,7 +4837,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       assertNotBusy(id)
       const patch = body.settings && typeof body.settings === 'object' ? body.settings : {}
-      const allowed = ['visualStyle', 'voice', 'tone', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'styleSheet', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'endCard', 'renderWorkers', 'coverInVideo', 'shotMode', 'shotMaxSeconds', 'character', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
+      const allowed = ['visualStyle', 'voice', 'tone', 'ttsSpeed', 'width', 'height', 'segmentSeconds', 'imageWidth', 'imageHeight', 'anchorRefs', 'styleSheet', 'kenBurns', 'burnSubtitles', 'normalizeAudio', 'motion', 'grade', 'transition', 'intro', 'endCard', 'renderWorkers', 'coverInVideo', 'shotMode', 'shotMaxSeconds', 'character', 'appearance', 'format', 'bgm', 'bgmVolume', 'bgmDuck']
       const clean = {}
       // 结构可以直接改：选题页与稿子页都靠它决定「编年」还是「论点」，不用重建项目
       if (typeof patch.structure === 'string' && STRUCTURES[patch.structure]) clean.structure = patch.structure
@@ -4374,8 +4849,8 @@ async function route(ctx, store, req, res) {
         } else if (typeof DEFAULT_SETTINGS[key] === 'boolean') {
           clean[key] = Boolean(patch[key])
         } else if (typeof patch[key] === 'string') {
-          // 角色锁可能是一整段人物设定，给到 400 字；其余短字段维持 100
-          const value = patch[key].slice(0, key === 'character' ? 400 : 100)
+          // 角色锁/外观锁可能是一整段设定，给到 600/300 字；其余短字段维持 100
+          const value = patch[key].slice(0, key === 'character' ? 600 : key === 'appearance' ? 300 : 100)
           clean[key] = key === 'format' ? (value === 'long' ? 'long' : 'short') : value
         }
       }
@@ -4717,6 +5192,12 @@ async function route(ctx, store, req, res) {
       findItem(state, id)
       return json(res, 200, { publish: await publishView(store, state, id) })
     }
+    case 'publish/topic': {
+      const id = String(body.id ?? '')
+      const state = await store.read()
+      findItem(state, id)
+      return json(res, 200, { topic: await publishTopicView(store, state, id) })
+    }
     case 'publish/generate': {
       const id = String(body.id ?? '')
       const state = await store.read()
@@ -4724,16 +5205,23 @@ async function route(ctx, store, req, res) {
       if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
       const existing = await store.readPublish(id)
       const allowed = platformsFor(item)
-      const targets = normalizeTargets(body.targets ?? existing.targets, allowed)
+      // 不传平台就按项目范围生成全部；传单个平台时保留“只重写这一页”。
+      const targets = Array.isArray(body.targets) && body.targets.length
+        ? normalizeTargets(body.targets, allowed)
+        : allowed
       const existingCoverFile = existing.cover?.path
         ? await stat(join(store.itemDir(id), existing.cover.path)).catch(() => null)
         : null
       const existingYoutubeFile = existing.coverYoutube?.path
         ? await stat(join(store.itemDir(id), existing.coverYoutube.path)).catch(() => null)
         : null
+      const existingBilibiliFile = existing.coverBilibili?.path
+        ? await stat(join(store.itemDir(id), existing.coverBilibili.path)).catch(() => null)
+        : null
       const needCover = targets.includes('xiaohongshu') && !existingCoverFile?.isFile()
       const needYoutubeCover = targets.includes('youtube') && !existingYoutubeFile?.isFile()
-      const coverSteps = Number(needCover) + Number(needYoutubeCover)
+      const needBilibiliCover = targets.includes('bilibili') && !existingBilibiliFile?.isFile()
+      const coverSteps = Number(needCover) + Number(needYoutubeCover) + Number(needBilibiliCover)
       const total = 1 + coverSteps
       const task = startTask(id, 'publish-copy', total, async ({ report, signal }) => {
         report(0, '正在写' + targets.map(platformId => PLATFORMS[platformId].label).join(' / ') + '文案…')
@@ -4773,6 +5261,11 @@ async function route(ctx, store, req, res) {
         if (needYoutubeCover) {
           report(step, '正在生成 YouTube 缩略图…')
           await makeYouTubeCover(store, id, {}).catch(() => null)
+          step += 1
+        }
+        if (needBilibiliCover) {
+          report(step, '正在生成 B站封面…')
+          await makeBilibiliCover(store, id, {}).catch(() => null)
           step += 1
         }
         const keptLabel = generatedEmpty.map(platformId => PLATFORMS[platformId].label).join(' / ')
@@ -4940,7 +5433,7 @@ async function route(ctx, store, req, res) {
       findItem(state, id)
       const conflict = busyConflictError(id, '正在跑任务，等结束再生成封面')
       if (conflict) throw conflict
-      const platform = body.platform === 'youtube' ? 'youtube' : 'xiaohongshu'
+      const platform = body.platform === 'youtube' || body.platform === 'bilibili' ? body.platform : 'xiaohongshu'
       const options = {
         title: body.title,
         headline: body.headline,
@@ -4953,8 +5446,27 @@ async function route(ctx, store, req, res) {
         textSource: body.textSource,
       }
       if (platform === 'youtube') await makeYouTubeCover(store, id, options)
+      else if (platform === 'bilibili') await makeBilibiliCover(store, id, options)
       else await makePublishCover(store, id, options)
       return json(res, 200, { publish: await publishView(store, state, id) })
+    }
+    case 'publish/vertical': {
+      const id = String(body.id ?? '')
+      const state = await store.read()
+      const item = findItem(state, id)
+      if (!item.render?.path) throw Object.assign(new Error('还没有成片，先合成'), { status: 400 })
+      // 走后台任务而不是同步路由：几分钟的编码要和「合成」共用同一把任务锁，
+      // 否则竖版读到一半，成片页的合成会把 renders/video.mp4 覆盖掉。
+      const task = startTask(id, 'publish-vertical', 1, async ({ report, signal }) => {
+        report(0, '正在生成小红书竖版…')
+        const result = await ensureVerticalRendition(store, state, item, {
+          force: body.force !== false,
+          signal,
+        })
+        report(1, result?.skipped ? '母版已是竖屏，无需派生' : '小红书竖版已完成')
+        return result
+      }, { timeoutMs: 30 * 60 * 1000 })
+      return json(res, 200, { task: publicTask(id) })
     }
     case 'publish/cover-ai': {
       const id = String(body.id ?? '')
@@ -5072,8 +5584,28 @@ async function route(ctx, store, req, res) {
       const conflict = busyConflictError(id, '正在跑任务，等结束再导出')
       if (conflict) throw conflict
       const targets = platformsFor(item)
+      const settings = effectiveSettings(state, item)
       await store.mutatePublish(id, draft => { draft.targets = targets; return null })
       let fresh = await store.readPublish(id)
+      // 横屏长片发小红书需要竖版成片；缺失或母版重渲过就派生一份，失败不阻断（退回横屏母版）。
+      if (targets.includes('xiaohongshu') && Number(settings.width) > Number(settings.height)) {
+        try {
+          await ensureVerticalRendition(store, state, item, { force: false })
+          fresh = await store.readPublish(id)
+        } catch (err) {
+          await store.mutate(draft => {
+            const target = findItem(draft, id)
+            target.log.push({ at: new Date().toISOString(), text: `小红书竖版跳过：${String(err.message ?? err).slice(0, 80)}` })
+            return null
+          }).catch(() => {})
+        }
+      }
+      const verticalAbs = fresh.vertical?.path ? join(store.itemDir(id), fresh.vertical.path) : ''
+      const verticalExists = Boolean(
+        verticalAbs
+        && await stat(verticalAbs).catch(() => null)
+        && (!fresh.vertical.sourceRenderAt || fresh.vertical.sourceRenderAt === item.render?.at),
+      )
       // 小红书封面在发布包里是独立文件；没有就顺手补一张，补不出来再交给检查项提示
       let coverAbs = fresh.cover?.path ? join(store.itemDir(id), fresh.cover.path) : ''
       if (targets.includes('xiaohongshu') && !(coverAbs && await stat(coverAbs).catch(() => null))) {
@@ -5087,8 +5619,13 @@ async function route(ctx, store, req, res) {
         fresh = await store.readPublish(id)
         youtubeCoverAbs = fresh.coverYoutube?.path ? join(store.itemDir(id), fresh.coverYoutube.path) : ''
       }
+      let bilibiliCoverAbs = fresh.coverBilibili?.path ? join(store.itemDir(id), fresh.coverBilibili.path) : ''
+      if (targets.includes('bilibili') && !(bilibiliCoverAbs && await stat(bilibiliCoverAbs).catch(() => null))) {
+        await makeBilibiliCover(store, id, {}).catch(() => null)
+        fresh = await store.readPublish(id)
+        bilibiliCoverAbs = fresh.coverBilibili?.path ? join(store.itemDir(id), fresh.coverBilibili.path) : ''
+      }
       const video = await videoInfo(store, state, item)
-      const settings = effectiveSettings(state, item)
       const overlap = settings.transition && settings.transition !== 'none' ? 0.4 : 0
       const offset = (settings.intro === 'title' ? INTRO_SECONDS : 0)
         + (item.cover?.path && settings.coverInVideo !== false ? COVER_SECONDS : 0)
@@ -5098,6 +5635,9 @@ async function route(ctx, store, req, res) {
       const language = item.language === 'en' ? 'en' : 'zh'
       const checks = publishChecks(fresh, targets, video, Boolean(coverAbs && await stat(coverAbs).catch(() => null)), {
         youtubeCoverExists: Boolean(youtubeCoverAbs && await stat(youtubeCoverAbs).catch(() => null)),
+        bilibiliCoverExists: Boolean(bilibiliCoverAbs && await stat(bilibiliCoverAbs).catch(() => null)),
+        vertical: verticalExists ? fresh.vertical : null,
+        verticalExists,
         chapters,
         language,
       })
@@ -5110,10 +5650,13 @@ async function route(ctx, store, req, res) {
       const exportItem = video.secs && video.secs !== item.render?.secs
         ? { ...item, render: { ...item.render, secs: video.secs } }
         : item
+      // 旧竖版对不上当前母版时，发布包里退回横屏母版，别把过期文件发给小红书。
+      // 必须放在封面补齐之后：否则刚补出来的封面不会进包。
+      const exportPublish = verticalExists ? fresh : { ...fresh, vertical: null }
       const result = await buildExport({
         baseDir: store.itemDir(id),
         item: exportItem,
-        publish: fresh,
+        publish: exportPublish,
         targets,
         ruleVersion: RULE_VERSION,
         chapters,

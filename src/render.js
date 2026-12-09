@@ -1053,31 +1053,91 @@ function assTime(seconds) {
  * 烧录用 ASS：必须在文件头写 PlayResX/PlayResY，否则 libass 会按默认 384×288
  * 排版，字号被放大数倍、位置跑到画面外。
  */
-export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0, language = 'zh' } = {}) {
-  const lang = language === 'en' ? 'en' : 'zh'
+function assHeader({ width = 1080, height = 1920, language = 'zh' } = {}) {
   // 英文字幕用拉丁字体：WenQuanYi 有拉丁字形，但字重和标点间距是按中文调的。
-  // 行宽跟着画幅走：横屏中文 24 字、英文 42 字符；竖屏中文 17 字、英文 30 字符。
-  const maxChars = cueMaxChars(width, height, lang)
+  const lang = language === 'en' ? 'en' : 'zh'
   const font = lang === 'en' ? 'DejaVu Sans' : 'WenQuanYi Zen Hei'
-  const fontSize = Math.round(Math.min(width, height) * (lang === 'en' ? 0.048 : 0.052))
+  // 中文长解说在手机上看得多：0.058 在 1080p 约 63px，比原来的 56px 明显好读。
+  const fontSize = Math.round(Math.min(width, height) * (lang === 'en' ? 0.048 : 0.058))
   const marginV = Math.round(height * 0.125)
   const marginH = Math.round(width * 0.075)
-  const head = [
-    '[Script Info]',
-    'ScriptType: v4.00+',
-    `PlayResX: ${width}`,
-    `PlayResY: ${height}`,
-    'WrapStyle: 2',
-    'ScaledBorderAndShadow: yes',
-    '',
-    '[V4+ Styles]',
-    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(4, Math.round(fontSize * 0.09))},${Math.max(1, Math.round(fontSize * 0.02))},2,${marginH},${marginH},${marginV},1`,
-    '',
-    '[Events]',
-    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-  ]
+  return {
+    lang,
+    head: [
+      '[Script Info]',
+      'ScriptType: v4.00+',
+      `PlayResX: ${width}`,
+      `PlayResY: ${height}`,
+      'WrapStyle: 2',
+      'ScaledBorderAndShadow: yes',
+      '',
+      '[V4+ Styles]',
+      'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+      `Style: Default,${font},${fontSize},&H00FFFFFF,&H00FFFFFF,&H99101010,&H00000000,0,0,0,0,100,100,0,0,1,${Math.max(4, Math.round(fontSize * 0.09))},${Math.max(1, Math.round(fontSize * 0.02))},2,${marginH},${marginH},${marginV},1`,
+      '',
+      '[Events]',
+      'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ],
+  }
+}
+
+export function buildAss(segments, { width = 1080, height = 1920, overlap = 0, offset = 0, language = 'zh' } = {}) {
+  // 行宽跟着画幅走：横屏中文 24 字、英文 42 字符；竖屏中文 17 字、英文 30 字符。
+  const { lang, head } = assHeader({ width, height, language })
+  const maxChars = cueMaxChars(width, height, lang)
   const events = layoutCues(segments, maxChars, { overlap, offset, language: lang }).map(cue =>
+    `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(escapeAssText(cue.text), maxChars, lang).split('\n').join('\\N')}`)
+  return `${head.concat(events).join('\n')}\n`
+}
+
+/**
+ * SRT 换行是排版折行：中文行之间不补空格，英文/数字行之间补一个；
+ * 中英混排时只在断点两侧都是 ASCII 字母/数字时才补，避免 machine learning 粘成一个词。
+ */
+function joinSrtLines(parts) {
+  let out = ''
+  for (const raw of Array.isArray(parts) ? parts : []) {
+    const part = String(raw ?? '').trim()
+    if (!part) continue
+    if (!out) { out = part; continue }
+    const prev = out[out.length - 1]
+    const next = part[0]
+    out += /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next) ? ' ' + part : part
+  }
+  return out
+}
+
+/**
+ * 解析 SRT 成 cue。竖版派生片必须沿用成片已经对齐好的时间轴，
+ * 不能重新按段落推算——成片里的句界是渲染时按停顿切出来的。
+ */
+export function parseSrt(text) {
+  const source = String(text ?? '').replace(/\r\n?/g, '\n').trim()
+  if (!source) return []
+  const cues = []
+  for (const block of source.split(/\n{2,}/)) {
+    const lines = block.split('\n')
+    const timeLine = lines.findIndex(line => line.includes('-->'))
+    if (timeLine < 0) continue
+    const match = /^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/.exec(lines[timeLine].trim())
+    if (!match) continue
+    const start = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4].padEnd(3, '0').slice(0, 3)) / 1000
+    const end = Number(match[5]) * 3600 + Number(match[6]) * 60 + Number(match[7]) + Number(match[8].padEnd(3, '0').slice(0, 3)) / 1000
+    if (!(end > start)) continue
+    const parts = lines.slice(timeLine + 1).map(line => line.trim()).filter(Boolean)
+    if (!parts.length) continue
+    // 中文 SRT 的换行是排版折行，拼回去不能加空格；英文行间必须留一个空格。
+    const body = joinSrtLines(parts)
+    cues.push({ start, end, text: body })
+  }
+  return cues
+}
+
+/** 用现成 cue 生成 ASS；只重排字号与行宽，不改时间轴。 */
+export function buildAssFromCues(cues, { width = 1080, height = 1920, language = 'zh' } = {}) {
+  const { lang, head } = assHeader({ width, height, language })
+  const maxChars = cueMaxChars(width, height, lang)
+  const events = (Array.isArray(cues) ? cues : []).map(cue =>
     `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${wrapCue(escapeAssText(cue.text), maxChars, lang).split('\n').join('\\N')}`)
   return `${head.concat(events).join('\n')}\n`
 }
@@ -1095,6 +1155,58 @@ export async function burnSubtitles(input, subtitleFile, output, { signal } = {}
     '-c:a', 'copy', '-movflags', '+faststart',
     output,
   ], { signal })
+  return output
+}
+
+/**
+ * 横屏母版派生竖版：16:9 画面居中，上下用同一画面的模糊放大版补满。
+ * 字幕仍按原 SRT 的时间轴重新压一遍（字号和行宽按 1080×1920 重排），
+ * 所以必须传无烧字幕的干净母版；没有干净母版才退回带字幕的成片。
+ */
+export async function renderVerticalRendition(input, output, {
+  subtitleFile = '', width = 1080, height = 1920, signal,
+} = {}) {
+  const w = Math.max(2, Math.round((Number(width) || 1080) / 2) * 2)
+  const h = Math.max(2, Math.round((Number(height) || 1920) / 2) * 2)
+  // 背景先缩到 1/4 再模糊，最后放大：观感几乎一样，编码快很多。
+  const bw = Math.max(2, Math.round(w / 4 / 2) * 2)
+  const bh = Math.max(2, Math.round(h / 4 / 2) * 2)
+  const blur = Math.max(4, Math.round(Math.min(bw, bh) * 0.06))
+  const shift = Math.round(h * 0.05)
+  const chains = [
+    '[0:v]split=2[bg][fg]',
+    `[bg]scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},`
+      + `gblur=sigma=${blur},scale=${w}:${h}:flags=bicubic,eq=brightness=-0.12:saturation=0.82[bgv]`,
+    `[fg]scale=${w}:-2[fgv]`,
+    `[bgv][fgv]overlay=(W-w)/2:(H-h)/2-${shift}[base]`,
+  ]
+  let videoMap = '[base]'
+  if (subtitleFile) {
+    chains.push(`[base]subtitles=${escapeFilterPath(subtitleFile)}[outv]`)
+    videoMap = '[outv]'
+  }
+  // 派生片是二次编码，CPU 上用 veryfast 就够；有硬件编码器时直接用。
+  // 硬件刚翻过车（isHardwareBroken）就不能再试；中途失败还要像主渲染一样回退 CPU。
+  const enc = await resolveEncoder()
+  const useHardware = enc.hardware && !isHardwareBroken()
+  const cpuArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p']
+  const argsFor = videoArgs => [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', input,
+    '-filter_complex', chains.join(';'),
+    '-map', videoMap,
+    '-map', '0:a?',
+    ...videoArgs,
+    '-c:a', 'copy', '-movflags', '+faststart',
+    output,
+  ]
+  try {
+    await run(FFMPEG, argsFor(useHardware ? enc.args : cpuArgs), { signal })
+  } catch (err) {
+    if (!useHardware || !isHardwareEncoderFailure(err?.message)) throw err
+    markHardwareBroken(err.message)
+    await run(FFMPEG, argsFor(cpuArgs), { signal })
+  }
   return output
 }
 

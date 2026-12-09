@@ -32,7 +32,7 @@ async function wait(task, label) {
 
 function assertOk(result, label) {
   if (result?.ok) return
-  const reason = result?.error || result?.stopped ? '已停止' : '未知错误'
+  const reason = result?.error || (result?.stopped ? '已停止' : '未知错误')
   throw new Error(`${label}失败：${reason}`)
 }
 
