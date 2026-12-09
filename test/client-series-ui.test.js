@@ -52,6 +52,19 @@ function textOf(node) {
   return textOf(node.children)
 }
 
+function findNode(node, hit) {
+  if (!node || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const one of node) {
+      const found = findNode(one, hit)
+      if (found) return found
+    }
+    return null
+  }
+  if (hit(node)) return node
+  return findNode(node.children, hit)
+}
+
 const group = {
   id: 'gr_1',
   name: '走到今天',
@@ -176,6 +189,17 @@ test('GroupView：通道分区、规格可见，分集按 episodeNo 排序', () 
   assert.match(text, /系列设定/)
   assert.match(text, /母题/)
   assert.ok(text.indexOf('EP 01') < text.indexOf('EP 02'), '分集应按 episodeNo 排序')
+  // 外面这层壳就是「系列」：系列名在壳头，通道在壳里
+  const shell = findNode(GroupView({
+    view,
+    onOpen: () => {}, onPublish: () => {}, onBack: () => {},
+    onAddEpisode: () => {}, onAddChannel: () => {}, onEdit: () => {}, onEditChannel: () => {},
+  }), node => node.props?.className === 'sd-shell')
+  assert.ok(shell, '系列页应有 sd-shell 外壳')
+  const shellText = textOf(shell)
+  assert.match(shellText, /走到今天/, '系列名要出现在外壳里')
+  assert.match(shellText, /B站完整版/)
+  assert.match(shellText, /系列设定/)
 })
 
 test('SeriesDialog：带系列进来时是「加一条通道」并预填系列名', () => {

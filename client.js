@@ -654,6 +654,20 @@ window.__ModuleLoader__.load({
 .sd-addch{border:1px dashed var(--dsw-alias-border-l2);background:transparent;border-radius:10px;padding:11px;margin-bottom:2px;font:inherit;font-size:11px;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .sd-addch:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
 .sd-gset{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);margin-top:14px}
+/* 系列页：外面这层壳就是「系列」，通道是壳里的分区，滚的时候系列名钉在顶上 */
+.sd-series-page{padding-top:14px}
+.sd-shell{border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1)}
+.sd-shell-head{position:sticky;top:0;z-index:5;padding:12px 18px 13px;border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:14px 14px 0 0;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 18px -18px rgba(0,0,0,.9)}
+.sd-crumb{border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;padding:0 0 7px;cursor:pointer}
+.sd-crumb:hover{color:var(--dsw-alias-label-primary)}
+.sd-shell-titlerow{display:flex;align-items:center;gap:12px}
+.sd-shell-titlerow .sd-h1{margin-right:auto}
+.sd-shell-body{padding:4px 18px 16px}
+.sd-shell .sd-section-head{margin:12px 0 2px}
+.sd-shell .sd-chsec{border:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0;background:transparent;margin:0;padding:12px 0 12px}
+.sd-shell .sd-addch{margin-top:12px}
+.sd-shell .sd-gset{border:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0;background:transparent;margin-top:4px;padding-top:14px}
+.sd-series-page>.sd-foot{margin-top:10px}
 .sd-gset-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
 .sd-gset-head b{font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary)}
 .sd-gset-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:16px;padding:12px 14px 14px}
@@ -2079,23 +2093,24 @@ window.__ModuleLoader__.load({
         ['分集', `${stats.total} 集`],
       ]
       return h('div', { className: 'sd-pane' },
-        h('div', { className: 'sd-head' },
-          h('div', { className: 'sd-head-row' },
-            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onBack }, '← 我的作品'),
-            h('div', { className: 'sd-head-title' },
-              h('h1', { className: 'sd-h1' }, view.name || '未命名系列'),
+        h('div', { className: 'sd-body sd-series-page' },
+          h('section', { className: 'sd-shell' },
+            h('div', { className: 'sd-shell-head' },
+              h('button', { className: 'sd-crumb', type: 'button', onClick: onBack }, '‹ 我的作品'),
+              h('div', { className: 'sd-shell-titlerow' },
+                h('h1', { className: 'sd-h1' }, view.name || '未命名系列'),
+                h('div', { className: 'sd-actions' },
+                  group
+                    ? h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '系列设置')
+                    : null,
+                  h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onAddChannel }, '＋ 加通道'),
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                    onClick: () => onAddEpisode(view.channels[0]?.series.id),
+                  }, '新建分集'))),
               h('div', { className: 'sd-sub' },
                 `${view.brief || '还没有写系列简介'} · ${view.channels.length} 条通道 · ${stats.total} 集`)),
-            h('div', { className: 'sd-actions' },
-              group
-                ? h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '系列设置')
-                : null,
-              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onAddChannel }, '＋ 加通道'),
-              h('button', {
-                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
-                onClick: () => onAddEpisode(view.channels[0]?.series.id),
-              }, '新建分集')))),
-        h('div', { className: 'sd-body' },
+            h('div', { className: 'sd-shell-body' },
           h('div', { className: 'sd-section-head' },
             h('h2', null, '通道'),
             h('span', null, '尺寸、语言、时长、结构都挂在通道上 —— 所以一个题只有一个系列')),
@@ -2115,6 +2130,7 @@ window.__ModuleLoader__.load({
                 label,
                 h('div', { className: 'sd-gset-v' }, value)))))
             : null,
+            )),
           h('div', { className: 'sd-foot' },
             h('span', null, '同一支片子发多平台不新建项目，在发布页按平台生成文案与封面即可。'))))
     }
