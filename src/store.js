@@ -105,7 +105,50 @@ export function stageOf(item) {
 }
 
 export function emptyState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [], series: [] }
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [], series: [], groups: [] }
+}
+
+/**
+ * 通道（发布去向）挂在系列上：一个题目在 B站 / YouTube / 小红书 各是一条系列，
+ * 各自的尺寸、语言、时长、结构都不同，所以规格留在系列这里，题目层不复制。
+ */
+export const CHANNEL_PLATFORMS = ['bilibili', 'youtube', 'xiaohongshu', 'x', 'other']
+
+/**
+ * 从系列名认通道：名字里带平台名的系列自动落到那个平台。
+ * 认不出算 other——用户加通道时也能显式指定，这里只负责老数据与省事场景。
+ */
+export function platformOfName(name = '') {
+  const text = String(name)
+  if (/youtube|\[?yt\]?/i.test(text)) return 'youtube'
+  if (/小红书|xiaohongshu|redbook|xhs/i.test(text)) return 'xiaohongshu'
+  if (/b\s*站|bilibili|哔哩/i.test(text)) return 'bilibili'
+  if (/(^|[｜|\s])x([｜|\s]|$)/i.test(text)) return 'x'
+  return 'other'
+}
+
+/** 「案发之后｜B站完整版」→「案发之后」；没有分隔符就整串。 */
+export function groupNameFromSeries(name = '') {
+  const text = String(name)
+  const cut = text.search(/[｜|]/u)
+  return (cut > 0 ? text.slice(0, cut) : text).trim().slice(0, 80)
+}
+
+/** 题目（系列之上的分组层）：只放跨通道共享的东西——名字、一句话、母题。 */
+export function normalizeGroupRow(row = {}) {
+  const name = String(row.name ?? '').trim().slice(0, 80)
+  if (!name) return null
+  const raw = String(row.id ?? '').trim()
+  // 手工改过 state.json 的 id 不合规时重新发号，别把整条系列丢掉
+  const id = /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : newId('gr')
+  return {
+    id,
+    name,
+    brief: String(row.brief ?? '').trim().slice(0, 300),
+    motif: String(row.motif ?? '').trim().slice(0, 80),
+    createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : '',
+  }
 }
 
 function clampSeriesInt(value, min, max, fallback) {
@@ -119,9 +162,14 @@ export function normalizeSeriesRow(row = {}) {
   const name = String(row.name ?? '').trim().slice(0, 80)
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !name) return null
   const format = row.format === 'short' ? 'short' : 'long'
+  const groupId = String(row.groupId ?? '').trim()
   return {
     id,
     name,
+    // 所属题目（系列之上的分组层）；空 = 还没归到任何题目，主页按单通道题目显示
+    groupId: /^[A-Za-z0-9_-]{1,64}$/.test(groupId) ? groupId : '',
+    // 这条系列在题目里对应的通道；没填就从名字认
+    platform: CHANNEL_PLATFORMS.includes(row.platform) ? row.platform : platformOfName(name),
     brief: String(row.brief ?? '').trim().slice(0, 300),
     motif: String(row.motif ?? '').trim().slice(0, 80),
     language: row.language === 'en' ? 'en' : 'zh',
@@ -161,6 +209,14 @@ export function migrateState(raw) {
   state.series = (Array.isArray(state.series) ? state.series : [])
     .map(normalizeSeriesRow)
     .filter(Boolean)
+  // 题目层：老状态没有这一层，补空数组；指向不存在题目的系列放回「未归组」
+  state.groups = (Array.isArray(state.groups) ? state.groups : [])
+    .map(normalizeGroupRow)
+    .filter(Boolean)
+  const groupIds = new Set(state.groups.map(row => row.id))
+  state.series.forEach(row => {
+    if (row.groupId && !groupIds.has(row.groupId)) row.groupId = ''
+  })
   // 选题池：跨项目的灵感清单，老状态里没有就补一个空数组
   // 项目语言：影响写稿、配音指令与字幕口径；老项目一律按中文
   state.items.forEach(item => {

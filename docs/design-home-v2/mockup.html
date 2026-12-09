@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>声画工作台 · 主页重构效果图</title>
+<style>
+  :root{
+    --bg-base:#16110d; --bg-l1:#1c1611; --bg-l2:#261e16; --bg-l3:#31271c;
+    --label-1:#f1e6d3; --label-2:#b6a48c; --label-3:#82725f;
+    --line-1:#3a2d22; --line-2:#2b2219;
+    --brand:#d9a441; --brand-hi:#e3b357; --on-brand:#1a130c;
+    --ok:#7fa46f; --warn:#d9a441; --idle:#82725f;
+    --bili:#fb7299; --yt:#ff4d4d; --xhs:#ff2e4d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg-base);color:var(--label-1);
+    font-family:"WenQuanYi Zen Hei","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size:13px;-webkit-font-smoothing:antialiased}
+
+  .frame{display:none;width:1440px;height:900px;overflow:hidden}
+  .frame.on{display:flex}
+
+  /* ---------- rail ---------- */
+  .rail{width:258px;flex:0 0 258px;background:var(--bg-l1);border-right:1px solid var(--line-1);
+    padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+  .brand{display:flex;align-items:center;gap:9px;padding:2px 8px 14px}
+  .logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(145deg,#e8bd63,#b8842c);
+    display:grid;place-items:center;color:#231a10;font-weight:700;font-size:12px}
+  .brand b{font-size:13px;font-weight:600;letter-spacing:.2px}
+  .brand em{font-style:normal;font-size:10px;color:var(--label-3);margin-left:auto}
+  .glabel{font-size:10.5px;color:var(--label-3);letter-spacing:.08em;padding:12px 9px 5px}
+  .nav{display:flex;align-items:center;gap:9px;height:30px;padding:0 9px;border-radius:7px;
+    color:var(--label-2);font-size:12.5px}
+  .nav .ic{width:14px;height:14px;border-radius:4px;border:1.4px solid currentColor;opacity:.75}
+  .nav.active{background:var(--bg-l3);color:var(--label-1);font-weight:600}
+  .nav.active .ic{color:var(--brand);border-color:var(--brand);opacity:1}
+  .nav .n{margin-left:auto;font-size:10.5px;color:var(--label-3)}
+  .rail-fill{flex:1}
+
+  /* ---------- pane ---------- */
+  .pane{flex:1;min-width:0;display:flex;flex-direction:column;padding:0 26px 0 26px;overflow:hidden}
+  .head{padding:20px 0 14px}
+  .hrow{display:flex;align-items:flex-end;gap:12px}
+  .h1{font-size:18px;font-weight:650;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--label-3);margin-top:6px}
+  .hrow .acts{margin-left:auto;display:flex;gap:8px}
+  .btn{height:29px;padding:0 12px;border-radius:7px;border:1px solid var(--line-1);
+    background:var(--bg-l2);color:#e8dcc8;font-size:12px;font-family:inherit;
+    display:inline-flex;align-items:center;gap:6px}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand);font-weight:600}
+  .btn.ghost{background:transparent}
+  .btn.sm{height:26px;padding:0 10px;font-size:11.5px}
+
+  /* ---------- series cards ---------- */
+  .series{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .scard{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:13px;overflow:hidden;
+    display:flex;flex-direction:column}
+  .cover{position:relative;aspect-ratio:16/9;background:var(--bg-l2)}
+  .cover img{width:100%;height:100%;object-fit:cover;display:block;opacity:.94}
+  .cover .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(22,17,13,.05),rgba(22,17,13,.55))}
+  .cover .tag{position:absolute;top:9px;left:10px;height:20px;padding:0 8px;border-radius:6px;
+    background:rgba(22,17,13,.72);backdrop-filter:blur(4px);font-size:10.5px;color:#e9dcc6;
+    display:flex;align-items:center;gap:5px;border:1px solid rgba(241,230,211,.1)}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .cover .right{position:absolute;bottom:9px;right:10px;font-size:10.5px;color:#d9cbb4}
+  .sbody{padding:11px 13px 13px;display:flex;flex-direction:column;gap:8px;flex:1}
+  .sname{display:flex;align-items:center;gap:7px;font-size:14.5px;font-weight:650}
+  .sname .chev{margin-left:auto;color:var(--label-3);font-size:13px}
+  .sbrief{font-size:11.5px;line-height:1.55;color:var(--label-2);height:36px;overflow:hidden}
+  .chans{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+  .chan{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 8px;border-radius:7px;
+    background:var(--bg-l2);border:1px solid var(--line-2);font-size:11.5px;color:#ddcfb9}
+  .chan .n{font-size:10.5px;color:var(--label-3);font-weight:600}
+  .chan.more{background:transparent;border-style:dashed;color:var(--label-3)}
+  .sfoot{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--label-3)}
+  .sfoot .line{flex:1;height:1px;background:var(--line-2)}
+
+  /* ---------- loose ---------- */
+  .sect{display:flex;align-items:baseline;gap:9px;margin:24px 0 11px}
+  .sect .t{font-size:12.5px;font-weight:600;color:#e4d7c1}
+  .sect .d{font-size:11px;color:var(--label-3)}
+  .sect .acts{margin-left:auto;display:flex;gap:8px}
+  .loose{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px}
+  .lrow{display:flex;align-items:center;gap:11px;padding:7px;border-radius:9px;border:1px solid transparent}
+  .lrow:hover{background:var(--bg-l1);border-color:var(--line-2)}
+  .lthumb{width:72px;height:40px;border-radius:6px;object-fit:cover;background:var(--bg-l2);flex:0 0 72px}
+  .lthumb.ph{display:grid;place-items:center;color:var(--label-3);font-size:9.5px;text-align:center;line-height:1.3}
+  .ltxt{min-width:0;flex:1}
+  .ltitle{font-size:12.5px;color:#e6dac5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lmeta{font-size:10.5px;color:var(--label-3);margin-top:3px;display:flex;align-items:center;gap:6px}
+  .lrow .go{color:var(--label-3);font-size:12px}
+
+  /* ---------- series page ---------- */
+  .crumb{font-size:11.5px;color:var(--label-3);margin-bottom:9px;display:flex;align-items:center;gap:6px}
+  .chan-grid{display:grid;grid-template-columns:repeat(3,1fr) 148px;gap:12px;margin-top:4px}
+  .ccard{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:11px;padding:11px 12px;
+    display:flex;flex-direction:column;gap:7px;position:relative}
+  .ccard.on{border-color:var(--brand);background:var(--bg-l2);box-shadow:0 0 0 1px rgba(217,164,65,.25) inset}
+  .ctop{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:#eadfcb}
+  .ctop .cur{margin-left:auto;font-size:9.5px;font-weight:600;color:var(--brand);
+    background:rgba(217,164,65,.13);border-radius:4px;padding:1px 5px}
+  .spec{font-size:11px;color:var(--label-2);font-variant-numeric:tabular-nums}
+  .cmeta{font-size:10.5px;color:var(--label-3);display:flex;align-items:center;gap:6px}
+  .cadd{background:transparent;border:1px dashed var(--line-1);border-radius:11px;
+    display:flex;align-items:center;justify-content:center;color:var(--label-3);font-size:12px}
+  .eps{display:flex;flex-direction:column;gap:8px}
+  .ep{display:flex;align-items:center;gap:13px;background:var(--bg-l1);border:1px solid var(--line-2);
+    border-radius:11px;padding:9px 13px 9px 9px}
+  .epthumb{width:104px;height:59px;border-radius:7px;object-fit:cover;flex:0 0 104px}
+  .eptitle{font-size:13px;font-weight:600;color:#ecdfc9}
+  .epmeta{font-size:10.5px;color:var(--label-3);margin-top:5px;display:flex;align-items:center;gap:7px}
+  .pill{height:18px;padding:0 7px;border-radius:5px;font-size:10px;display:inline-flex;align-items:center;
+    background:rgba(127,164,111,.14);color:#9dbf8d;border:1px solid rgba(127,164,111,.22)}
+  .pill.plat{background:rgba(241,230,211,.06);color:#c3b39c;border-color:var(--line-2)}
+  .epacts{margin-left:auto;display:flex;gap:7px}
+  .footnote{margin-top:auto;padding:13px 0 16px;font-size:11px;color:var(--label-3);
+    border-top:1px solid var(--line-2);display:flex;align-items:center;gap:8px}
+  .statusline{margin-top:auto;padding:12px 0 16px;border-top:1px solid var(--line-2);
+    display:flex;align-items:center;gap:8px;font-size:11px;color:var(--label-3)}
+  .statusline .dot{margin-right:1px;margin-left:12px}
+  .statusline .dot:first-child{margin-left:0}
+  .statusline .sp{flex:1}
+  .statusline .lnk{color:#cbb99f}
+  .setpanel{margin-top:16px;background:var(--bg-l1);border:1px solid var(--line-2);border-radius:11px;
+    padding:12px 14px 14px}
+  .sp-head{display:flex;align-items:center;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line-2)}
+  .sp-head .t{font-size:12px;font-weight:600;color:#e4d7c1}
+  .sp-head .d{font-size:10.5px;color:var(--label-3)}
+  .sp-head .btn{margin-left:auto}
+  .sp-grid{display:grid;grid-template-columns:1.35fr 1fr 1fr .85fr;gap:18px;padding-top:11px}
+  .sp-grid .k{font-size:10.5px;color:var(--label-3);margin-bottom:5px}
+  .sp-grid .v{font-size:11.5px;color:#dcccb4;line-height:1.5}
+  .kbd{font-size:10px;color:#cbb99f;background:var(--bg-l2);border:1px solid var(--line-2);
+    border-radius:4px;padding:1px 5px}
+  .grp{margin-top:13px}
+  .ghead{display:flex;align-items:center;gap:9px;padding:0 2px 8px}
+  .ghead b{font-size:12.5px;font-weight:600;color:#eadfcb}
+  .gspec{font-size:11px;color:var(--label-3);font-variant-numeric:tabular-nums}
+  .gcount{font-size:10.5px;color:var(--label-2);background:var(--bg-l2);border:1px solid var(--line-2);
+    border-radius:5px;height:18px;padding:0 6px;display:inline-flex;align-items:center}
+  .ghead .btn{margin-left:auto}
+  .epthumb.xhs{width:48px;height:64px;flex:0 0 48px;border-radius:6px}
+  .cadd2{margin-top:15px;border:1px dashed var(--line-1);border-radius:10px;height:42px;
+    display:flex;align-items:center;justify-content:center;gap:8px;color:var(--label-3);font-size:11.5px}
+</style>
+</head>
+<body>
+
+<!-- ============ 主页 ============ -->
+<div class="frame" id="home">
+  <aside class="rail">
+    <div class="brand"><span class="logo">声</span><b>声画工作台</b><em>v1.3.8</em></div>
+    <div class="glabel">管理工作台</div>
+    <div class="nav active"><span class="ic"></span>主页<span class="n">3</span></div>
+    <div class="nav"><span class="ic"></span>选题池</div>
+    <div class="nav"><span class="ic"></span>人物库</div>
+    <div class="nav"><span class="ic"></span>素材库</div>
+    <div class="glabel">产出</div>
+    <div class="nav"><span class="ic"></span>发布</div>
+    <div class="nav"><span class="ic"></span>数据</div>
+    <div class="rail-fill"></div>
+    <div class="nav"><span class="ic"></span>回收站</div>
+    <div class="nav"><span class="ic"></span>设置</div>
+  </aside>
+
+  <main class="pane">
+    <div class="head">
+      <div class="hrow">
+        <div>
+          <div class="h1">我的作品</div>
+          <div class="sub">3 个系列 · 7 个项目 · 8 条已成片 · 6 条未归组</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost">新建单条</button>
+          <button class="btn primary">＋ 新建系列</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="series">
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/s1-zt.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--ok)"></span>3 / 3 已成片</span>
+          <span class="right">最近 12-07</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">走到今天<span class="chev">›</span></div>
+          <div class="sbrief">阿里巴巴从 1999 到今天：一个人、一个时代、182 亿。</div>
+          <div class="chans">
+            <span class="chan"><span class="dot" style="background:var(--bili)"></span>B站<span class="n">1</span></span>
+            <span class="chan"><span class="dot" style="background:var(--yt)"></span>YouTube<span class="n">1</span></span>
+            <span class="chan"><span class="dot" style="background:var(--xhs)"></span>小红书<span class="n">1</span></span>
+          </div>
+          <div class="sfoot"><span>人物传记</span><span class="line"></span><span>27 年跨度</span></div>
+        </div>
+      </article>
+
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/s2-af.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--ok)"></span>4 / 4 已成片</span>
+          <span class="right">最近 12-08</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">案发之后<span class="chev">›</span></div>
+          <div class="sbrief">鹤岗 1·28 大案：烧掉了脸，却漏了那枚文身。</div>
+          <div class="chans">
+            <span class="chan"><span class="dot" style="background:var(--bili)"></span>B站<span class="n">1</span></span>
+            <span class="chan"><span class="dot" style="background:var(--yt)"></span>YouTube<span class="n">1</span></span>
+            <span class="chan"><span class="dot" style="background:var(--xhs)"></span>小红书<span class="n">2</span></span>
+          </div>
+          <div class="sfoot"><span>真实案件</span><span class="line"></span><span>上下两集</span></div>
+        </div>
+      </article>
+
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/s3-lsx.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--ok)"></span>1 / 1 已成片</span>
+          <span class="right">最近 12-03</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">历史里的一天<span class="chev">›</span></div>
+          <div class="sbrief">从抄书匠的饭碗里，看印刷术怎样重写欧洲。</div>
+          <div class="chans">
+            <span class="chan"><span class="dot" style="background:var(--bili)"></span>B站<span class="n">1</span></span>
+            <span class="chan more">＋ 加通道</span>
+          </div>
+          <div class="sfoot"><span>文艺复兴</span><span class="line"></span><span>单集 · 1 条通道</span></div>
+        </div>
+      </article>
+    </div>
+
+    <div class="sect">
+      <span class="t">未归组 · 6</span>
+      <span class="d">还没放进系列的项目，不影响发布，也不占主页主视觉</span>
+      <span class="acts"><button class="btn ghost sm">筛选</button></span>
+    </div>
+
+    <div class="loose">
+      <div class="lrow">
+        <img class="lthumb" src="covers/loose-yl.jpg" alt="">
+        <div class="ltxt"><div class="ltitle">三十六人出玉门</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 西行</div></div>
+        <span class="go">›</span>
+      </div>
+      <div class="lrow">
+        <img class="lthumb" src="covers/loose-bj.jpg" alt="">
+        <div class="ltxt"><div class="ltitle">杯酒释兵权</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 隋唐至宋</div></div>
+        <span class="go">›</span>
+      </div>
+      <div class="lrow">
+        <img class="lthumb" src="covers/loose-xw.jpg" alt="">
+        <div class="ltxt"><div class="ltitle">玄武门之夜</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 隋唐至宋</div></div>
+        <span class="go">›</span>
+      </div>
+      <div class="lrow">
+        <img class="lthumb" src="covers/loose-th.jpg" alt="">
+        <div class="ltxt"><div class="ltitle">天花的刀刃</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 疫病</div></div>
+        <span class="go">›</span>
+      </div>
+      <div class="lrow">
+        <img class="lthumb" src="covers/loose-pt.jpg" alt="">
+        <div class="ltxt"><div class="ltitle">炮台一失，长江瓦解</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 近代</div></div>
+        <span class="go">›</span>
+      </div>
+      <div class="lrow">
+        <span class="lthumb ph">无封面</span>
+        <div class="ltxt"><div class="ltitle">Your Life as Every 科举 Rank</div>
+          <div class="lmeta"><span class="dot" style="background:var(--idle)"></span>未开工 · 英文版</div></div>
+        <span class="go">›</span>
+      </div>
+    </div>
+
+    <div class="statusline">
+      <span class="dot" style="background:var(--ok)"></span>8 条已成片
+      <span class="dot" style="background:var(--warn)"></span>0 条制作中
+      <span class="dot" style="background:var(--idle)"></span>5 条未开工
+      <span class="sp"></span>
+      <span>最后更新 12-08 20:41</span>
+      <span class="lnk">全部 13 个项目 ›</span>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 系列页 ============ -->
+<div class="frame" id="series">
+  <aside class="rail">
+    <div class="brand"><span class="logo">声</span><b>声画工作台</b><em>v1.3.8</em></div>
+    <div class="glabel">管理工作台</div>
+    <div class="nav"><span class="ic"></span>主页</div>
+    <div class="nav"><span class="ic"></span>选题池</div>
+    <div class="nav"><span class="ic"></span>人物库</div>
+    <div class="nav"><span class="ic"></span>素材库</div>
+    <div class="glabel">产出</div>
+    <div class="nav"><span class="ic"></span>发布</div>
+    <div class="nav"><span class="ic"></span>数据</div>
+    <div class="rail-fill"></div>
+    <div class="nav"><span class="ic"></span>回收站</div>
+    <div class="nav"><span class="ic"></span>设置</div>
+  </aside>
+
+  <main class="pane">
+    <div class="head">
+      <div class="crumb">‹ 我的作品</div>
+      <div class="hrow">
+        <div>
+          <div class="h1">走到今天</div>
+          <div class="sub">阿里巴巴从 1999 到今天 · 人物锁 马云 · 27 年跨度 · 3 条通道 · 3 集</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost">编辑系列</button>
+          <button class="btn primary">＋ 新建分集</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sect" style="margin:2px 0 0">
+      <span class="t">通道</span>
+      <span class="d">尺寸、语言、时长、结构都挂在通道上 —— 所以一个题只有一个系列</span>
+    </div>
+
+    <section class="grp">
+      <div class="ghead">
+        <span class="dot" style="background:var(--bili)"></span>
+        <b>B站完整版</b>
+        <span class="gspec">16:9 · 中文 · 14 分钟 · 长解说</span>
+        <span class="gcount">1 集</span>
+        <button class="btn ghost sm">＋ 新建分集</button>
+      </div>
+      <div class="eps">
+        <div class="ep">
+          <img class="epthumb" src="covers/s1-zt.jpg" alt="">
+          <div style="min-width:0">
+            <div class="eptitle">EP 01　阿里巴巴 1999–2026：18 个人、50 万、182 亿</div>
+            <div class="epmeta">14:22 · 96 镜 <span class="pill">已成片</span><span class="pill plat">已发布 B站</span></div>
+          </div>
+          <div class="epacts"><button class="btn ghost sm">打开</button><button class="btn sm">发布</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grp">
+      <div class="ghead">
+        <span class="dot" style="background:var(--yt)"></span>
+        <b>YouTube</b>
+        <span class="gspec">16:9 · 英文 · 14 分钟 · 长解说</span>
+        <span class="gcount">1 集</span>
+        <button class="btn ghost sm">＋ 新建分集</button>
+      </div>
+      <div class="eps">
+        <div class="ep">
+          <img class="epthumb" src="covers/s1-zt.jpg" alt="">
+          <div style="min-width:0">
+            <div class="eptitle">EP 01　Alibaba: From 1999 to 2026</div>
+            <div class="epmeta">14:31 · 96 镜 <span class="pill">已成片</span><span class="pill plat">已发布 YouTube</span></div>
+          </div>
+          <div class="epacts"><button class="btn ghost sm">打开</button><button class="btn sm">发布</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grp">
+      <div class="ghead">
+        <span class="dot" style="background:var(--xhs)"></span>
+        <b>小红书</b>
+        <span class="gspec">3:4 · 中文 · 5 分钟 · 短视频</span>
+        <span class="gcount">1 集</span>
+        <button class="btn ghost sm">＋ 新建分集</button>
+      </div>
+      <div class="eps">
+        <div class="ep">
+          <img class="epthumb xhs" src="covers/s1-xhs.jpg" alt="">
+          <div style="min-width:0">
+            <div class="eptitle">EP 01　阿里巴巴走到今天（短版）</div>
+            <div class="epmeta">5:08 · 42 镜 <span class="pill">已成片</span><span class="pill plat">已发布 小红书</span></div>
+          </div>
+          <div class="epacts"><button class="btn ghost sm">打开</button><button class="btn sm">发布</button></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="cadd2">＋ 添加通道　<span style="opacity:.7">YouTube Shorts · 抖音 · 视频号</span></div>
+
+    <section class="setpanel">
+      <div class="sp-head">
+        <span class="t">系列设定 · 题级</span>
+        <span class="d">语言 / 尺寸 / 时长 / 结构 不在这里 —— 它们属于通道</span>
+        <button class="btn ghost sm">编辑</button>
+      </div>
+      <div class="sp-grid">
+        <div><div class="k">母题</div><div class="v">一个人如何被时代推上去，又被时代甩下来</div></div>
+        <div><div class="k">人物锁</div><div class="v">马云（全程同一套形象锚点）</div></div>
+        <div><div class="k">视觉风格</div><div class="v">纸面插画 + 胶片颗粒</div></div>
+        <div><div class="k">时间跨度</div><div class="v">1999 – 2026 · 27 年</div></div>
+      </div>
+    </section>
+
+    <div class="footnote">
+      <span>同一支片子发多平台 <b style="color:#d6c7b0">不新建项目</b>，在发布页按平台生成文案与封面即可。</span>
+      <span style="margin-left:auto">只有真重做（横改竖 / 中改英 / 长改短）才在这里开新的一集</span>
+    </div>
+  </main>
+</div>
+
+<script>
+  var f = new URLSearchParams(location.search).get('frame') || 'home';
+  document.getElementById(f).classList.add('on');
+</script>
+</body>
+</html>

@@ -599,6 +599,68 @@ window.__ModuleLoader__.load({
 .sd-ep-tag{display:inline-block;margin-right:6px;font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12);color:rgba(241,230,211,.78);vertical-align:1px}
 .sd-attach-list{display:flex;flex-direction:column;gap:7px;max-height:48vh;overflow:auto;margin-top:12px}
 
+/* ---- 系列 → 通道 → 分集（2026-12 三层版式） ---- */
+.sd-group-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:16px}
+.sd-gcard{display:flex;flex-direction:column;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:13px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.sd-gcard:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 62%,var(--dsw-alias-border-l1))}
+.sd-gcover{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:var(--dsw-alias-bg-layer-2)}
+.sd-gcover img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-gcover::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,5,3,.52) 0%,rgba(8,5,3,0) 40%,rgba(8,5,3,.9) 100%)}
+.sd-gcover .sd-series-glyph{display:flex;width:100%;height:100%;align-items:center;justify-content:center}
+.sd-gdone{position:absolute;left:11px;top:11px;z-index:2;font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(12,9,7,.66);color:var(--dsw-alias-label-secondary)}
+.sd-gdone i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-brand-primary);margin-right:5px;vertical-align:1px}
+.sd-grecent{position:absolute;right:12px;bottom:10px;z-index:2;font-size:9.5px;color:rgba(241,230,211,.7)}
+.sd-gbody{display:flex;flex-direction:column;gap:6px;padding:13px 14px 0}
+.sd-gname{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650;color:var(--dsw-alias-label-primary)}
+.sd-gname em{margin-left:auto;font-style:normal;font-size:13px;color:var(--dsw-alias-label-tertiary)}
+.sd-gbrief{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:34px}
+.sd-gchips{display:flex;flex-wrap:wrap;gap:7px;padding:2px 14px 12px}
+.sd-gchip{display:inline-flex;align-items:center;gap:6px;font-size:10px;padding:3px 9px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+.sd-gchip i{width:6px;height:6px;border-radius:50%;display:block}
+.sd-gchip s{text-decoration:none;color:var(--dsw-alias-label-tertiary)}
+.sd-gchip[data-empty="1"]{background:transparent;border:1px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}
+.sd-gfoot{display:flex;align-items:center;gap:10px;padding:9px 14px 11px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-gfoot .line{flex:1;height:1px;background:var(--dsw-alias-border-l1)}
+
+.sd-loose{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:2px 22px}
+.sd-lrow{display:flex;align-items:center;gap:11px;padding:7px 6px;border:none;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.sd-lrow:hover{background:var(--dsw-alias-bg-layer-2)}
+.sd-lthumb{width:64px;height:36px;flex:0 0 64px;border-radius:5px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:9px}
+.sd-lthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-ltext{min-width:0;flex:1}
+.sd-ltext b{display:block;font-size:12px;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-ltext s{display:block;font-size:10px;color:var(--dsw-alias-label-tertiary);text-decoration:none;margin-top:2px}
+.sd-lgo{color:var(--dsw-alias-label-tertiary);font-size:12px}
+
+.sd-chsec{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);margin-bottom:12px;overflow:hidden}
+.sd-chhead{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.sd-chdot{width:7px;height:7px;border-radius:50%;flex:0 0 7px}
+.sd-chname{font-size:13px;font-weight:620}
+.sd-chspec{display:flex;gap:9px;flex-wrap:wrap;font-size:10px;color:var(--dsw-alias-label-tertiary);min-width:0}
+.sd-chacts{margin-left:auto;display:flex;gap:7px}
+.sd-ep{display:flex;align-items:center;gap:13px;padding:11px 14px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 70%,transparent);cursor:pointer}
+.sd-chhead + .sd-ep{border-top:none}
+.sd-ep:hover{background:var(--dsw-alias-bg-layer-2)}
+.sd-epthumb{width:108px;height:61px;flex:0 0 108px;border-radius:7px;overflow:hidden;background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:10px}
+.sd-epthumb[data-tall="1"]{width:54px;height:61px;flex-basis:54px}
+.sd-epthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.sd-epmain{min-width:0;flex:1}
+.sd-epno{display:block;font-size:9.5px;color:var(--dsw-alias-label-tertiary);letter-spacing:.06em;margin-bottom:3px}
+.sd-eptitle{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-epmeta{display:flex;gap:9px;flex-wrap:wrap;margin-top:5px}
+.sd-epmeta em{font-style:normal;font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-epacts{display:flex;gap:7px;flex-shrink:0}
+.sd-epempty{padding:14px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.sd-addch{border:1px dashed var(--dsw-alias-border-l2);background:transparent;border-radius:10px;padding:11px;margin-bottom:2px;font:inherit;font-size:11px;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.sd-addch:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
+.sd-gset{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);margin-top:14px}
+.sd-gset-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-gset-head b{font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary)}
+.sd-gset-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:16px;padding:12px 14px 14px}
+.sd-gset-f{font-size:9.5px;color:var(--dsw-alias-label-tertiary);min-width:0}
+.sd-gset-v{margin-top:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis}
+.sd-foot{display:flex;align-items:center;gap:14px;margin-top:auto;padding:14px 2px 0;font-size:10px;color:var(--dsw-alias-label-tertiary);flex-wrap:wrap}
+
 /* ---- 全局页：人物库 / 发布 / 数据 ---- */
 .sd-facegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
 .sd-facecard{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1);font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -834,9 +896,11 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState('home')
       const [topicAnchor, setTopicAnchor] = useState(null)
       const [projectTab, setProjectTab] = useState(null)
+      // 现在是「系列 id」，也可能是未归组通道的 `solo:<seriesId>`
       const [currentSeriesId, setCurrentSeriesId] = useState(null)
-      const [creatingSeries, setCreatingSeries] = useState(false)
-      const [editingSeries, setEditingSeries] = useState(false)
+      // 系列弹窗（改名/简介/母题）；通道弹窗（加通道、改通道规格）分开
+      const [groupDialog, setGroupDialog] = useState(null)
+      const [channelDialog, setChannelDialog] = useState(null)
       const [attachingSeries, setAttachingSeries] = useState(null)
       const [creatingForSeries, setCreatingForSeries] = useState(null)
       // 从选题池点「用它开项目」时，把标题带进新建弹窗
@@ -910,9 +974,13 @@ window.__ModuleLoader__.load({
         () => data?.items?.find(row => row.id === currentId) ?? null,
         [data, currentId],
       )
+      const groupViews = useMemo(
+        () => seriesGroupsView(data?.groups ?? [], data?.series ?? [], data?.items ?? []),
+        [data],
+      )
       const currentSeries = useMemo(
-        () => data?.series?.find(row => row.id === currentSeriesId) ?? null,
-        [data, currentSeriesId],
+        () => groupViews.find(row => row.id === currentSeriesId) ?? null,
+        [groupViews, currentSeriesId],
       )
 
       const run = useCallback(async (path, payload, label) => {
@@ -1019,40 +1087,42 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sd-pane' },
             view === 'home'
               ? h(HomeView, {
+                groups: data.groups ?? [],
                 series: data.series ?? [],
                 items: data.items,
                 onOpen: openItem,
-                onOpenSeries: openSeries,
-                onAddEpisode: seriesId => {
-                  const row = (data.series ?? []).find(item => item.id === seriesId)
-                  if (!row) return
+                onPublish: openPublish,
+                onOpenGroup: id => {
                   setNotice(null)
-                  setNewIdea(null)
-                  setNewTopic('')
-                  setCreatingForSeries(row)
-                  setCreating(true)
+                  setCurrentSeriesId(id)
+                  setView('series')
                 },
                 onCreate: () => { setNotice(null); setNewIdea(null); setCreatingForSeries(null); setCreating(true) },
-                onCreateSeries: () => { setNotice(null); setCreatingSeries(true) },
-                onDelete: item => { setNotice(null); setPendingDelete(item) },
+                onCreateGroup: () => { setNotice(null); setGroupDialog({ mode: 'create' }) },
               })
               : view === 'series'
                 ? currentSeries
-                  ? h(SeriesView, {
-                    series: currentSeries,
-                    episodes: data.items.filter(item => item.seriesId === currentSeries.id),
-                    standalone: data.items.filter(item => !item.seriesId),
+                  ? h(GroupView, {
+                    view: currentSeries,
                     onOpen: openItem,
+                    onPublish: openPublish,
                     onBack: () => setView('home'),
-                    onAddEpisode: () => {
+                    onAddEpisode: seriesId => {
+                      const row = (data.series ?? []).find(item => item.id === seriesId)
+                      if (!row) return
                       setNotice(null)
                       setNewIdea(null)
                       setNewTopic('')
-                      setCreatingForSeries(currentSeries)
+                      setCreatingForSeries(row)
                       setCreating(true)
                     },
-                    onAttach: () => setAttachingSeries(currentSeries),
-                    onEditSeries: () => setEditingSeries(true),
+                    onAddChannel: () => { setNotice(null); setChannelDialog({ group: currentSeries.group }) },
+                    onEdit: () => { setNotice(null); setGroupDialog({ mode: 'edit', group: currentSeries.group }) },
+                    onEditChannel: channel => {
+                      setNotice(null)
+                      setChannelDialog({ group: currentSeries.group, initial: channel })
+                    },
+                    onAttach: channel => { setNotice(null); setAttachingSeries(channel.series) },
                   })
                   : h(EmptyState, {
                     onCreate: () => { setNotice(null); setCreatingForSeries(null); setCreating(true) },
@@ -1117,24 +1187,53 @@ window.__ModuleLoader__.load({
             onClose: () => setSettingsOpen(false),
             onSaved: async () => { await load(); setSettingsOpen(false) },
           }) : null,
-          creatingSeries || editingSeries ? h(SeriesDialog, {
-            initial: editingSeries ? currentSeries : null,
-            styles: data.styles ?? [],
-            structures: data.structures ?? [],
-            onClose: () => { setCreatingSeries(false); setEditingSeries(false) },
+          groupDialog ? h(GroupDialog, {
+            initial: groupDialog.mode === 'edit' ? groupDialog.group : null,
+            onClose: () => setGroupDialog(null),
             onSave: async payload => {
+              const editing = groupDialog.mode === 'edit'
               try {
                 const result = await post('series', {
-                  op: editingSeries ? 'update' : 'create',
-                  ...(editingSeries ? { id: currentSeries.id } : {}),
-                  series: payload,
+                  op: editing ? 'group-update' : 'group-create',
+                  ...(editing ? { id: groupDialog.group.id } : {}),
+                  group: payload,
                 })
                 await load()
-                setCreatingSeries(false)
-                setEditingSeries(false)
-                setCurrentSeriesId(result.series.id)
-                setView('series')
-                setNotice(editingSeries ? '系列设置已保存' : '系列建好了，添加第一集开始')
+                setGroupDialog(null)
+                if (editing) {
+                  setNotice('系列设置已保存')
+                } else {
+                  // 新系列还没有通道：直接接着加第一条通道，不然主页上会出现一张空壳卡
+                  setChannelDialog({ group: result.group })
+                  setNotice('系列建好了，给它加第一条通道')
+                }
+              } catch (err) {
+                setNotice({ tone: 'error', text: err.message })
+                throw err
+              }
+            },
+          }) : null,
+          channelDialog ? h(SeriesDialog, {
+            initial: channelDialog.initial ?? null,
+            groupContext: channelDialog.group ?? null,
+            styles: data.styles ?? [],
+            structures: data.structures ?? [],
+            onClose: () => setChannelDialog(null),
+            onSave: async payload => {
+              const editing = Boolean(channelDialog.initial)
+              try {
+                const result = await post('series', editing
+                  ? { op: 'update', id: channelDialog.initial.id, series: payload }
+                  : { op: 'create', ...(channelDialog.group ? { groupId: channelDialog.group.id } : {}), series: payload })
+                await load()
+                setChannelDialog(null)
+                if (editing) {
+                  setNotice('通道设置已保存')
+                } else {
+                  setCurrentSeriesId(result.group?.id ?? `solo:${result.series.id}`)
+                  setView('series')
+                  setNotice('通道建好了，可以加第一集')
+                }
               } catch (err) {
                 setNotice({ tone: 'error', text: err.message })
                 throw err
@@ -1780,125 +1879,310 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function SeriesCard({ series, episodes, onOpen, onAddEpisode = () => {} }) {
-      const ordered = [...episodes].sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
-      const first = ordered.find(item => projectThumb(item)) ?? ordered[0]
-      const cover = first ? projectThumb(first) : null
-      const done = ordered.filter(item => item.render).length
-      const running = ordered.filter(item => item.task?.running).length
-      const started = ordered.filter(item => item.counts?.segments).length
-      const pending = Math.max(0, ordered.length - started)
-      const pct = ordered.length ? Math.round((done / ordered.length) * 100) : 0
-      const aspect = series.height >= series.width ? '9:16' : '16:9'
-      return h('div', { className: 'sd-series-card' },
-        h('button', { className: 'sd-series-main', type: 'button', onClick: () => onOpen(series.id) },
-          h('span', { className: 'sd-series-cover' },
-            cover && first
-              ? h('img', {
-                src: mediaUrl(first.id, cover.src,
-                  typeof cover.at === 'number' ? cover.at : (cover.at ? Date.parse(cover.at) : undefined)),
-                alt: '', loading: 'lazy',
-              })
-              : h('span', { className: 'sd-series-glyph' }, '辑')),
-          h('span', { className: 'sd-series-info' },
-            h('b', null, series.name || '未命名系列'),
-            h('s', null, series.brief || series.motif || '还没有写系列简介'),
-            h('span', { className: 'sd-series-meta' },
-              h('em', null, `${series.targetMinutes || 0} 分钟`),
-              h('em', null, aspect),
-              h('em', null, series.format === 'long' ? '长解说' : '短视频'),
-              series.motif ? h('em', null, series.motif) : null),
-            h('span', { className: 'sd-series-counts' },
-              h('em', null, `${ordered.length} 集`),
-              h('em', null, `${done} 成片`),
-              h('em', null, `${running} 制作中`),
-              h('em', null, `${pending} 未开工`)),
-            h('span', { className: 'sd-bar' }, h('i', { style: { width: `${pct}%` } })))),
-        h('div', { className: 'sd-series-actions' },
-          h('button', { className: 'sd-btn', type: 'button', onClick: () => onOpen(series.id) }, '打开系列'),
-          h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: () => onAddEpisode(series.id) }, '添加一集')))
+    // ---------------------------------------------------------------- 系列 → 通道 → 分集
+
+    /** 通道平台口径；颜色跟发布页的平台圆点一致。 */
+    const CHANNEL_META = {
+      bilibili: { label: 'B站', color: '#fb7299' },
+      youtube: { label: 'YouTube', color: '#ff4d4d' },
+      xiaohongshu: { label: '小红书', color: '#ff2e4d' },
+      x: { label: 'X', color: '#e9e2d6' },
+      other: { label: '其他通道', color: '#b6a48c' },
+    }
+    const CHANNEL_ORDER = ['bilibili', 'youtube', 'xiaohongshu', 'x', 'other']
+    const channelMeta = platform => CHANNEL_META[platform] ?? CHANNEL_META.other
+
+    /** 「案发之后｜B站完整版」→「B站完整版」；没有尾缀就用平台名。 */
+    function channelLabelOf(series, groupName = '') {
+      const name = String(series?.name ?? '')
+      const cut = name.search(/[｜|]/u)
+      let label = ''
+      if (cut >= 0) label = name.slice(cut + 1)
+      else if (groupName && name.startsWith(groupName)) label = name.slice(groupName.length)
+      else label = name
+      label = label.trim()
+      return label || channelMeta(series?.platform).label
     }
 
-    function SeriesView({
-      series, episodes = [], standalone = [], onOpen, onAddEpisode,
-      onAttach, onEditSeries, onBack,
-    }) {
-      const ordered = [...episodes].sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
-      const done = ordered.filter(item => item.render).length
-      const running = ordered.filter(item => item.task?.running).length
-      const drafted = ordered.filter(item => item.counts?.segments && !item.render).length
-      const aspect = series.height >= series.width ? '9:16' : '16:9'
+    /**
+     * 主页与系列页共用的分组视图：系列（分组）→ 通道（原来那条 series）→ 分集（items）。
+     * 没挂系列的通道各自成一个「单通道系列」，和当年一题一平台的观感保持一致。
+     */
+    function seriesGroupsView(groups = [], series = [], items = []) {
+      const episodesOf = seriesId => [...items]
+        .filter(item => item.seriesId === seriesId)
+        .sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
+      const channelsOf = groupId => series
+        .filter(row => row.groupId === groupId)
+        .sort((a, b) => CHANNEL_ORDER.indexOf(a.platform) - CHANNEL_ORDER.indexOf(b.platform))
+        .map(row => ({ series: row, episodes: episodesOf(row.id), label: '' }))
+      const list = []
+      for (const group of groups) {
+        const channels = channelsOf(group.id)
+        channels.forEach(channel => { channel.label = channelLabelOf(channel.series, group.name) })
+        list.push({ id: group.id, group, name: group.name, brief: group.brief, motif: group.motif, channels })
+      }
+      for (const row of series) {
+        if (row.groupId && groups.some(group => group.id === row.groupId)) continue
+        list.push({
+          id: `solo:${row.id}`,
+          group: null,
+          name: row.name,
+          brief: row.brief,
+          motif: row.motif,
+          channels: [{ series: row, episodes: episodesOf(row.id), label: channelLabelOf(row, '') }],
+        })
+      }
+      return list
+    }
+
+    function groupCoverOf(view) {
+      for (const channel of view.channels) {
+        for (const item of channel.episodes) {
+          const thumb = projectThumb(item)
+          if (thumb) return { item, thumb }
+        }
+      }
+      return null
+    }
+
+    function groupStatsOf(view) {
+      const episodes = view.channels.flatMap(channel => channel.episodes)
+      return {
+        episodes,
+        total: episodes.length,
+        done: episodes.filter(item => item.render).length,
+        running: episodes.filter(item => item.task?.running).length,
+        latest: episodes.map(item => item.updatedAt || '').sort().pop() || '',
+      }
+    }
+
+    const monthDayOf = value => {
+      const text = String(value ?? '')
+      return /^\d{4}-\d{2}-\d{2}/.test(text) ? `${text.slice(5, 7)}-${text.slice(8, 10)}` : ''
+    }
+
+    /** 系列卡：一个题一张，通道压成徽章，未归组的杂项不进主视觉。 */
+    function GroupCard({ view, onOpen }) {
+      const cover = groupCoverOf(view)
+      const stats = groupStatsOf(view)
+      const recent = monthDayOf(stats.latest)
+      return h('button', { className: 'sd-gcard', type: 'button', onClick: () => onOpen(view.id) },
+        h('span', { className: 'sd-gcover' },
+          cover
+            ? h('img', {
+              src: mediaUrl(cover.item.id, cover.thumb.src,
+                typeof cover.thumb.at === 'number' ? cover.thumb.at : (cover.thumb.at ? Date.parse(cover.thumb.at) : undefined)),
+              alt: '', loading: 'lazy',
+            })
+            : h('span', { className: 'sd-series-glyph' }, '系'),
+          h('span', { className: 'sd-gdone' }, h('i', null), `${stats.done} / ${stats.total} 已成片`),
+          recent ? h('span', { className: 'sd-grecent' }, `最近 ${recent}`) : null),
+        h('span', { className: 'sd-gbody' },
+          h('span', { className: 'sd-gname' }, view.name || '未命名系列', h('em', null, '›')),
+          h('span', { className: 'sd-gbrief' }, view.brief || '还没有写系列简介')),
+        h('span', { className: 'sd-gchips' }, view.channels.length
+          ? view.channels.map(channel => h('span', {
+            className: 'sd-gchip', key: channel.series.id,
+          },
+          h('i', { style: { background: channelMeta(channel.series.platform).color } }),
+          channel.label,
+          h('s', null, String(channel.episodes.length))))
+          : h('span', { className: 'sd-gchip', 'data-empty': '1' }, '还没有通道')),
+        h('span', { className: 'sd-gfoot' },
+          h('span', null, view.motif || '还没写母题'),
+          h('span', { className: 'line' }),
+          h('span', null, `${stats.total} 集`)))
+    }
+
+    /** 分集行：一个通道里的一集，点开进项目，右端直通发布页。 */
+    function EpisodeRow({ item, tall, onOpen, onPublish }) {
+      const thumb = projectThumb(item)
+      const done = Boolean(item.render)
+      const status = item.task?.running ? '制作中' : done ? '已成片' : (item.stageLabel || '未开工')
+      const open = () => onOpen(item.id)
+      return h('div', {
+        className: 'sd-ep', role: 'button', tabIndex: 0,
+        onClick: open,
+        onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() } },
+      },
+      h('span', { className: 'sd-epthumb', 'data-tall': tall ? '1' : '0' },
+        thumb
+          ? h('img', {
+            src: mediaUrl(item.id, thumb.src,
+              typeof thumb.at === 'number' ? thumb.at : (thumb.at ? Date.parse(thumb.at) : undefined)),
+            alt: '', loading: 'lazy',
+          })
+          : '无封面'),
+      h('span', { className: 'sd-epmain' },
+        h('span', { className: 'sd-epno' }, `EP ${String(item.episodeNo || 1).padStart(2, '0')}`),
+        h('span', { className: 'sd-eptitle' }, item.title || '未命名'),
+        h('span', { className: 'sd-epmeta' },
+          h('em', null, `${item.counts?.segments || 0} 段 · ${formatSecs(item.totalSecs || 0)}`),
+          h('em', null, status))),
+      h('span', { className: 'sd-epacts' },
+        h('button', {
+          className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+          onClick: event => { event.stopPropagation(); open() },
+        }, '打开'),
+        h('button', {
+          className: 'sd-btn', type: 'button',
+          onClick: event => { event.stopPropagation(); onPublish(item.id) },
+        }, '发布')))
+    }
+
+    /** 一条通道：规格印在头部，分集排在下面。 */
+    function ChannelSection({ channel, onAddEpisode, onOpen, onPublish, onEditChannel = () => {}, onAttach = () => {} }) {
+      const row = channel.series
+      const meta = channelMeta(row.platform)
+      const aspect = row.height >= row.width ? '9:16' : '16:9'
+      const spec = [
+        aspect,
+        row.language === 'en' ? '英文' : '中文',
+        `${row.targetMinutes || 0} 分钟`,
+        row.format === 'long' ? '长解说' : '短视频',
+        `${channel.episodes.length} 集`,
+      ]
+      return h('section', { className: 'sd-chsec' },
+        h('div', { className: 'sd-chhead' },
+          h('span', { className: 'sd-chdot', style: { background: meta.color } }),
+          h('span', { className: 'sd-chname' }, channel.label),
+          h('span', { className: 'sd-chspec' }, spec.map((text, index) => h('span', { key: index }, text))),
+          h('div', { className: 'sd-chacts' },
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              onClick: () => onAttach(row),
+            }, '导入已有'),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              onClick: () => onEditChannel(row),
+            }, '设置'),
+            h('button', {
+              className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+              onClick: () => onAddEpisode(row.id),
+            }, '＋ 新建分集'))),
+        channel.episodes.length
+          ? channel.episodes.map(item => h(EpisodeRow, {
+            key: item.id, item, tall: row.height >= row.width, onOpen, onPublish,
+          }))
+          : h('div', { className: 'sd-epempty' }, '这个通道还没有分集'))
+    }
+
+    /** 系列页：题目在前，通道分组在后，规格不进题目层。 */
+    function GroupView({ view, onOpen, onAddEpisode, onAddChannel, onEdit, onBack, onPublish, onEditChannel, onAttach }) {
+      const stats = groupStatsOf(view)
+      const group = view.group
+      const fields = [
+        ['母题', view.motif || '还没写'],
+        ['一句话', view.brief || '还没写'],
+        ['通道', `${view.channels.length} 条`],
+        ['分集', `${stats.total} 集`],
+      ]
       return h('div', { className: 'sd-pane' },
         h('div', { className: 'sd-head' },
           h('div', { className: 'sd-head-row' },
             h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onBack }, '← 我的作品'),
             h('div', { className: 'sd-head-title' },
-              h('h1', { className: 'sd-h1' }, series.name || '未命名系列'),
+              h('h1', { className: 'sd-h1' }, view.name || '未命名系列'),
               h('div', { className: 'sd-sub' },
-                `${series.brief || '还没有写系列简介'} · ${series.targetMinutes || 0} 分钟 · ${aspect} · ${series.format === 'long' ? '长解说' : '短视频'}`)),
+                `${view.brief || '还没有写系列简介'} · ${view.channels.length} 条通道 · ${stats.total} 集`)),
             h('div', { className: 'sd-actions' },
-              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEditSeries }, '系列设置'),
+              group
+                ? h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '系列设置')
+                : null,
+              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onAddChannel }, '＋ 加通道'),
               h('button', {
-                className: 'sd-btn', type: 'button', onClick: onAttach, disabled: !standalone.length,
-                title: standalone.length ? '' : '没有可导入的单条项目',
-              }, '导入已有项目'),
-              h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onAddEpisode }, '添加一集'))),
-          h('div', { className: 'sd-series-progress' },
-            h('span', null, `${ordered.length} 集`),
-            h('span', null, `${done} 已成片`),
-            h('span', null, `${running} 制作中`),
-            h('span', null, `${drafted} 有稿`),
-            series.motif ? h('span', null, `母题：${series.motif}`) : null)),
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                onClick: () => onAddEpisode(view.channels[0]?.series.id),
+              }, '新建分集')))),
         h('div', { className: 'sd-body' },
-          ordered.length
-            ? h('div', { className: 'sd-wall' }, ordered.map(item => h(ProjectCard, { key: item.id, item, onOpen })))
-            : h('div', { className: 'sd-empty' },
-              h('div', null, '系列还没有分集。'),
-              h('div', null, '先添加第 1 集，或者把已有单条项目导入这个系列。'),
-              h('div', { style: { marginTop: 12 } },
-                h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onAddEpisode }, '添加第 1 集')))))
+          h('div', { className: 'sd-section-head' },
+            h('h2', null, '通道'),
+            h('span', null, '尺寸、语言、时长、结构都挂在通道上 —— 所以一个题只有一个系列')),
+          view.channels.map(channel => h(ChannelSection, {
+            key: channel.series.id, channel, onAddEpisode, onOpen, onPublish, onEditChannel, onAttach,
+          })),
+          h('button', { className: 'sd-addch', type: 'button', onClick: onAddChannel },
+            '＋ 添加通道　YouTube Shorts · 抖音 · 视频号'),
+          group
+            ? h('section', { className: 'sd-gset' },
+              h('div', { className: 'sd-gset-head' },
+                h('b', null, '系列设定'),
+                h('span', null, '题级：语言 / 尺寸 / 时长 / 结构不在这里 —— 它们属于通道'),
+                h('span', { style: { marginLeft: 'auto' } },
+                  h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '编辑'))),
+              h('div', { className: 'sd-gset-grid' }, fields.map(([label, value]) => h('div', { className: 'sd-gset-f', key: label },
+                label,
+                h('div', { className: 'sd-gset-v' }, value)))))
+            : null,
+          h('div', { className: 'sd-foot' },
+            h('span', null, '同一支片子发多平台不新建项目，在发布页按平台生成文案与封面即可。'))))
     }
 
-    function HomeView({ series = [], items = [], onOpen, onOpenSeries, onAddEpisode, onCreate, onCreateSeries, onDelete }) {
+    /** 未归组行：不进系列也不影响发布，主页给一条能点开的窄行。 */
+    function LooseRow({ item, onOpen }) {
+      const thumb = projectThumb(item)
+      const status = item.task?.running ? '制作中' : item.render ? '已成片' : (item.stageLabel || '未开工')
+      const note = item.counts?.segments ? `${status} · ${item.counts.segments} 段` : `${status} · 还没写稿`
+      return h('button', { className: 'sd-lrow', type: 'button', onClick: () => onOpen(item.id) },
+        h('span', { className: 'sd-lthumb' },
+          thumb
+            ? h('img', {
+              src: mediaUrl(item.id, thumb.src,
+                typeof thumb.at === 'number' ? thumb.at : (thumb.at ? Date.parse(thumb.at) : undefined)),
+              alt: '', loading: 'lazy',
+            })
+            : '无封面'),
+        h('span', { className: 'sd-ltext' },
+          h('b', null, item.title || '未命名'),
+          h('s', null, note)),
+        h('span', { className: 'sd-lgo' }, '›'))
+    }
+
+    function HomeView({ groups = [], series = [], items = [], onOpen, onOpenGroup, onCreate, onCreateGroup, onPublish }) {
+      const views = seriesGroupsView(groups, series, items)
+      const loose = items.filter(item => !item.seriesId)
       const done = items.filter(item => item.render).length
-      const secs = items.reduce((n, item) => n + (item.totalSecs || 0), 0)
-      const standalone = items.filter(item => !item.seriesId)
+      const running = items.filter(item => item.task?.running).length
+      // 三档互斥，加起来正好是项目数；「未成片」包含开工到一半的
+      const pending = items.filter(item => !item.render && !item.task?.running).length
+      const latest = items.map(item => item.updatedAt || '').sort().pop() || ''
+      const head = h('div', { className: 'sd-head' },
+        h('div', { className: 'sd-head-row' },
+          h('div', { className: 'sd-head-title' },
+            h('h1', { className: 'sd-h1' }, '我的作品'),
+            h('div', { className: 'sd-sub' },
+              `${groups.length} 个系列 · ${series.length} 条通道 · ${items.length} 个项目 · ${loose.length} 条未归组`)),
+          h('div', { className: 'sd-actions' },
+            h('button', { className: 'sd-btn', type: 'button', onClick: onCreate }, '新建单条'),
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreateGroup }, '＋ 新建系列'))))
+      const groupSection = views.length
+        ? h('section', { className: 'sd-home-section' },
+          h('div', { className: 'sd-group-grid' }, views.map(view => h(GroupCard, {
+            key: view.id, view, onOpen: onOpenGroup,
+          }))))
+        : null
+      const looseSection = h('section', { className: 'sd-home-section' },
+        h('div', { className: 'sd-section-head' },
+          h('h2', null, `未归组 · ${loose.length}`),
+          h('span', null, '还没放进系列的项目，不影响发布，也不占主页主视觉')),
+        loose.length
+          ? h('div', { className: 'sd-loose' }, loose.map(item => h(LooseRow, { key: item.id, item, onOpen })))
+          : h('div', { className: 'sd-home-empty' }, '新建单条，或从系列里添加一集。'))
+      const foot = h('div', { className: 'sd-foot' },
+        h('span', null, `● ${done} 条已成片`),
+        h('span', null, `● ${running} 条制作中`),
+        h('span', null, `● ${pending} 条未成片`),
+        h('span', { style: { marginLeft: 'auto' } },
+          latest ? `最后更新 ${monthDayOf(latest)} ${String(latest).slice(11, 16)}` : ''),
+        h('span', null, `全部 ${items.length} 个项目 ›`))
+      const empty = h('div', { className: 'sd-empty' },
+        h('div', null, '还没有作品。'),
+        h('div', null, '建一个系列，或者先从一条单集开始。'))
       return h('div', { className: 'sd-pane' },
-        h('div', { className: 'sd-head' },
-          h('div', { className: 'sd-head-row' },
-            h('div', { className: 'sd-head-title' },
-              h('h1', { className: 'sd-h1' }, '我的作品'),
-              h('div', { className: 'sd-sub' },
-                `${series.length} 个系列 · ${items.length} 个项目 · ${done} 条已成片 · 总旁白 ${formatSecs(secs)}`)),
-            h('div', { className: 'sd-actions' },
-              h('button', { className: 'sd-btn', type: 'button', onClick: onCreate }, '新建单条'),
-              h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreateSeries }, '新建系列')))),
+        head,
         h('div', { className: 'sd-body' },
-          series.length || standalone.length
-            ? h(React.Fragment, null,
-              series.length
-                ? h('section', { className: 'sd-home-section' },
-                  h('div', { className: 'sd-section-head' },
-                    h('h2', null, '系列'),
-                    h('span', null, '统一格式、共享默认值的连续作品')),
-                  h('div', { className: 'sd-series-grid' }, series.map(row => h(SeriesCard, {
-                    key: row.id,
-                    series: row,
-                    episodes: items.filter(item => item.seriesId === row.id),
-                    onOpen: onOpenSeries,
-                    onAddEpisode,
-                  }))))
-                : null,
-              h('section', { className: 'sd-home-section' },
-                h('div', { className: 'sd-section-head' },
-                  h('h2', null, '单条项目'),
-                  h('span', null, standalone.length ? '不属于系列的作品' : '还没有单独建立的项目')),
-                standalone.length
-                  ? h('div', { className: 'sd-wall' }, standalone.map(item => h(ProjectCard, { key: item.id, item, onOpen, onDelete })))
-                  : h('div', { className: 'sd-home-empty' }, '新建单条，或从系列里添加一集。')))
-            : h('div', { className: 'sd-empty' },
-              h('div', null, '还没有作品。'),
-              h('div', null, '建一个系列，或者先从一条单集开始。'))))
+          items.length ? h(React.Fragment, null, groupSection, looseSection, foot) : empty))
     }
 
     // ------------------------------------------------------------------ 全局页（人物 / 素材 / 发布 / 数据）
@@ -7362,8 +7646,71 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------ 新建
 
     /** 系列自身的共享设置。每集仍是独立项目，这里只决定新建分集的默认值。 */
-    function SeriesDialog({ initial = null, error = null, onClose, onSave, styles = [], structures = [] }) {
+    /**
+     * 系列弹窗：只写「题」这一层——名字、一句话、母题。
+     * 尺寸/语言/时长/结构不在这里，它们属于通道（SeriesDialog）。
+     */
+    function GroupDialog({ initial = null, error = null, onClose, onSave }) {
       const [name, setName] = useState(initial?.name ?? '')
+      const [brief, setBrief] = useState(initial?.brief ?? '')
+      const [motif, setMotif] = useState(initial?.motif ?? '')
+      const [busy, setBusy] = useState(false)
+      const [formError, setFormError] = useState(null)
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const submit = async () => {
+        if (!name.trim()) { setFormError('先写系列名'); return }
+        setBusy(true)
+        setFormError(null)
+        try {
+          await onSave({ name: name.trim(), brief: brief.trim(), motif: motif.trim() })
+        } catch (err) {
+          setFormError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': initial ? '系列设置' : '新建系列', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, initial ? '系列设置' : '新建系列'),
+          h('div', { className: 'sd-hint' }, '系列是「题」这一层：一句话和母题跨通道共用；尺寸、语言、时长、结构留给通道。'),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-group-name' }, '系列名'),
+            h('input', {
+              id: 'sd-group-name', className: 'sd-input', value: name, autoFocus: true,
+              placeholder: '例：走到今天',
+              onChange: event => setName(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-group-brief' }, '一句话'),
+            h('input', {
+              id: 'sd-group-brief', className: 'sd-input', value: brief,
+              placeholder: '例：阿里巴巴从 1999 到今天：一个人、一个时代、182 亿。',
+              onChange: event => setBrief(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-group-motif' }, '母题'),
+            h('input', {
+              id: 'sd-group-motif', className: 'sd-input', value: motif,
+              placeholder: '例：一张桌子、一笔账、一群人',
+              onChange: event => setMotif(event.target.value),
+            })),
+          (error || formError) ? h('div', { className: 'sd-error' }, error || formError) : null,
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onClose, disabled: busy }, '取消'),
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: submit, disabled: busy },
+              busy ? '正在保存…' : (initial ? '保存系列' : '建系列')))))
+    }
+
+    /**
+     * 通道弹窗：一条通道 = 一个平台上的规格（尺寸/语言/时长/结构/画风）。
+     * 从系列页「＋加通道」进来时带 groupContext，名字预填「系列名｜」，平台默认 B站。
+     */
+    function SeriesDialog({ initial = null, groupContext = null, error = null, onClose, onSave, styles = [], structures = [] }) {
+      const [name, setName] = useState(initial?.name ?? (groupContext ? `${groupContext.name}｜` : ''))
+      const [platform, setPlatform] = useState(
+        initial?.platform ?? (groupContext ? 'bilibili' : 'other'),
+      )
       const [brief, setBrief] = useState(initial?.brief ?? '')
       const [motif, setMotif] = useState(initial?.motif ?? '')
       const [format, setFormat] = useState(initial?.format === 'short' ? 'short' : 'long')
@@ -7386,8 +7733,9 @@ window.__ModuleLoader__.load({
         try {
           await onSave({
             name: name.trim(),
-            brief: brief.trim(),
-            motif: motif.trim(),
+            platform,
+            brief: brief.trim() || (groupContext?.brief ?? ''),
+            motif: motif.trim() || (groupContext?.motif ?? ''),
             format,
             targetMinutes: Number(minutes) || 14,
             structure: format === 'long' ? structure : '',
@@ -7403,29 +7751,45 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+      const addingToGroup = Boolean(groupContext)
       return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
-        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': initial ? '编辑系列' : '新建系列', 'aria-modal': 'true', ref: boxRef },
-          h('h3', null, initial ? '编辑系列' : '新建系列'),
-          h('div', { className: 'sd-hint' }, '系列保存统一格式和默认值；每一集仍然拥有自己的稿子、图片、声音和成片。'),
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': initial ? '通道设置' : '新建通道', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, initial ? '通道设置' : addingToGroup ? '加一条通道' : '新建通道'),
+          h('div', { className: 'sd-hint' }, addingToGroup
+            ? `加到「${groupContext.name}」里：一条通道 = 一个平台的一整套规格，尺寸、语言、时长、结构只影响这条通道。`
+            : '一条通道 = 一个平台的一整套规格；同一个题在 B站、YouTube、小红书 各建一条。'),
           h('div', { className: 'sd-field' },
-            h('label', { htmlFor: 'sd-series-name' }, '系列名'),
+            h('label', null, '发布通道'),
+            h('div', { className: 'sd-dur' }, Object.entries(CHANNEL_META).map(([value, meta]) => h('button', {
+              key: value, className: 'sd-dur-chip', type: 'button',
+              'data-on': platform === value ? '1' : '0',
+              onClick: () => {
+                setPlatform(value)
+                // 名字还在默认前缀时跟着通道改，省得手打一遍
+                if (addingToGroup && (!name.trim() || name.trim() === `${groupContext.name}｜`)) {
+                  setName(`${groupContext.name}｜${meta.label}`)
+                }
+              },
+            }, meta.label)))),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-series-name' }, '通道名'),
             h('input', {
               id: 'sd-series-name', className: 'sd-input', value: name, autoFocus: true,
-              placeholder: '例：机器来了以后',
+              placeholder: addingToGroup ? `例：${groupContext.name}｜YouTube` : '例：机器来了以后｜B站完整版',
               onChange: event => setName(event.target.value),
             })),
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-series-brief' }, '一句话格式'),
             h('input', {
               id: 'sd-series-brief', className: 'sd-input', value: brief,
-              placeholder: '例：机器出现后，消失的是什么？',
+              placeholder: addingToGroup ? '留空就跟系列用同一句' : '例：机器出现后，消失的是什么？',
               onChange: event => setBrief(event.target.value),
             })),
           h('div', { className: 'sd-field' },
             h('label', { htmlFor: 'sd-series-motif' }, '贯穿意象'),
             h('input', {
               id: 'sd-series-motif', className: 'sd-input', value: motif,
-              placeholder: '例：手、工具与机器',
+              placeholder: addingToGroup ? '留空就跟系列用同一个' : '例：手、工具与机器',
               onChange: event => setMotif(event.target.value),
             })),
           h('div', { className: 'sd-field' },
@@ -8267,7 +8631,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, StoryDesk, Project, IdeasView, HomeView, SeriesView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, ScriptPage, VoicePage, AnchorPage, AnchorCard, RenderPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate, tabDone, pickCoverRef, unsavedRefLineCount, bumpBusyCounts, api },
+      __test: { createSerialSaveRunner, StoryDesk, Project, IdeasView, HomeView, GroupCard, GroupView, ChannelSection, EpisodeRow, LooseRow, GroupDialog, seriesGroupsView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, ScriptPage, VoicePage, AnchorPage, AnchorCard, RenderPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate, tabDone, pickCoverRef, unsavedRefLineCount, bumpBusyCounts, api },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

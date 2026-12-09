@@ -220,3 +220,72 @@ test('带不存在的 seriesId 建项目 → 404，不产生孤儿项目', async
   const res = await postJson('/create', { topic: `孤儿项目 ${Date.now()}`, seriesId: 'sr_missing' })
   assert.equal(res.status, 404)
 })
+
+test('POST /series group-create：建题目，重名 409', async () => {
+  const res = await postJson('/series', {
+    op: 'group-create',
+    group: { name: '走到今天', brief: '一个人、一个时代', motif: '一张桌子' },
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.match(body.group.id, /^gr_/)
+  assert.equal(body.group.name, '走到今天')
+
+  const again = await postJson('/series', { op: 'group-create', group: { name: '走到今天' } })
+  assert.equal(again.status, 409)
+})
+
+test('POST /series group-update：改题目简介，不改通道', async () => {
+  const created = await postJson('/series', { op: 'group-create', group: { name: '案发之后' } })
+  const group = (await created.json()).group
+  const res = await postJson('/series', {
+    op: 'group-update',
+    id: group.id,
+    group: { name: '案发之后（改）', brief: '烧掉脸却漏了文身', motif: '冷蓝雨夜' },
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.group.name, '案发之后（改）')
+  assert.equal(body.group.brief, '烧掉脸却漏了文身')
+})
+
+test('POST /series create 带 groupId：通道挂到已有题目下，题目不存在 404', async () => {
+  const created = await postJson('/series', { op: 'group-create', group: { name: '历史里的一天' } })
+  const group = (await created.json()).group
+  const res = await postJson('/series', {
+    op: 'create',
+    groupId: group.id,
+    series: { name: '历史里的一天｜B站完整版', targetMinutes: 14 },
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.series.groupId, group.id)
+  assert.equal(body.series.platform, 'bilibili')
+  assert.equal(body.group.id, group.id)
+  assert.ok(body.groups.some(row => row.id === group.id))
+
+  const orphan = await postJson('/series', {
+    op: 'create',
+    groupId: 'gr_missing',
+    series: { name: '无主通道' },
+  })
+  assert.equal(orphan.status, 404)
+})
+
+test('POST /series create 不带题目：按名字里的｜拆出题目并建通道', async () => {
+  const res = await postJson('/series', {
+    op: 'create',
+    series: { name: '双平台｜YouTube', targetMinutes: 12 },
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.group.name, '双平台')
+  assert.equal(body.series.groupId, body.group.id)
+  assert.equal(body.series.platform, 'youtube')
+})
+
+test('GET /state 暴露 groups', async () => {
+  const state = await readState()
+  assert.ok(Array.isArray(state.groups))
+  assert.ok(state.groups.length >= 3)
+})

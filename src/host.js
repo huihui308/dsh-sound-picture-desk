@@ -11,7 +11,7 @@ import { isIP } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
-import { DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, normalizeSeriesRow, stageOf } from './store.js'
+import { CHANNEL_PLATFORMS, DEFAULT_SETTINGS, STAGES, STAGE_LABEL, Store, dshHome, newId, normalizeSeriesRow, normalizeGroupRow, platformOfName, stageOf, groupNameFromSeries } from './store.js'
 import { TONES, VISUAL_STYLES, expandOutline, generateOutline, styleLabel, writeColdOpenSegment, writeLongScript, writeScript } from './script.js'
 import { inferChapterIndexes } from './chapters.js'
 import { buildStyleSheetPrompt, styleSheetFile, styleSheetStyles } from './styleSheets.js'
@@ -4367,6 +4367,7 @@ async function route(ctx, store, req, res) {
       return json(res, 200, {
         items: state.items.filter(item => !item.deletedAt).map(itemView),
         series: state.series ?? [],
+        groups: state.groups ?? [],
         settings: publicSettings(settings),
         secrets: {
           ttsKey: Boolean(secrets.ttsKey),
@@ -5081,27 +5082,84 @@ async function route(ctx, store, req, res) {
       const op = String(body.op ?? 'list')
       if (op === 'list') {
         const state = await store.read()
-        return json(res, 200, { series: state.series ?? [] })
+        return json(res, 200, { series: state.series ?? [], groups: state.groups ?? [] })
+      }
+      if (op === 'group-create') {
+        const now = new Date().toISOString()
+        const raw = body.group && typeof body.group === 'object' ? body.group : {}
+        const topic = normalizeGroupRow({ ...raw, id: newId('gr'), createdAt: now, updatedAt: now })
+        if (!topic) return json(res, 400, { error: '先写题目名' })
+        const { state } = await store.mutate(draft => {
+          draft.groups = Array.isArray(draft.groups) ? draft.groups : []
+          if (draft.groups.some(row => row.name === topic.name)) {
+            throw Object.assign(new Error(`已经有一个「${topic.name}」题目了`), { status: 409 })
+          }
+          draft.groups.unshift(topic)
+          return null
+        })
+        return json(res, 200, { group: topic, groups: state.groups })
+      }
+      if (op === 'group-update') {
+        const id = String(body.id ?? '').trim()
+        if (!id) return json(res, 400, { error: '缺少题目 id' })
+        const patch = body.group && typeof body.group === 'object' ? body.group : {}
+        const { result, state } = await store.mutate(draft => {
+          const hit = (draft.groups ?? []).find(row => row.id === id)
+          if (!hit) throw Object.assign(new Error('找不到这个题目'), { status: 404 })
+          const next = normalizeGroupRow({
+            ...hit, ...patch, id: hit.id, createdAt: hit.createdAt, updatedAt: new Date().toISOString(),
+          })
+          if (!next) throw Object.assign(new Error('题目名不能为空'), { status: 400 })
+          if (draft.groups.some(row => row.id !== id && row.name === next.name)) {
+            throw Object.assign(new Error(`已经有一个「${next.name}」题目了`), { status: 409 })
+          }
+          Object.assign(hit, next)
+          return hit
+        })
+        return json(res, 200, { group: result, groups: state.groups })
       }
       if (op === 'create') {
         const now = new Date().toISOString()
         const raw = body.series && typeof body.series === 'object' ? body.series : {}
+        const requestedTopic = String(body.groupId ?? '').trim()
         const series = normalizeSeriesRow({
           ...raw,
           id: newId('sr'),
+          platform: raw.platform || platformOfName(raw.name),
           createdAt: now,
           updatedAt: now,
         })
         if (!series) return json(res, 400, { error: '先写系列名' })
-        const { state } = await store.mutate(draft => {
+        // 题目：指定了就挂上去；没指定就按系列名开一个新题目（「案发之后｜B站」→「案发之后」）
+        const topicName = String(body.groupName ?? groupNameFromSeries(series.name)).trim().slice(0, 80)
+        const { state, result } = await store.mutate(draft => {
           draft.series = Array.isArray(draft.series) ? draft.series : []
+          draft.groups = Array.isArray(draft.groups) ? draft.groups : []
           if (draft.series.some(row => row.name === series.name)) {
             throw Object.assign(new Error(`已经有一个「${series.name}」系列了`), { status: 409 })
           }
+          let topic = null
+          if (requestedTopic) {
+            topic = draft.groups.find(row => row.id === requestedTopic)
+            if (!topic) throw Object.assign(new Error('找不到这个题目'), { status: 404 })
+          } else {
+            topic = normalizeGroupRow({
+              id: newId('gr'),
+              name: topicName || series.name,
+              brief: String(raw.brief ?? '').trim(),
+              motif: String(raw.motif ?? '').trim(),
+              createdAt: now,
+              updatedAt: now,
+            })
+            if (!topic) throw Object.assign(new Error('题目名不能为空'), { status: 400 })
+            draft.groups.unshift(topic)
+          }
+          series.groupId = topic.id
           draft.series.unshift(series)
-          return null
+          topic.updatedAt = now
+          return { series, topic }
         })
-        return json(res, 200, { series, all: state.series })
+        return json(res, 200, { series: result.series, group: result.topic, all: state.series, groups: state.groups })
       }
       if (op === 'update') {
         const id = String(body.id ?? '').trim()
@@ -5118,13 +5176,16 @@ async function route(ctx, store, req, res) {
             updatedAt: new Date().toISOString(),
           })
           if (!next) throw Object.assign(new Error('系列名不能为空'), { status: 400 })
+          if (next.groupId && !(draft.groups ?? []).some(row => row.id === next.groupId)) {
+            throw Object.assign(new Error('找不到这个题目'), { status: 404 })
+          }
           if (draft.series.some(row => row.id !== id && row.name === next.name)) {
             throw Object.assign(new Error(`已经有一个「${next.name}」系列了`), { status: 409 })
           }
           Object.assign(hit, next)
           return hit
         })
-        return json(res, 200, { series: result, all: state.series })
+        return json(res, 200, { series: result, all: state.series, groups: state.groups })
       }
       if (op === 'attach') {
         const id = String(body.id ?? '').trim()
@@ -5196,7 +5257,7 @@ async function route(ctx, store, req, res) {
       const id = String(body.id ?? '')
       const state = await store.read()
       findItem(state, id)
-      return json(res, 200, { topic: await publishTopicView(store, state, id) })
+      return json(res, 200, { group: await publishTopicView(store, state, id) })
     }
     case 'publish/generate': {
       const id = String(body.id ?? '')
