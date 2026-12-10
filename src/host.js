@@ -18,13 +18,14 @@ import { buildStyleSheetPrompt, styleSheetFile, styleSheetStyles } from './style
 import { STRUCTURES, normalizeStructuredOutline, structureList, structureOf } from './structures.js'
 import { buildShotWritePrompt, buildShotWriteSystem, buildTranslatePrompt, buildTranslateSystem, groupShotsIntoSegments, normalizeShotLines, normalizeTranslatedOutline } from './derive.js'
 import { runChecks } from './checks.js'
+import { masterReviewState, normalizeStoryRow } from './stories.js'
 import { TTS_PRESETS, TTS_VOICES, synthesize, testTtsChannel, voicesFor } from './tts.js'
 import { encoderArgsSync, encoderInfo, maxParallelSessions, resolveEncoder } from './encoders.js'
 import { IMAGE_PRESETS, aspectPhrase, generateImage, testImageChannel, withCompleteChinaMap } from './images.js'
 import { buildAss, buildAssFromCues, buildSrt, burnSubtitles, concatShots, concatWithFade, mixBackgroundMusic, muxSegmentAudio, normalizeLoudness, parseSrt, planShotSlices, probeDuration, probePauses, renderEndCard, renderIntroCard, renderShot, renderShotClip, renderVerticalRendition, segmentSpan } from './render.js'
 import { callModel, extractJson, modelInfo } from './llm.js'
 import { LONG_IDEA_SYSTEM, SERIES_SYSTEM, buildIdeaPrompt, buildLongIdeaPrompt, buildSeriesPrompt, IDEA_SYSTEM, normalizeIdeaCandidates, normalizeLongIdeaCandidates, normalizeNewIdea, normalizeSeriesCandidate } from './ideas.js'
-import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
+import { SHOT_BATCH, SHOT_BATCH_SYSTEM, SHOT_SYSTEM, SENTENCE_SHOT_SYSTEM, STRUCTURED_SENTENCE_PROMPT, auditSentencePrompt, buildBatchPrompt, buildSentenceBatchPrompt, buildSentenceShotSystem, buildShotPrompt, buildSingleSentencePrompt, compactDesc, fallbackSentencePrompt, mergeSentencePrompts, missingSentenceIndexes, normalizeBatchShots, normalizeFraming, normalizeSentencePrompts, normalizeShots, parseSentencePrompt, sentencePromptRepairIssues, visualAnchorDesc } from './shots.js'
 import { splitBeats } from './sentences.js'
 import { chapterTimeline, formatTimestamp, planCuts } from './timing.js'
 import { chatTurn } from './chat.js'
@@ -255,8 +256,10 @@ function segmentSummary(row, index) {
         promptSource: shot.promptSource ?? null,
         needsRepair: shot.needsRepair === true || sentencePromptRepairIssues(shot.prompt, shot.text).length > 0,
         imagePath: shot.imagePath ?? null,
-        imageAt: shot.imageAt ?? null,
-        imageSize: shot.imageSize ?? null,
+        // 竖版图：同一句按 9:16 构图另出一张，供小红书/X 版本复用
+        verticalImagePath: shot.verticalImagePath ?? null,
+        verticalImageAt: shot.verticalImageAt ?? null,
+        verticalImageSize: shot.verticalImageSize ?? null,
         lastPrompt: shot.lastPrompt ?? null,
         error: shot.error ?? null,
       }))
@@ -287,6 +290,9 @@ function itemView(item) {
     language: item.language === 'en' ? 'en' : 'zh',
     seriesId: item.seriesId ?? null,
     episodeNo: Number(item.episodeNo) || null,
+    // 故事层：母版没有 versionPlatform，版本才有
+    storyId: item.storyId ?? null,
+    variantPlatform: item.variantPlatform ?? null,
     derivedFrom: item.derivedFrom ?? null,
     derivedMode: item.derivedMode ?? null,
     shotPlanCount: Array.isArray(item.shotPlan) ? item.shotPlan.length : 0,
@@ -846,6 +852,207 @@ async function topicEdition(store, item, view, platformId) {
     record,
     exportAt: lastExport?.at ?? null,
     renderAt: item.render?.at ?? null,
+  }
+}
+
+
+/** 故事的项目成员：母版 + 各平台变体，母版可能还没写 storyId，要单独并进来。 */
+function storyMembers(state, story = {}) {
+  const items = (state.items ?? []).filter(item => !item.deletedAt)
+  const master = items.find(item => item.id === story.masterId) ?? null
+  const rows = items.filter(item => item.storyId === story.id && item.id !== master?.id)
+  return { master, variants: rows }
+}
+
+/**
+ * 一个平台看哪些项目。
+ *
+ * B站 = 母版直出，所以母版本身排第一，再接 B站变体；
+ * X 不看自己的变体（从来没人给变体打 x 标），切片挂在小红书版本上，跟着小红书走。
+ */
+function storyPlatformRows(platform, master, variants) {
+  const key = platform === 'x' ? 'xiaohongshu' : platform
+  const own = variants.filter(item => (item.variantPlatform ?? 'bilibili') === key)
+  return platform === 'bilibili' ? [master, ...own].filter(Boolean) : own
+}
+
+/**
+ * 四个平台的状态：list 和 view 共用这一份判定，别写两份。
+ *
+ * 判定顺序（顺序即优先级，前端直接显示 label，不用自己拼）：
+ *  1. 母版没过审 → 四个平台一律「待派生」，派生按钮一起置灰；
+ *  2. B站看母版本身：已发布 >有成片待导出 > 任务在跑 > 未开工；
+ *  3. YouTube / 小红书看各自的变体：没有变体「未做」，有活没干完「制作中」，
+ *     全有成片才谈发布/集数；
+ *  4. X 只看小红书变体的 publish.clip：切过片就是「已切片」。
+ *
+ * publish.json 只读故事成员（母版 + 变体），不全表扫项目目录。
+ */
+export async function storyPlatformStates(store, state, story = {}) {
+  const gated = () => ({ status: 'gated', label: '待派生', count: 0 })
+  if (!story.approvedAt) {
+    return { bilibili: gated(), youtube: gated(), xiaohongshu: gated(), x: gated() }
+  }
+
+  const { master, variants } = storyMembers(state, story)
+  const rowsOf = platform => storyPlatformRows(platform, master, variants)
+
+  // 同一个项目可能同时是几个平台的成员（小红书变体既是小红书也是 X），按 id 去重只读一次
+  const publishes = new Map()
+  for (const platform of ['bilibili', 'youtube', 'xiaohongshu', 'x']) {
+    for (const item of rowsOf(platform)) {
+      if (!publishes.has(item.id)) publishes.set(item.id, await store.readPublish(item.id))
+    }
+  }
+
+  // 任务在跑优先看内存里的任务表；state 里残留的 task 字段也算，两边都认
+  const running = item => Boolean(item && (item.task?.running || publicTask(item.id)?.running))
+  const rendered = item => Boolean(item?.render?.path)
+  const publishedRecord = (items, platform) => {
+    for (const item of items) {
+      const hit = (publishes.get(item.id)?.records ?? [])
+        .find(row => row.platform === platform && row.status === 'published')
+      if (hit) return hit
+    }
+    return null
+  }
+  // 日期取发布记录 at 的 MM-DD，够界面显示「哪天发的」，不用整个时间戳
+  const dateOf = record => (record?.at ? String(record.at).slice(5, 10) : '')
+  const stateOf = (status, label, items, record = null) => {
+    const out = { status, label, count: items.length }
+    const date = dateOf(record)
+    if (date) out.date = date
+    return out
+  }
+
+  const out = {}
+
+  // B站母版直出：只看母版自己的发布记录和成片
+  {
+    const rows = rowsOf('bilibili')
+    const record = publishedRecord([master].filter(Boolean), 'bilibili')
+    out.bilibili = record
+      ? stateOf('published', '已发布', rows, record)
+      : rendered(master)
+        ? stateOf('exported', '待导出', rows)
+        : running(master)
+          ? stateOf('working', '制作中', rows)
+          : stateOf('idle', '未开工', rows)
+  }
+
+  for (const platform of ['youtube', 'xiaohongshu']) {
+    const rows = rowsOf(platform)
+    if (!rows.length) {
+      out[platform] = stateOf('idle', '未做', rows)
+      continue
+    }
+    // 有活没干完就别谈发布：一个在跑、或有一个还没成片，都算「制作中」
+    if (rows.some(running) || !rows.every(rendered)) {
+      out[platform] = stateOf('working', '制作中', rows)
+      continue
+    }
+    const record = publishedRecord(rows, platform)
+    if (record) {
+      out[platform] = stateOf('published', '已发布', rows, record)
+      continue
+    }
+    // 全有成片但没发布：多集的给「N 集」，单集的给「待导出」
+    out[platform] = rows.length > 1
+      ? stateOf('ready', `${rows.length} 集`, rows)
+      : stateOf('exported', '待导出', rows)
+  }
+
+  // X：跟着小红书变体走，切过片 / 待切片 / 制作中 / 未做
+  {
+    const rows = rowsOf('x')
+    if (rows.some(item => publishes.get(item.id)?.clip?.path)) out.x = stateOf('exported', '已切片', rows)
+    else if (rows.length && rows.every(rendered)) out.x = stateOf('ready', '待切片', rows)
+    else if (rows.length) out.x = stateOf('working', '制作中', rows)
+    else out.x = stateOf('idle', '未做', rows)
+  }
+
+  return out
+}
+
+/**
+ * 故事页视图：母版卡 + 平台矩阵。
+ *
+ * 母版卡：横竖两张封面 + 体检条（大纲 / 图 / 锚点 / 稿子）。
+ * 平台矩阵：每个平台一格，写清派生方式、规格、文案和当前状态。
+ * 空格子也返回（带「母版过审后可直接派生」），这样界面不用自己判断哪些平台缺。
+ */
+export async function storyView(store, state, storyId) {
+  const story = (state.stories ?? []).find(row => row.id === storyId)
+  if (!story) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+  const master = findItem(state, story.masterId)
+  const checks = runChecks(master, effectiveSettings(state, master))
+  const review = masterReviewState(master, { checks })
+  const { variants } = storyMembers(state, story)
+  const states = await storyPlatformStates(store, state, story)
+
+  // 封面按分镜取，不按 cover 字段：竖版图和横版图是同批出的，第一张有图的就是它
+  const shots = (master.segments ?? [])
+    .flatMap(seg => (Array.isArray(seg.shots) && seg.shots.length ? seg.shots : [seg]))
+  const horizontalCover = shots.find(shot => shot.imagePath)?.imagePath ?? master.cover?.path ?? null
+  const verticalCover = shots.find(shot => shot.verticalImagePath)?.verticalImagePath ?? null
+
+  const platforms = {}
+  for (const platform of ['bilibili', 'youtube', 'xiaohongshu', 'x']) {
+    const rows = storyPlatformRows(platform, master, variants)
+    const first = rows[0] ?? null
+    // 文案摘录取这一格第一个成片的 publish 文案，截 100 字当预览
+    const publish = first ? await store.readPublish(first.id) : null
+    const copy = composeCopy(platform, publish?.variants?.[platform] ?? {}, {
+      language: first?.language === 'en' ? 'en' : 'zh',
+    }).slice(0, 100)
+    // 别叫 state：那是本函数的入参，影子变量会让后面的人读岔
+    const platformState = states[platform] ?? { status: 'idle', label: '未做', count: 0 }
+    platforms[platform] = {
+      id: platform,
+      // 状态四件套与 list 的 states 同一套规则（同一个函数算的）
+      status: platformState.status,
+      label: platformState.label,
+      count: platformState.count,
+      ...(platformState.date ? { date: platformState.date } : {}),
+      copy,
+      // 派生方式：B站母版直出，英文版本地化重写，竖版按章切断（切出来几集就写几集）
+      mode: platform === 'bilibili' ? '母版直出'
+        : platform === 'youtube' ? '英文派生'
+          : platform === 'xiaohongshu'
+            ? (rows.length ? `竖版 · 切断 ${rows.length} 集` : '竖版 · 切断')
+            : '60 秒切片',
+      specs: rows.map(item => ({
+        width: Number(item.settings?.width) || 0,
+        height: Number(item.settings?.height) || 0,
+        language: item.language === 'en' ? 'en' : 'zh',
+      })),
+      episodes: rows.map(item => ({
+        id: item.id,
+        title: item.title ?? '',
+        episodeNo: Number(item.episodeNo) || null,
+        language: item.language === 'en' ? 'en' : 'zh',
+        secs: Math.round(Number(item.totalSecs) || 0),
+        hasRender: Boolean(item.render?.path),
+        stage: item.stage ?? 'idea',
+      })),
+    }
+  }
+
+  const masterView = itemView(master)
+  return {
+    id: story.id,
+    groupId: story.groupId,
+    title: story.title,
+    brief: story.brief,
+    motif: story.motif,
+    approvedAt: story.approvedAt,
+    review,
+    master: {
+      ...masterView,
+      horizontalCover,
+      verticalCover,
+    },
+    platforms,
   }
 }
 
@@ -1633,6 +1840,155 @@ async function startDerive(ctx, store, sourceId, targetLanguage) {
     return { chapters: outline.chapters.length }
   })
   return { id: item.id, task }
+}
+
+
+/**
+ * 竖版派生：从母版切出小红书 / X 版本。
+ *
+ * 复用：母版的竖版图（9:16，同批出齐）、事实、人物锚点、章节顺序。
+ * 重做：段边界（竖版 20 秒一段，长解说一章 90 秒）、每集冷开场。
+ *
+ * 切集规则：按大纲章节切，每集冷开场 + 若干章。
+ * 一章太长（> 上限）就自己成集；太短的相邻章合并到一集。
+ */
+export function planVerticalEpisodes(master, { maxMinutes = 6 } = {}) {
+  const chapters = Array.isArray(master?.outline?.chapters) ? master.outline.chapters : []
+  if (!chapters.length) return []
+  const limit = Math.max(1, Number(maxMinutes) || 6) * 60
+  const groups = []
+  let current = []
+  let currentSecs = 0
+  for (const chapter of chapters) {
+    const secs = Math.max(20, Number(chapter.seconds) || 90)
+    // 单章就超上限：自己成集，不和别章混
+    if (secs > limit) {
+      if (current.length) { groups.push(current); current = []; currentSecs = 0 }
+      groups.push([chapter])
+      continue
+    }
+    if (currentSecs + secs > limit && current.length) {
+      groups.push(current)
+      current = []
+      currentSecs = 0
+    }
+    current.push(chapter)
+    currentSecs += secs
+  }
+  if (current.length) groups.push(current)
+  return groups.map((group, index) => ({
+    index,
+    chapters: group.map(row => String(row.title ?? '').trim()).filter(Boolean),
+    seconds: group.reduce((sum, row) => sum + Math.max(20, Number(row.seconds) || 90), 0),
+    title: group.map(row => String(row.title ?? '').trim()).filter(Boolean).join(' / '),
+  }))
+}
+
+/**
+ * 竖版派生项目：新建一个 9:16 项目，抄母版的段与图（用竖版图），按集分组。
+ * 稿子文字沿用母版（事实只有一份），但段边界按竖版节奏重切。
+ */
+async function startVerticalDerive(ctx, store, masterId, { maxMinutes = 6 } = {}) {
+  const state = await store.read()
+  const master = findItem(state, masterId)
+  const story = (state.stories ?? []).find(row => row.masterId === masterId)
+  if (!story) throw Object.assign(new Error('这个项目不是故事母版'), { status: 400 })
+  if (!story.approvedAt) throw Object.assign(new Error('母版还没过审，先审一遍再派生'), { status: 409 })
+  if (master.derivedFrom) throw Object.assign(new Error('派生项目不能再派生'), { status: 400 })
+
+  const episodes = planVerticalEpisodes(master, { maxMinutes })
+  if (!episodes.length) throw Object.assign(new Error('母版还没有大纲，无法按章切集'), { status: 400 })
+
+  const now = new Date().toISOString()
+  const created = []
+  for (const episode of episodes) {
+    const item = {
+      id: newId('bk'),
+      title: `${master.title} · ${episode.title || `第 ${episode.index + 1} 集`}`,
+      topic: master.topic,
+      language: master.language === 'en' ? 'en' : 'zh',
+      storyId: story.id,
+      variantPlatform: 'xiaohongshu',
+      derivedFrom: master.id,
+      settings: {
+        ...(master.settings ?? {}),
+        format: 'short',
+        width: 1080,
+        height: 1920,
+        imageWidth: 1152,
+        imageHeight: 2048,
+        // 竖版短片：段短、句一镜、片尾不加订阅卡
+        segmentSeconds: 20,
+        shotMode: 'sentence',
+        shotMaxSeconds: 0,
+        intro: 'title',
+        endCard: false,
+      },
+      rawText: master.rawText ?? '',
+      angle: master.angle ?? '',
+      format: 'short',
+      targetMinutes: Math.max(1, Math.round(episode.seconds / 60)),
+      createdAt: now,
+      updatedAt: now,
+      segments: [],
+      render: null,
+      log: [{ at: now, text: `从《${master.title}》派生竖版第 ${episode.index + 1} 集` }],
+    }
+    await store.mutate(draft => { draft.items.unshift(item); return null })
+    created.push({ item, episode })
+  }
+
+  // 抄母版的段与竖版图：稿子文字沿用母版，段按竖版节奏重切
+  const masterDirs = await store.ensureItemDirs(masterId)
+  for (const { item, episode } of created) {
+    const dirs = await store.ensureItemDirs(item.id)
+    const segments = []
+    for (const seg of master.segments ?? []) {
+      const chapter = String(seg.chapter ?? '').trim()
+      if (chapter && !episode.chapters.includes(chapter)) continue
+      const shots = (Array.isArray(seg.shots) && seg.shots.length ? seg.shots : []).filter(shot => shot.verticalImagePath)
+      if (!shots.length) continue
+      // 竖版一个 TTS 段吃 4 镜左右（长解说的段是整章，竖版节奏要密）
+      for (let i = 0; i < shots.length; i += 4) {
+        const group = shots.slice(i, i + 4)
+        const text = group.map(shot => String(shot.text ?? '').trim()).filter(Boolean).join('')
+        if (!text) continue
+        const row = {
+          id: newId('seg'),
+          idx: segments.length,
+          text,
+          chapter,
+          audioPath: null,
+          audioSecs: 0,
+          shots: group.map((shot, index) => ({
+            id: shot.id ?? newId('sh'),
+            idx: index,
+            text: String(shot.text ?? '').trim(),
+            prompt: shot.prompt ?? '',
+            // 竖版图直接从母版目录复制过来
+            imagePath: shot.verticalImagePath,
+            imageAt: shot.verticalImageAt ?? null,
+            imageSize: shot.verticalImageSize ?? null,
+          })),
+        }
+        segments.push(row)
+        // 把母版的竖版图复制进新项目目录
+        for (const shot of group) {
+          const rel = String(shot.verticalImagePath).replace(/^images\//, '')
+          if (!rel) continue
+          await copyFile(join(masterDirs.images, rel), join(dirs.images, rel)).catch(() => {})
+        }
+      }
+    }
+    await store.mutate(draft => {
+      const target = findItem(draft, item.id)
+      target.segments = segments
+      target.outline = null
+      target.updatedAt = new Date().toISOString()
+      return null
+    })
+  }
+  return created.map(row => row.item)
 }
 
 /** 按共用分镜逐镜写目标语言旁白；每 4 镜打一个 TTS 段。 */
@@ -2474,6 +2830,136 @@ export function imageNameFor(seg, shot) {
   return shot
     ? `${prefix}-${(Number(shot.idx) || 0) + 1}.png`
     : `${prefix}.png`
+}
+
+
+/**
+ * 竖版文件名：横版 s001-3.png → 竖版 v-s001-3.png。
+ * 放在同一个 images 目录，媒体 URL 走同一套路径规则。
+ */
+export function verticalImageNameFor(seg, shot) {
+  const base = imageNameFor(seg, shot)
+  return base.startsWith('v-') ? base : `v-${base}`
+}
+
+/**
+ * 把一条横屏提示词改成竖屏构图：只换画幅那一段，其余（人物、动作、光线）原样保留。
+ *
+ * 为什么不能直接裁切横版图：竖屏的主体偏上、下部留给字幕，
+ * 横版图的构图留白方向相反，裁完会切掉人物或把主体压到中间。
+ * 也不能只把 Aspect 换掉 —— 那样模型还是按横版习惯构图，人物会挤在两侧。
+ */
+export function verticalPromptFor(prompt, { burnSubtitles = true } = {}) {
+  return normalizeFraming(String(prompt ?? ''), {
+    aspect: 'vertical 9:16 composition',
+    burnSubtitles,
+  })
+}
+
+
+/**
+ * 出一张竖版图（9:16）：同一句的提示词按竖屏构图改写，单独出图、单独记路径。
+ *
+ * 母版出齐横竖两套图之后，小红书和 X 版本直接复用竖版图，
+ * 不用再为每个平台重画一遍 —— 这是「只改横竖比」省下来的主要成本。
+ */
+async function drawVerticalShot(ctx, store, secrets, itemId, seg, shot, note, { signal }) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  const settings = effectiveSettings(state, item)
+  const dirs = await store.ensureItemDirs(itemId)
+  // 竖版固定 1152×2048（9:16）：母版的横版尺寸不能拿来裁，构图得重画
+  const width = 1152
+  const height = 2048
+  const source = String(shot?.prompt || seg.imagePrompt || shot?.text || '').slice(0, 1200)
+  const prompt = verticalPromptFor(withCompleteChinaMap(source), { burnSubtitles: settings.burnSubtitles === true })
+  const fix = String(note ?? '').trim().slice(0, 300)
+  const compact = STRUCTURED_SENTENCE_PROMPT.test(prompt)
+  const hint = anchorHint(item, prompt, { compact })
+  const content = fix
+    ? withAnchorHint(`画面要求：${fix}。${prompt}`, hint, { compact })
+    : withAnchorHint(prompt, hint, { compact })
+  const norm = await withTransientRetry(async () => {
+    const raw = await generateImage(settings, secrets, {
+      content, width, height, references: referenceImages(item, prompt, dirs, settings), signal,
+    })
+    return normalizeImageBuffer(raw, dirs, width, height, signal)
+  }, { signal })
+  const name = verticalImageNameFor(seg, shot)
+  await writeFile(join(dirs.images, name), norm.buffer)
+  await store.mutate(draft => {
+    const target = findItem(draft, itemId)
+    const row = target.segments.find(one => one.id === seg.id)
+    if (!row) return null
+    // 段级出图的项目（shotMode=segment，默认值）没有 shots，图落在段上：
+    // 这里不认段级分支的话，图生成成功也记不下来，过审判据永远数不到竖版图
+    if (!shot) {
+      row.verticalImagePath = `images/${name}`
+      row.verticalImageAt = Date.now()
+      row.verticalImageSize = `${norm.width}×${norm.height}`
+    } else {
+      const hit = (row.shots ?? []).find(one => one.id === shot.id)
+      if (hit) {
+        hit.verticalImagePath = `images/${name}`
+        hit.verticalImageAt = Date.now()
+        hit.verticalImageSize = `${norm.width}×${norm.height}`
+      }
+    }
+    target.updatedAt = new Date().toISOString()
+    return null
+  })
+  return { path: `images/${name}` }
+}
+
+/**
+ * 补齐竖版图：母版的每一句都缺竖版图时才画。
+ * 已经出的竖版图不重画，除非 force。
+ */
+export async function startVerticalImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
+  const state = await store.read()
+  const item = findItem(state, itemId)
+  if (!item.segments.length) throw Object.assign(new Error('还没有分段，先写稿'), { status: 400 })
+  const only = new Set(Array.isArray(onlyIds) ? onlyIds.map(String) : [])
+  const targets = []
+  for (const seg of item.segments) {
+    if (only.size && !only.has(seg.id)) continue
+    const shots = Array.isArray(seg.shots) && seg.shots.length ? seg.shots : [null]
+    for (const shot of shots) {
+      if (shot && shot.verticalImagePath && !force) continue
+      if (!shot && !seg.imagePath) continue
+      targets.push({ seg, shot })
+    }
+  }
+  if (!targets.length) return { skipped: item.segments.length }
+
+  return startTask(itemId, 'image', 1, async ({ report, signal }) => {
+    report(0, `准备出 ${targets.length} 张竖版图`, targets.length)
+    let done = 0
+    let failed = 0
+    for (const target of targets) {
+      if (signal.aborted) throw new Error('已停止')
+      try {
+        await drawVerticalShot(ctx, store, secrets, itemId, target.seg, target.shot, note, { signal })
+        done += 1
+        report(done, `已完成 ${done}/${targets.length} 张竖版图`, targets.length)
+      } catch (err) {
+        if (signal.aborted) throw err
+        failed += 1
+        await store.mutate(draft => {
+          const row = findItem(draft, itemId)?.segments.find(one => one.id === target.seg.id)
+          if (!row) return null
+          const text = `竖版图生成失败：${String(err?.message ?? err).slice(0, 100)}`
+          // 段级出图没有 shots 可挂，失败写回段上，不然段级项目连失败都看不见
+          if (!target.shot) { row.error = text; return null }
+          const hit = (row.shots ?? []).find(one => one.id === target.shot.id)
+          if (hit) hit.error = text
+          return null
+        }).catch(() => {})
+      }
+    }
+    if (failed && !done) throw new Error(`竖版图一张都没出成功（${failed} 张失败）`)
+    return { done, failed }
+  })
 }
 
 export async function startImages(ctx, store, secrets, itemId, onlyIds, note, { force = false } = {}) {
@@ -4368,6 +4854,7 @@ async function route(ctx, store, req, res) {
         items: state.items.filter(item => !item.deletedAt).map(itemView),
         series: state.series ?? [],
         groups: state.groups ?? [],
+        stories: state.stories ?? [],
         settings: publicSettings(settings),
         secrets: {
           ttsKey: Boolean(secrets.ttsKey),
@@ -5077,6 +5564,222 @@ async function route(ctx, store, req, res) {
         return json(res, 200, { ideas: state.ideas })
       }
       return json(res, 400, { error: `不认识的选题操作：${op}` })
+    }
+    case 'story': {
+      const op = String(body.op ?? 'list')
+      if (op === 'list') {
+        const state = await store.read()
+        const stories = state.stories ?? []
+        // 四平台状态一次算齐：主页每行都要显示，前端不再自己拼文案
+        const states = {}
+        for (const story of stories) {
+          states[story.id] = await storyPlatformStates(store, state, story)
+        }
+        return json(res, 200, { stories, groups: state.groups ?? [], states })
+      }
+      if (op === 'view') {
+        const id = String(body.id ?? '')
+        const state = await store.read()
+        return json(res, 200, { story: await storyView(store, state, id) })
+      }
+      if (op === 'approve' || op === 'unapprove') {
+        const id = String(body.id ?? '')
+        const state = await store.read()
+        const story = (state.stories ?? []).find(row => row.id === id)
+        if (!story) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+        const master = findItem(state, story.masterId)
+        if (op === 'unapprove') {
+          const { state: next } = await store.mutate(draft => {
+            const hit = (draft.stories ?? []).find(row => row.id === id)
+            if (!hit) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+            hit.approvedAt = ''
+            hit.updatedAt = new Date().toISOString()
+            return hit
+          })
+          return json(res, 200, { story: next.stories.find(row => row.id === id) })
+        }
+        // 过审前跑一遍判据：不合格就报清楚缺什么，不让人凭感觉点通过
+        const review = masterReviewState(master, { checks: runChecks(master, effectiveSettings(state, master)) })
+        if (!review.ok) {
+          return json(res, 409, {
+            error: '母版还没到能派生的状态',
+            review,
+          })
+        }
+        const { state: next } = await store.mutate(draft => {
+          const hit = (draft.stories ?? []).find(row => row.id === id)
+          if (!hit) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+          hit.approvedAt = new Date().toISOString()
+          hit.updatedAt = new Date().toISOString()
+          return hit
+        })
+        return json(res, 200, { story: next.stories.find(row => row.id === id), review })
+      }
+      if (op === 'derive') {
+        const id = String(body.id ?? '')
+        const platform = String(body.platform ?? 'xiaohongshu')
+        const state = await store.read()
+        const story = (state.stories ?? []).find(row => row.id === id)
+        if (!story) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+        if (!story.approvedAt) throw Object.assign(new Error('母版还没过审，先审一遍再派生'), { status: 409 })
+        // B站是母版直出，没有「派生」这条路；中文母版再走一次 startDerive 必撞
+        // 「目标语言和源项目相同」的 400，给句人话直接挡住
+        if (platform === 'bilibili') {
+          throw Object.assign(new Error('B站是母版直出，不用派生'), { status: 409 })
+        }
+        // 平台卡上「有版本就不给派生按钮」，这里同样要拦：重开会按全部章节再切一遍，
+        // 同 storyId / 同平台的变体翻倍，states 从「2 集」变「4 集」还要重新渲染一遍
+        const variantPlatform = platform === 'youtube' ? 'youtube' : 'xiaohongshu'
+        const already = (state.items ?? []).some(row => !row.deletedAt
+          && row.storyId === story.id
+          && row.id !== story.masterId
+          && (row.variantPlatform ?? '') === variantPlatform)
+        if (already) throw Object.assign(new Error('这个平台已经派生过了，从平台卡打开它的版本'), { status: 409 })
+        if (platform === 'youtube') {
+          // 英文版走已有的派生流程（复制分镜图 + 翻译大纲 + 本地化重写旁白）
+          const result = await startDerive(ctx, store, story.masterId, 'en')
+          await store.mutate(draft => {
+            const target = findItem(draft, result.id)
+            target.storyId = story.id
+            target.variantPlatform = platform
+            target.updatedAt = new Date().toISOString()
+            return null
+          })
+          return json(res, 200, { id: result.id, task: publicTask(result.id), started: Boolean(result.task) })
+        }
+        const items = await startVerticalDerive(ctx, store, story.masterId, { maxMinutes: Number(body.maxMinutes) || 6 })
+        return json(res, 200, { ids: items.map(row => row.id), started: true })
+      }
+      if (op === 'create') {
+        const now = new Date().toISOString()
+        const raw = body.story && typeof body.story === 'object' ? body.story : {}
+        const title = String(raw.title ?? '').trim()
+        const groupId = String(raw.groupId ?? '').trim()
+        // 母版可以不给：不给就现开一个最小项目，给了才走「认领已有项目」那条路
+        const masterId = String(raw.masterId ?? '').trim()
+        if (!title) throw Object.assign(new Error('先写故事名'), { status: 400 })
+        if (!groupId) throw Object.assign(new Error('先选一个题目（系列）'), { status: 400 })
+        const story = normalizeStoryRow({
+          ...raw,
+          title,
+          groupId,
+          masterId: '',
+          // approvedAt 只归 op:'approve' 管：客户端顺手传一个非空值进来，
+          // 新故事就「生而过审」，四条判据和派生闸门全绕过去了
+          approvedAt: '',
+          id: newId('st'),
+          createdAt: now,
+          updatedAt: now,
+        })
+        if (!story) throw Object.assign(new Error('先写故事名'), { status: 400 })
+
+        let createdMasterId = ''
+        const { state, result } = await store.mutate(draft => {
+          draft.groups = Array.isArray(draft.groups) ? draft.groups : []
+          draft.stories = Array.isArray(draft.stories) ? draft.stories : []
+          draft.series = Array.isArray(draft.series) ? draft.series : []
+          draft.items = Array.isArray(draft.items) ? draft.items : []
+          if (!draft.groups.some(row => row.id === groupId)) {
+            throw Object.assign(new Error('找不到这个题目'), { status: 400 })
+          }
+          // 重名检查和写入同一把锁：锁外检查会让两个并发请求都建成功
+          if (draft.stories.some(row => row.title === story.title)) {
+            throw Object.assign(new Error(`已经有一个「${story.title}」故事了`), { status: 409 })
+          }
+          // 通道：新母版没挂通道时挂到这个题的第一条通道上，同一个题该长在同一条通道里
+          const channel = draft.series.find(row => row.groupId === groupId) ?? null
+
+          if (masterId) {
+            const master = draft.items.find(row => row.id === masterId && !row.deletedAt) ?? null
+            // 认领判据：要么是某条故事的母版，要么身上的 storyId 指着另一条活着的故事
+            const claimed = Boolean(master) && (
+              draft.stories.some(row => row.masterId === masterId)
+              || draft.items.some(row => row.id === masterId && row.storyId && draft.stories
+                .some(one => one.id === row.storyId && one.id !== story.id))
+            )
+            // 项目不存在、已删除、被别的故事占着，都回 409：别把别人的母版抢走
+            if (!master || claimed) {
+              throw Object.assign(new Error('这个项目已经有故事了，换一个项目当母版'), { status: 409 })
+            }
+            master.storyId = story.id
+            delete master.variantPlatform
+            master.updatedAt = now
+            if (!master.seriesId && channel) master.seriesId = channel.id
+            story.masterId = master.id
+          } else {
+            const language = channel?.language === 'en' ? 'en' : 'zh'
+            const provider = draft.settings?.ttsProvider === 'minimax' ? 'minimax' : 'mimo'
+            const voice = provider === 'minimax'
+              ? (language === 'en' ? 'English_expressive_narrator' : 'presenter_male')
+              : DEFAULT_SETTINGS.voice
+            const item = {
+              id: newId('bk'),
+              // 母版题名跟故事名一致（故事名上限 80 字），截到 60 会让通道分集行和故事页标题对不上
+              title: title.slice(0, 80),
+              topic: title,
+              language,
+              ...(channel ? { seriesId: channel.id } : {}),
+              // 母版按设计是中文 16:9 的原片：画幅和体裁固定，结构与画风沿用通道，
+              // 这样同一题的母版和它的通道口径才对得上
+              settings: {
+                segmentSeconds: 90,
+                format: 'long',
+                voice,
+                structure: structureOf(channel?.structure).id,
+                shotMode: 'sentence',
+                shotMaxSeconds: 4.5,
+                width: 1920,
+                height: 1080,
+                visualStyle: VISUAL_STYLES[channel?.visualStyle]
+                  ? channel.visualStyle
+                  : DEFAULT_SETTINGS.visualStyle,
+                character: '',
+                appearance: '',
+                intro: 'none',
+                imageWidth: 2048,
+                imageHeight: 1152,
+              },
+              rawText: '',
+              angle: '',
+              format: 'long',
+              targetMinutes: Math.max(1, Math.min(30, Number(channel?.targetMinutes) || 12)),
+              storyId: story.id,
+              createdAt: now,
+              updatedAt: now,
+              segments: [],
+              render: null,
+              log: [{ at: now, text: `立项：${title}` }],
+            }
+            draft.items.unshift(item)
+            story.masterId = item.id
+            createdMasterId = item.id
+          }
+          draft.stories.unshift(story)
+          return story
+        })
+        if (createdMasterId) {
+          // 目录建失败不回滚故事：写稿、出图每一步都会自己 ensureItemDirs
+          await store.ensureItemDirs(createdMasterId).catch(() => {})
+        }
+        return json(res, 200, { story: result, stories: state.stories })
+      }
+      if (op === 'update') {
+        const id = String(body.id ?? '')
+        const patch = body.story && typeof body.story === 'object' ? body.story : {}
+        const { state, result } = await store.mutate(draft => {
+          const hit = (draft.stories ?? []).find(row => row.id === id)
+          if (!hit) throw Object.assign(new Error('找不到这个故事'), { status: 404 })
+          const next = normalizeStoryRow({
+            ...hit, ...patch, id: hit.id, masterId: hit.masterId, approvedAt: hit.approvedAt,
+            createdAt: hit.createdAt, updatedAt: new Date().toISOString(),
+          })
+          if (!next) throw Object.assign(new Error('故事名不能为空'), { status: 400 })
+          Object.assign(hit, next)
+          return hit
+        })
+        return json(res, 200, { story: result, stories: state.stories })
+      }
+      throw Object.assign(new Error(`不认识的 story 操作：${op}`), { status: 400 })
     }
     case 'series': {
       const op = String(body.op ?? 'list')
@@ -6075,6 +6778,21 @@ async function route(ctx, store, req, res) {
           task: null,
           skipped: true,
           message: '没有要补的图：目标画面都已出过或已锁定；要覆盖重画请点「全部重出图」。',
+        })
+      }
+      return json(res, 200, { task: publicTask(id) })
+    }
+    case 'image/vertical': {
+      // 竖版图：母版每一句按 9:16 构图另出一张，供小红书 / X 版本复用
+      const id = String(body.id ?? '')
+      const secrets = await store.readSecrets()
+      const only = Array.isArray(body.only) ? body.only.map(String) : null
+      const started = await startVerticalImages(ctx, store, secrets, id, only, typeof body.note === 'string' ? body.note.slice(0, 300) : '', { force: body.force === true })
+      if (started?.skipped) {
+        return json(res, 200, {
+          task: null,
+          skipped: true,
+          message: '竖版图都出过了；要重画请点「全部重出竖版图」。',
         })
       }
       return json(res, 200, { task: publicTask(id) })

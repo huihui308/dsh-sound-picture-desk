@@ -619,8 +619,8 @@ window.__ModuleLoader__.load({
 .sd-gchip i{width:6px;height:6px;border-radius:50%;display:block}
 .sd-gchip s{text-decoration:none;color:var(--dsw-alias-label-tertiary)}
 .sd-gchip[data-empty="1"]{background:transparent;border:1px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}
-.sd-gfoot{display:flex;align-items:center;gap:10px;padding:9px 14px 11px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;color:var(--dsw-alias-label-tertiary)}
-.sd-gfoot .line{flex:1;height:1px;background:var(--dsw-alias-border-l1)}
+.sd-gfoot,.sd-sfoot{display:flex;align-items:center;gap:10px;padding:9px 14px 11px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-gfoot .line,.sd-sfoot .line{flex:1;height:1px;background:var(--dsw-alias-border-l1)}
 
 .sd-loose{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:2px 22px}
 .sd-lrow{display:flex;align-items:center;gap:11px;padding:7px 6px;border:none;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
@@ -791,6 +791,103 @@ window.__ModuleLoader__.load({
 .sd-root[data-theme="dsh"] .sd-danger,
 .sd-root[data-theme="dsh"] .sd-error{color:#ef8a76}
 
+/* ---- 故事层 v3（移植 docs/design-story-v3/mockup.html）：主页故事行 / 系列页故事行 / 故事页平台矩阵 ----
+   mockup 的 --bg/--line/--label/--brand/--ok/--warn 一律换成宿主 --dsw-alias-* 别名，跟着主题走；
+   平台圆点颜色不写死在 CSS 里 —— JS 取 CHANNEL_META（bili/yt/xhs/x 各有各的色），这里只给「未点亮」的底色。 */
+.sd-stories{display:flex;flex-direction:column;gap:5px;margin-top:2px}
+.sd-storyline{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 7px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid transparent;cursor:pointer}
+.sd-storyline:hover{border-color:var(--dsw-alias-border-l1)}
+.sd-storyline:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.sd-sthumb{width:30px;height:30px;flex:0 0 30px;border-radius:5px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-stitle{flex:1;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-plats{display:flex;gap:4px;align-items:center;flex:0 0 auto}
+.sd-pd{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--dsw-alias-bg-layer-3);border:1px solid var(--dsw-alias-border-l1);box-sizing:border-box}
+.sd-stmeta{flex:0 0 auto;font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+
+/* 系列页：一个故事一行，左双封面、中母版状态、右平台状态列 */
+.sd-storyrow{display:flex;align-items:center;gap:13px;margin-bottom:8px;padding:10px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);cursor:pointer}
+.sd-storyrow:hover{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-3)}
+.sd-cover16{width:112px;height:63px;flex:0 0 112px;border-radius:7px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-cover9{width:44px;height:78px;flex:0 0 44px;border-radius:6px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-stmain{flex:1;min-width:0}
+.sd-stitle2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+/* 副标题（母版 topic）压在故事名后面，字重和字号都退一档，别和标题抢 */
+.sd-stitle2 .sd-sub2{font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary)}
+.sd-sdesc{font-size:11px;color:var(--dsw-alias-label-secondary);margin-top:5px;line-height:1.5}
+.sd-masterline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:7px;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+/* pill 四档：默认绿（过审/已发布），wait 琥珀，idle/gray 是没开工的灰 */
+.sd-pill{height:18px;padding:0 7px;border-radius:5px;font-size:10px;display:inline-flex;align-items:center;gap:4px;background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--dsw-alias-state-success-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 22%,transparent)}
+.sd-pill[data-tone="wait"]{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 13%,transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 24%,transparent)}
+.sd-pill[data-tone="idle"]{background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
+.sd-pill[data-tone="gray"]{background:color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent);color:var(--dsw-alias-label-tertiary);border-color:var(--dsw-alias-border-l2)}
+.sd-platcol{display:flex;flex-direction:column;gap:5px;flex:0 0 152px}
+.sd-platrow{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+.sd-platrow .nm{width:52px;color:var(--dsw-alias-label-tertiary)}
+.sd-platrow .sd-st{margin-left:auto;font-size:9.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-platrow .sd-st[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
+.sd-platrow .sd-st[data-tone="wait"]{color:var(--dsw-alias-state-warn-primary)}
+.sd-platrow .sd-st[data-tone="idle"]{color:var(--dsw-alias-label-tertiary)}
+.sd-go{flex:0 0 auto;font-size:13px;color:var(--dsw-alias-label-tertiary)}
+
+/* 故事页：顶部母版卡 + 下面四格平台矩阵（下一阶段的 StoryView 直接用） */
+.sd-master{display:flex;align-items:center;gap:16px;margin-bottom:14px;padding:14px 15px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-layer-1)}
+.sd-m16{width:196px;height:110px;flex:0 0 196px;border-radius:8px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-m9{width:62px;height:110px;flex:0 0 62px;border-radius:7px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-m9wrap{display:flex;flex-direction:column;gap:6px;align-items:center}
+.sd-m9wrap span{font-size:9.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-mtitle{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:15px;font-weight:650;color:var(--dsw-alias-label-primary)}
+.sd-mdesc{font-size:11.5px;color:var(--dsw-alias-label-secondary);margin-top:6px;line-height:1.55}
+.sd-mrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-macts{margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end;flex:0 0 auto}
+.sd-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:13px}
+/* .sd-pcard 已经是主页项目墙那张卡：故事页平台卡必须挂在 .sd-mgrid 里才拿到这套样式 */
+.sd-mgrid>.sd-pcard{display:flex;flex-direction:column;padding:0;cursor:default;border-color:var(--dsw-alias-border-l2);border-radius:12px}
+.sd-mgrid>.sd-pcard[data-locked="1"]{opacity:.62}
+.sd-phead{display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.sd-phead b{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.sd-phead .mode{margin-left:auto;font-size:9.5px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:1px 6px}
+.sd-pbody{padding:11px 12px 12px;display:flex;flex-direction:column;gap:9px;flex:1}
+.sd-pthumbs{display:flex;gap:7px}
+.sd-pthumb{width:100%;border-radius:6px;object-fit:cover;background:var(--dsw-alias-bg-layer-3);display:block}
+.sd-pthumb[data-ratio="16"]{aspect-ratio:16/9}
+.sd-pthumb[data-ratio="9"]{aspect-ratio:9/16;width:62px}
+.sd-pname{font-size:12px;color:var(--dsw-alias-label-primary);line-height:1.45}
+.sd-pspec{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-pspec .kb{background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 5px}
+.sd-pcopy{font-size:10.5px;color:var(--dsw-alias-label-secondary);line-height:1.5;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:7px;padding:7px 8px}
+.sd-pcopy .h{font-size:9.5px;color:var(--dsw-alias-label-tertiary);letter-spacing:.04em}
+.sd-pfoot{margin-top:auto;display:flex;align-items:center;gap:7px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2);font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.sd-pfoot .sd-btn{margin-left:auto}
+.sd-lockmsg{border:1px dashed var(--dsw-alias-border-l1);border-radius:8px;padding:10px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:10.5px;line-height:1.6}
+.sd-noteline{margin-top:12px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);line-height:1.7}
+/* 母版卡中间那栏要能被两侧挤窄（封面宽、按钮固定），不给 flex:1 会塌成一条 */
+.sd-minfo{flex:1;min-width:0}
+/* 文案摘录压成三行：平台卡等高排，长文案把格子撑得参差不齐就不好看了 */
+.sd-pcopy .txt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* 页脚状态条：过审状态 + 成片数 + 待派生数，一排小圆点跟 mockup 对齐 */
+.sd-statusline{margin-top:14px;padding-top:11px;border-top:1px solid var(--dsw-alias-border-l1);display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.sd-statusline .sd-review-dot{margin-top:0}
+.sd-statusline .sp{flex:1}
+
+/* 派生选择弹窗的三行（YouTube / 小红书 / X）：一行一个平台，状态和按钮都在行里 */
+.sd-derow{display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-derow:first-of-type{border-top:none}
+.sd-derow .nm{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.sd-derow .sd-pill{margin-left:auto}
+.sd-derow .sd-btn{flex:0 0 auto}
+
+/* 审一遍弹窗：外壳复用 sd-dialog，行样式单独一套，别和稿子体检的 sd-audit-* 混了 */
+.sd-review-list{display:flex;flex-direction:column;margin-top:10px;max-height:56vh;overflow:auto}
+.sd-review-row{display:flex;gap:9px;align-items:flex-start;padding:9px 2px;border-top:1px solid var(--dsw-alias-border-l1)}
+.sd-review-row:first-child{border-top:none}
+.sd-review-dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--dsw-alias-label-tertiary)}
+.sd-review-dot[data-level="error"]{background:var(--dsw-alias-state-error-primary)}
+.sd-review-dot[data-level="warn"]{background:var(--dsw-alias-state-warn-primary)}
+.sd-review-dot[data-level="ok"]{background:var(--dsw-alias-state-success-primary)}
+.sd-review-main{flex:1;min-width:0}
+.sd-review-title{font-size:12.5px;font-weight:600}
+.sd-review-detail{font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.sd-review-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
 `
 
@@ -824,7 +921,14 @@ window.__ModuleLoader__.load({
       } catch {
         body = null
       }
-      if (!response.ok) throw new Error(body?.error || `请求失败（HTTP ${response.status}）`)
+      if (!response.ok) {
+        const error = new Error(body?.error || `请求失败（HTTP ${response.status}）`)
+        // 状态码和响应体挂在错误上：故事页靠 404 认「故事没了」，
+        // 过审 409 要拿 body.review 把弹窗里的体检条刷成服务端那份最新的
+        error.status = response.status
+        error.body = body
+        throw error
+      }
       // 200 却不是 JSON（代理错误页、SPA 回退）：当成功返回会让调用方拿到 null 直接崩
       if (body === null || typeof body !== 'object') throw new Error('服务返回的不是 JSON：插件服务可能没就绪')
       return body
@@ -912,6 +1016,13 @@ window.__ModuleLoader__.load({
       const [projectTab, setProjectTab] = useState(null)
       // 现在是「系列 id」，也可能是未归组通道的 `solo:<seriesId>`
       const [currentSeriesId, setCurrentSeriesId] = useState(null)
+      // 故事页当前打开的故事；storyDialog 是「新建故事」弹窗（null = 关着，
+      // 开着时带 group —— 系列页打开就把当前系列预选进弹窗，主页打开则由用户自己选）
+      const [currentStoryId, setCurrentStoryId] = useState(null)
+      const [storyDialog, setStoryDialog] = useState(null)
+      // 「＋ 新建系列…」两步不原子（先建系列再建故事）：故事那步失败时系列已经落盘，
+      // 弹窗还开着，重试要复用刚建的那个，别每次失败都多一个空系列
+      const newGroupRef = useRef(null)
       // 系列弹窗（改名/简介/母题）；通道弹窗（加通道、改通道规格）分开
       const [groupDialog, setGroupDialog] = useState(null)
       const [channelDialog, setChannelDialog] = useState(null)
@@ -928,6 +1039,23 @@ window.__ModuleLoader__.load({
       const loadSeq = useRef(0)
       // 同一时刻只让一个 /state 在路上：服务端忙时响应可能超过轮询间隔，叠加请求只会越等越慢
       const loadInFlight = useRef(false)
+      // 故事平台状态（/story list 的 states）：系列页右列的「已发布 / 2 集 / 待派生」都从这里来。
+      // 只有系列页在场时才拉 —— 别的视图（含轮询期间）不该为它多发请求。
+      const [storyStates, setStoryStates] = useState({})
+      const storyStatesSeq = useRef(0)
+      const wantStoryStates = useRef(false)
+      const refreshStoryStates = useCallback(async () => {
+        if (!wantStoryStates.current) return
+        const seq = ++storyStatesSeq.current
+        try {
+          const result = await post('story', { op: 'list' })
+          // 旧响应晚回来不能盖掉新响应：和 /state 一样按序号放行
+          if (seq !== storyStatesSeq.current || !result?.states) return
+          setStoryStates(result.states)
+        } catch {
+          // 状态拉不到就先用 items 兜底估算（见 storyPlatformStateOf），不打断页面
+        }
+      }, [])
 
       const load = useCallback(async () => {
         const seq = ++loadSeq.current
@@ -941,6 +1069,9 @@ window.__ModuleLoader__.load({
             if (prev && next.items.some(row => row.id === prev)) return prev
             return next.items[0]?.id ?? null
           })
+          // /state 回来顺手刷一次平台状态：run()（过审 / 派生）走的也是这条路，
+          // 不刷的话右列会停在操作前的旧文案上
+          refreshStoryStates()
           return next
         } catch (err) {
           if (seq !== loadSeq.current) return null
@@ -952,6 +1083,13 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { load() }, [load])
+
+      // 进系列页（或换了一个系列）就拉一次平台状态；离开系列页就不再发这个请求
+      useEffect(() => {
+        wantStoryStates.current = view === 'series'
+        if (view !== 'series') return
+        refreshStoryStates()
+      }, [view, currentSeriesId, refreshStoryStates])
 
       const anyRunning = Boolean(data?.items?.some(row => row.task?.running))
       useEffect(() => {
@@ -989,8 +1127,8 @@ window.__ModuleLoader__.load({
         [data, currentId],
       )
       const groupViews = useMemo(
-        () => seriesGroupsView(data?.groups ?? [], data?.series ?? [], data?.items ?? []),
-        [data],
+        () => seriesGroupsView(data?.groups ?? [], data?.series ?? [], data?.items ?? [], data?.stories ?? []),
+        [data, data?.stories],
       )
       const currentSeries = useMemo(
         () => groupViews.find(row => row.id === currentSeriesId) ?? null,
@@ -1057,6 +1195,13 @@ window.__ModuleLoader__.load({
         setView('series')
       }, [])
 
+      // 点故事行进故事页（本阶段是占位，下一阶段换成完整 StoryView）
+      const openStory = useCallback(id => {
+        setNotice(null)
+        setCurrentStoryId(id)
+        setView('story')
+      }, [])
+
       const clearChat = useCallback(async () => {
         try {
           await post('chat/clear', {})
@@ -1099,13 +1244,28 @@ window.__ModuleLoader__.load({
             onSettings: () => setSettingsOpen(true),
           }),
           h('div', { className: 'sd-pane' },
+            // 主页 / 系列页 / 故事页没有 Project 头部那个提示位，notice 得在这里落一下 ——
+            // 否则「故事建好了」「派生失败：先生成大纲再派生」这类提示一个字都看不见。
+            // 项目页自己在阶段条下面渲染 notice，这里跳过，别重复显示
+            notice && (view === 'home' || view === 'series' || view === 'story')
+              ? h('div', {
+                className: 'sd-error',
+                style: {
+                  margin: '10px 16px 0',
+                  ...(notice.tone === 'error' ? null : { color: 'var(--dsw-alias-state-success-primary)' }),
+                },
+              }, typeof notice === 'string' ? notice : notice.text)
+              : null,
             view === 'home'
               ? h(HomeView, {
                 groups: data.groups ?? [],
                 series: data.series ?? [],
                 items: data.items,
+                stories: data.stories ?? [],
                 onOpen: openItem,
                 onPublish: openPublish,
+                onOpenStory: openStory,
+                onCreateStory: () => { setNotice(null); setStoryDialog({ group: null }) },
                 onOpenGroup: id => {
                   setNotice(null)
                   setCurrentSeriesId(id)
@@ -1118,8 +1278,15 @@ window.__ModuleLoader__.load({
                 ? currentSeries
                   ? h(GroupView, {
                     view: currentSeries,
+                    storyStates,
                     onOpen: openItem,
                     onPublish: openPublish,
+                    onOpenStory: openStory,
+                    // 建故事时把当前系列预选进弹窗；散件（solo）视图没有系列，弹窗里自己选
+                    onCreateStory: () => {
+                      setNotice(null)
+                      setStoryDialog({ group: currentSeries.group ?? null })
+                    },
                     onBack: () => setView('home'),
                     onAddEpisode: seriesId => {
                       const row = (data.series ?? []).find(item => item.id === seriesId)
@@ -1142,7 +1309,26 @@ window.__ModuleLoader__.load({
                     onCreate: () => { setNotice(null); setCreatingForSeries(null); setCreating(true) },
                     model: data.model,
                   })
-              : view === 'ideas' ? h(IdeasView, {
+                // 故事页：StoryView 拉数据、StoryPage 纯展示；面包屑带着 group 回系列页，没有系列就回主页
+                : view === 'story'
+                  ? h(StoryView, {
+                    storyId: currentStoryId,
+                    data,
+                    setNotice,
+                    onOpenItem: openItem,
+                    onOpenPublish: openPublish,
+                    onReload: load,
+                    onBack: group => {
+                      setNotice(null)
+                      if (group) {
+                        setCurrentSeriesId(group.id)
+                        setView('series')
+                      } else {
+                        setView('home')
+                      }
+                    },
+                  })
+                  : view === 'ideas' ? h(IdeasView, {
                 data,
                 onUse: idea => { setNotice(null); setNewIdea(idea); setNewTopic(idea?.title ?? ''); setCreating(true) },
               })
@@ -1252,6 +1438,45 @@ window.__ModuleLoader__.load({
                 setNotice({ tone: 'error', text: err.message })
                 throw err
               }
+            },
+          }) : null,
+          storyDialog ? h(StoryDialog, {
+            groups: data.groups ?? [],
+            items: data.items,
+            stories: data.stories ?? [],
+            groupContext: storyDialog.group ?? null,
+            onClose: () => { setStoryDialog(null); newGroupRef.current = null },
+            onSave: async payload => {
+              // 出错直接往外抛：StoryDialog 接住后把服务端的中文错误（重名 409 / 缺 groupId 400）显示出来
+              // 顺手建系列：先 group-create 拿到 id，再拿它去建故事，一步都不用用户重填
+              let groupId = payload.groupId
+              if (payload.newGroupName) {
+                const cached = newGroupRef.current
+                if (cached && cached.name === payload.newGroupName) {
+                  // 上一轮已经建过这个系列（故事那步失败了）：直接复用，别再开一个空系列
+                  groupId = cached.id
+                } else {
+                  const created = await post('series', {
+                    op: 'group-create',
+                    group: { name: payload.newGroupName, brief: '', motif: '' },
+                  })
+                  groupId = created?.group?.id
+                  if (!groupId) throw new Error('系列没建成，再试一次')
+                  newGroupRef.current = { name: payload.newGroupName, id: groupId }
+                }
+              }
+              await post('story', {
+                op: 'create',
+                story: {
+                  title: payload.title,
+                  groupId,
+                  ...(payload.masterId ? { masterId: payload.masterId } : {}),
+                },
+              })
+              await load()
+              setStoryDialog(null)
+              newGroupRef.current = null
+              setNotice('故事建好了')
             },
           }) : null,
           attachingSeries ? h(AttachProjectDialog, {
@@ -1921,8 +2146,10 @@ window.__ModuleLoader__.load({
     /**
      * 主页与系列页共用的分组视图：系列（分组）→ 通道（原来那条 series）→ 分集（items）。
      * 没挂系列的通道各自成一个「单通道系列」，和当年一题一平台的观感保持一致。
+     * 第 4 参 stories 把该组的故事挂到 view.stories 上：master 按 masterId 从 items 找，
+     * variants 是挂在同一故事下、但不是母版的项目（派生变体没有 seriesId，只能从这里认）。
      */
-    function seriesGroupsView(groups = [], series = [], items = []) {
+    function seriesGroupsView(groups = [], series = [], items = [], stories = []) {
       const episodesOf = seriesId => [...items]
         .filter(item => item.seriesId === seriesId)
         .sort((a, b) => (a.episodeNo || 0) - (b.episodeNo || 0))
@@ -1930,11 +2157,20 @@ window.__ModuleLoader__.load({
         .filter(row => row.groupId === groupId)
         .sort((a, b) => CHANNEL_ORDER.indexOf(a.platform) - CHANNEL_ORDER.indexOf(b.platform))
         .map(row => ({ series: row, episodes: episodesOf(row.id), label: '' }))
+      const resolveStory = story => ({
+        ...story,
+        master: items.find(item => item.id === story.masterId) ?? null,
+        variants: items.filter(item => item.storyId === story.id && item.id !== story.masterId),
+      })
+      const storiesOf = groupId => stories.filter(row => row.groupId === groupId).map(resolveStory)
       const list = []
       for (const group of groups) {
         const channels = channelsOf(group.id)
         channels.forEach(channel => { channel.label = channelLabelOf(channel.series, group.name) })
-        list.push({ id: group.id, group, name: group.name, brief: group.brief, motif: group.motif, channels })
+        list.push({
+          id: group.id, group, name: group.name, brief: group.brief, motif: group.motif,
+          channels, stories: storiesOf(group.id),
+        })
       }
       for (const row of series) {
         if (row.groupId && groups.some(group => group.id === row.groupId)) continue
@@ -1945,12 +2181,20 @@ window.__ModuleLoader__.load({
           brief: row.brief,
           motif: row.motif,
           channels: [{ series: row, episodes: episodesOf(row.id), label: channelLabelOf(row, '') }],
+          // 散件通道没有「系列」这层，故事不会归到它头上
+          stories: [],
         })
       }
       return list
     }
 
     function groupCoverOf(view) {
+      // 有故事就优先用第一个故事的母版：母版是这个题的主视觉，通道封面只是备胎
+      const master = view.stories?.[0]?.master
+      if (master) {
+        const thumb = projectThumb(master)
+        if (thumb) return { item: master, thumb }
+      }
       for (const channel of view.channels) {
         for (const item of channel.episodes) {
           const thumb = projectThumb(item)
@@ -1961,7 +2205,18 @@ window.__ModuleLoader__.load({
     }
 
     function groupStatsOf(view) {
-      const episodes = view.channels.flatMap(channel => channel.episodes)
+      // 分集 ∪ 故事成员（母版 + 变体）按 id 去重：母版往往不在通道里，
+      // 只数通道分集会让「已成片 / 最近更新」漏掉故事那一半
+      const episodes = []
+      const seen = new Set()
+      const push = item => {
+        if (item && !seen.has(item.id)) { seen.add(item.id); episodes.push(item) }
+      }
+      view.channels.forEach(channel => channel.episodes.forEach(push))
+      ;(view.stories ?? []).forEach(story => {
+        push(story.master)
+        ;(story.variants ?? []).forEach(push)
+      })
       return {
         episodes,
         total: episodes.length,
@@ -1971,16 +2226,50 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * 故事行右侧三枚圆点谁点亮：bili 看母版有没有成片，yt/xhs 看对应平台的变体。
+     * 圆点颜色由调用方从 CHANNEL_META 取，这里只管亮灭。
+     */
+    function storyPlatLights(story) {
+      const variants = story?.variants ?? []
+      return {
+        bili: Boolean(story?.master?.render),
+        yt: variants.some(item => item.variantPlatform === 'youtube' && item.render),
+        xhs: variants.some(item => item.variantPlatform === 'xiaohongshu' && item.render),
+      }
+    }
+
+    /** 卡内故事行的那格状态：过审优先；没过审但 B站出过片就是「仅 B站」，否则「母版待审」。 */
+    function storyRowMeta(story) {
+      if (story?.approvedAt) return '母版已过审'
+      const lit = storyPlatLights(story)
+      if (lit.bili && !lit.yt && !lit.xhs) return '仅 B站'
+      return '母版待审'
+    }
+
     const monthDayOf = value => {
       const text = String(value ?? '')
       return /^\d{4}-\d{2}-\d{2}/.test(text) ? `${text.slice(5, 7)}-${text.slice(8, 10)}` : ''
     }
 
     /** 系列卡：一个题一张，通道压成徽章，未归组的杂项不进主视觉。 */
-    function GroupCard({ view, onOpen }) {
+    function GroupCard({ view, onOpen, onOpenStory = () => {} }) {
       const cover = groupCoverOf(view)
       const stats = groupStatsOf(view)
       const recent = monthDayOf(stats.latest)
+      const stories = view.stories ?? []
+      // 卡脚「N 个故事 · M 个平台」的 M：全卡故事点亮过的平台去重后数一遍
+      const litPlatforms = new Set()
+      for (const story of stories) {
+        const lit = storyPlatLights(story)
+        for (const key of ['bili', 'yt', 'xhs']) if (lit[key]) litPlatforms.add(key)
+      }
+      // 整张卡是 <button>，故事行不能再嵌 <button>（HTML 不允许），
+      // 所以用 span[role=button]：点它 stopPropagation 阻止冒泡到系列页，键盘 Enter/Space 自己处理
+      const openStory = (event, storyId) => {
+        event.stopPropagation()
+        onOpenStory(storyId)
+      }
       return h('button', { className: 'sd-gcard', type: 'button', onClick: () => onOpen(view.id) },
         h('span', { className: 'sd-gcover' },
           cover
@@ -1994,7 +2283,43 @@ window.__ModuleLoader__.load({
           recent ? h('span', { className: 'sd-grecent' }, `最近 ${recent}`) : null),
         h('span', { className: 'sd-gbody' },
           h('span', { className: 'sd-gname' }, view.name || '未命名系列', h('em', null, '›')),
-          h('span', { className: 'sd-gbrief' }, view.brief || '还没有写系列简介')),
+          h('span', { className: 'sd-gbrief' }, view.brief || '还没有写系列简介'),
+          stories.length
+            ? h('span', { className: 'sd-stories' }, stories.map(story => {
+              const lit = storyPlatLights(story)
+              const thumb = story.master ? projectThumb(story.master) : null
+              return h('span', {
+                className: 'sd-storyline', key: story.id,
+                role: 'button', tabIndex: 0,
+                onClick: event => openStory(event, story.id),
+                onKeyDown: event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    openStory(event, story.id)
+                  }
+                },
+              },
+              thumb
+                ? h('img', {
+                  className: 'sd-sthumb',
+                  src: mediaUrl(story.master.id, thumb.src,
+                    typeof thumb.at === 'number' ? thumb.at : (thumb.at ? Date.parse(thumb.at) : undefined)),
+                  alt: '', loading: 'lazy',
+                })
+                : h('span', { className: 'sd-sthumb' }),
+              h('span', { className: 'sd-stitle' }, story.title || '未命名故事'),
+              h('span', { className: 'sd-plats' },
+                [['bili', 'bilibili'], ['yt', 'youtube'], ['xhs', 'xiaohongshu']].map(([key, platform]) => h('i', {
+                  key,
+                  className: 'sd-pd', 'data-p': key,
+                  // 点亮的圆点用 CHANNEL_META 的平台色，没点亮留 CSS 的灰底
+                  style: lit[key]
+                    ? { background: channelMeta(platform).color, borderColor: 'transparent' }
+                    : null,
+                }))),
+              h('span', { className: 'sd-stmeta' }, storyRowMeta(story)))
+            }))
+            : null),
         h('span', { className: 'sd-gchips' }, view.channels.length
           ? view.channels.map(channel => h('span', {
             className: 'sd-gchip', key: channel.series.id,
@@ -2006,7 +2331,8 @@ window.__ModuleLoader__.load({
         h('span', { className: 'sd-gfoot' },
           h('span', null, view.motif || '还没写母题'),
           h('span', { className: 'line' }),
-          h('span', null, `${stats.total} 集`)))
+          // 卡脚统一是「几个故事 · 几个平台」；还没有故事的卡也照说，别再回落成旧的「N 集」
+          h('span', null, `${stories.length} 个故事 · ${litPlatforms.size} 个平台`)))
     }
 
     /** 分集行：一个通道里的一集，点开进项目，右端直通发布页。 */
@@ -2082,10 +2408,149 @@ window.__ModuleLoader__.load({
           : h('div', { className: 'sd-epempty' }, '这个通道还没有分集'))
     }
 
-    /** 系列页：题目在前，通道分组在后，规格不进题目层。 */
-    function GroupView({ view, onOpen, onAddEpisode, onAddChannel, onEdit, onBack, onPublish, onEditChannel, onAttach }) {
+    /**
+     * 一个平台的状态：服务端 /story list 的 states 优先（label 是算好的中文，直接显示），
+     * 还没拉回来（或这个故事缺条目）就按 items 估算，保证首屏右列不是空的。
+     * 估算照抄服务端的优先级（src/host.js 的 storyPlatformStates）：没过审一律「待派生」
+     * 排第一 —— 先判空变体的话，未过审故事的 YouTube / 小红书会在首屏先闪一下「未做」。
+     * 其余同理：B站是母版直出（项目 = 母版 + B站变体），其他平台只看自己的变体。
+     */
+    function storyPlatformStateOf(story, platform, storyStates = {}) {
+      const served = storyStates?.[story?.id]?.[platform]
+      if (served?.label) return served
+      const variants = (story?.variants ?? []).filter(item => item.variantPlatform === platform)
+      const projects = platform === 'bilibili'
+        ? [story?.master, ...variants].filter(Boolean)
+        : variants
+      if (!story?.approvedAt) return { status: 'gated', label: '待派生', count: 0 }
+      if (!projects.length) return { status: 'idle', label: platform === 'bilibili' ? '未开工' : '未做', count: 0 }
+      if (projects.every(item => item.render)) {
+        // 多集的说「N 集」、单集的说「待导出」，和服务端一个口径，别来回跳
+        return projects.length > 1 && platform !== 'bilibili'
+          ? { status: 'ready', label: `${projects.length} 集`, count: projects.length }
+          : { status: 'exported', label: '待导出', count: projects.length }
+      }
+      return { status: 'working', label: '制作中', count: 0 }
+    }
+
+    /**
+     * 平台状态 → 右列着色档：已发布、已成片（ready 的「2 集 / 待切片」）绿、没开工灰，
+     * 其余（待导出 / 制作中 / 待派生）琥珀。设计稿里 2 集是 st ok 绿的。
+     */
+    const platformToneOf = status => (status === 'published' || status === 'ready'
+      ? 'ok'
+      : status === 'idle' ? 'idle' : 'wait')
+
+    /** 母版第一张竖版图：sd-cover9 用它，没出图就退灰底占位块。没切句的段按段级找。 */
+    function masterVerticalCoverOf(master) {
+      const shots = (master?.segments ?? []).flatMap(seg => (Array.isArray(seg?.shots) && seg.shots.length ? seg.shots : [seg]))
+      return shots.find(shot => shot?.verticalImagePath)?.verticalImagePath ?? null
+    }
+
+    /**
+     * 故事行中间那行母版体检：画幅 · 时长 · 章段 · 竖版图进度 · 定稿状态。
+     * 数字全部从 master item 现算 —— 列表接口只给故事和状态，行里的细节要自己拼。
+     */
+    function masterLinePartsOf(story) {
+      const master = story?.master ?? null
+      const segments = master?.segments ?? []
+      // 没切句的老项目按段算，和出竖版图按钮、服务端过审判据同一个口径；
+      // 只数 shots 的话段级项目会显示「已出 0/0 张」，跟体检条的「还缺 N 张」对不上
+      const shots = segments.flatMap(seg => (Array.isArray(seg?.shots) && seg.shots.length ? seg.shots : [seg]))
+      const done = shots.filter(shot => shot?.verticalImagePath).length
+      const total = shots.length
+      const missing = Math.max(0, total - done)
+      // 和通道规格同一个口径：高 ≥ 宽就是竖屏（settings 缺字段时算不出竖屏，落回 16:9）
+      const cfg = master?.settings ?? {}
+      const aspect = Number(cfg.height) > 0 && Number(cfg.height) >= Number(cfg.width) ? '9:16' : '16:9'
+      const chapters = master?.outline?.chapters?.length ?? 0
+      const segCount = Number(master?.counts?.segments) || segments.length
+      const head = `中文母版 ${aspect} · ${formatTimestamp(master?.totalSecs || 0)} · ${chapters} 章 ${segCount} 段`
+      // 照设计稿两种写法：定稿了说「已出 N 张」，还在补图说「出到 d / t」
+      const vertical = total === 0
+        ? '竖版图 9:16 还没出'
+        : story?.approvedAt
+          ? `竖版图 9:16 已出 ${done} 张`
+          : `竖版图 9:16 出到 ${done} / ${total}`
+      const tail = story?.approvedAt
+        ? `${monthDayOf(story.approvedAt)} 定稿`
+        : total > 0 && missing === 0
+          ? '图已出齐，等定稿'
+          : missing > 0
+            ? `竖版图还缺 ${missing} 张`
+            : '竖版图还没出'
+      return [head, vertical, tail]
+    }
+
+    /**
+     * 系列页的一个故事行：左双封面、中母版状态、右三平台状态。
+     * 整行是 div[role=button]（和 sd-ep 同一套）：行里没有嵌套按钮，点哪都算点开这个故事。
+     */
+    function StoryRow({ story, storyStates = {}, onOpenStory = () => {} }) {
+      const master = story?.master ?? null
+      const thumb = master ? projectThumb(master) : null
+      const vertical = masterVerticalCoverOf(master)
+      const approved = Boolean(story?.approvedAt)
+      const open = () => onOpenStory(story?.id)
+      const [head, verticalLine, tail] = masterLinePartsOf(story)
+      const platforms = [['bilibili', 'B站'], ['youtube', 'YouTube'], ['xiaohongshu', '小红书']]
+      return h('div', {
+        className: 'sd-storyrow', role: 'button', tabIndex: 0,
+        onClick: open,
+        onKeyDown: event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() }
+        },
+      },
+      thumb
+        ? h('img', {
+          className: 'sd-cover16',
+          src: mediaUrl(master.id, thumb.src,
+            typeof thumb.at === 'number' ? thumb.at : (thumb.at ? Date.parse(thumb.at) : undefined)),
+          alt: '', loading: 'lazy',
+        })
+        : h('span', { className: 'sd-cover16' }),
+      vertical
+        ? h('img', { className: 'sd-cover9', src: mediaUrl(master.id, vertical), alt: '', loading: 'lazy' })
+        : h('span', { className: 'sd-cover9' }),
+      h('div', { className: 'sd-stmain' },
+        h('div', { className: 'sd-stitle2' },
+          story?.title || '未命名故事',
+          master?.topic ? h('span', { className: 'sd-sub2' }, master.topic) : null,
+          h('span', { className: 'sd-pill', ...(approved ? null : { 'data-tone': 'wait' }) },
+            approved ? '母版已过审' : '母版待审')),
+        story?.brief ? h('div', { className: 'sd-sdesc' }, story.brief) : null,
+        h('div', { className: 'sd-masterline' },
+          h('span', {
+            className: 'sd-chdot',
+            style: { background: approved ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-warn-primary)' },
+          }),
+          head,
+          h('span', { style: { color: 'var(--dsw-alias-border-l1)' } }, '|'),
+          verticalLine,
+          h('span', { style: { color: 'var(--dsw-alias-border-l1)' } }, '|'),
+          tail)),
+      h('div', { className: 'sd-platcol' },
+        platforms.map(([platform, name]) => {
+          const info = storyPlatformStateOf(story, platform, storyStates)
+          return h('div', { className: 'sd-platrow', key: platform },
+            h('span', { className: 'sd-chdot', style: { background: channelMeta(platform).color } }),
+            h('span', { className: 'nm' }, name),
+            h('span', { className: 'sd-st', 'data-tone': platformToneOf(info.status) }, info.label))
+        })),
+      h('span', { className: 'sd-go' }, '›'))
+    }
+
+    /** 系列页：故事在前（在通道分区之上插的一层），通道分组在后，规格不进题目层。 */
+    function GroupView({
+      view, storyStates = {}, onOpen, onAddEpisode, onAddChannel, onEdit, onBack, onPublish,
+      onEditChannel, onAttach, onOpenStory = () => {}, onCreateStory = () => {},
+    }) {
       const stats = groupStatsOf(view)
       const group = view.group
+      const stories = view.stories ?? []
+      // 页脚两档：过审的看 approvedAt，剩下的都算待审
+      const approvedCount = stories.filter(row => row.approvedAt).length
+      const pendingCount = stories.length - approvedCount
       const fields = [
         ['母题', view.motif || '还没写'],
         ['一句话', view.brief || '还没写'],
@@ -2104,35 +2569,57 @@ window.__ModuleLoader__.load({
                     ? h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '系列设置')
                     : null,
                   h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onAddChannel }, '＋ 加通道'),
+                  // 主按钮是建故事：这一层的产出单位是故事，分集只是通道里的一行
+                  h('button', {
+                    className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                    onClick: onCreateStory,
+                  }, '＋ 新建故事'),
                   h('button', {
                     className: 'sd-btn', 'data-kind': 'primary', type: 'button',
                     onClick: () => onAddEpisode(view.channels[0]?.series.id),
                   }, '新建分集'))),
+              // 壳头副标题照设计稿：一句话 · 母题 · 故事数（通道数 / 集数挪进壳里的分区）
               h('div', { className: 'sd-sub' },
-                `${view.brief || '还没有写系列简介'} · ${view.channels.length} 条通道 · ${stats.total} 集`)),
+                [
+                  view.brief || '还没有写系列简介',
+                  view.motif ? `母题：${view.motif}` : null,
+                  `${stories.length} 个故事`,
+                ].filter(Boolean).join(' · '))),
             h('div', { className: 'sd-shell-body' },
-          h('div', { className: 'sd-section-head' },
-            h('h2', null, '通道'),
-            h('span', null, '尺寸、语言、时长、结构都挂在通道上 —— 所以一个题只有一个系列')),
-          view.channels.map(channel => h(ChannelSection, {
-            key: channel.series.id, channel, onAddEpisode, onOpen, onPublish, onEditChannel, onAttach,
-          })),
-          h('button', { className: 'sd-addch', type: 'button', onClick: onAddChannel },
-            '＋ 添加通道　YouTube Shorts · 抖音 · 视频号'),
-          group
-            ? h('section', { className: 'sd-gset' },
-              h('div', { className: 'sd-gset-head' },
-                h('b', null, '系列设定'),
-                h('span', null, '题级：语言 / 尺寸 / 时长 / 结构不在这里 —— 它们属于通道'),
-                h('span', { style: { marginLeft: 'auto' } },
-                  h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '编辑'))),
-              h('div', { className: 'sd-gset-grid' }, fields.map(([label, value]) => h('div', { className: 'sd-gset-f', key: label },
-                label,
-                h('div', { className: 'sd-gset-v' }, value)))))
-            : null,
-            )),
-          h('div', { className: 'sd-foot' },
-            h('span', null, '同一支片子发多平台不新建项目，在发布页按平台生成文案与封面即可。'))))
+              h('div', { className: 'sd-section-head' },
+                h('h2', null, `故事 · ${stories.length}`),
+                h('span', null, '每个故事先做中文母版，内容和图过审后派生各平台版本')),
+              stories.length
+                ? stories.map(story => h(StoryRow, { key: story.id, story, storyStates, onOpenStory }))
+                // 一个故事都没有也要给一句能照做的话，别让这一段空着
+                : h('div', { className: 'sd-home-empty' }, '这个题还没有故事 —— 右上角「＋ 新建故事」开一支'),
+              h('div', { className: 'sd-section-head' },
+                h('h2', null, '通道'),
+                h('span', null, '尺寸、语言、时长、结构都挂在通道上 —— 所以一个题只有一个系列')),
+              view.channels.map(channel => h(ChannelSection, {
+                key: channel.series.id, channel, onAddEpisode, onOpen, onPublish, onEditChannel, onAttach,
+              })),
+              h('button', { className: 'sd-addch', type: 'button', onClick: onAddChannel },
+                '＋ 添加通道　YouTube Shorts · 抖音 · 视频号'),
+              group
+                ? h('section', { className: 'sd-gset' },
+                  h('div', { className: 'sd-gset-head' },
+                    h('b', null, '系列设定'),
+                    h('span', null, '题级：语言 / 尺寸 / 时长 / 结构不在这里 —— 它们属于通道'),
+                    h('span', { style: { marginLeft: 'auto' } },
+                      h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onEdit }, '编辑'))),
+                  h('div', { className: 'sd-gset-grid' }, fields.map(([label, value]) => h('div', { className: 'sd-gset-f', key: label },
+                    label,
+                    h('div', { className: 'sd-gset-v' }, value)))))
+                : null)),
+          // 页脚按故事统计过审进度，顺带把派生门禁说清楚（设计稿的 statusline）
+          h('div', { className: 'sd-statusline' },
+            h('span', { className: 'sd-review-dot', 'data-level': approvedCount ? 'ok' : undefined }),
+            `${approvedCount} 个故事已过审`,
+            h('span', { className: 'sd-review-dot', 'data-level': pendingCount ? 'warn' : undefined }),
+            `${pendingCount} 个故事待审`,
+            h('span', { className: 'sp' }),
+            h('span', null, '母版未过审时，派生按钮是灰的'))))
     }
 
     /** 未归组行：不进系列也不影响发布，主页给一条能点开的窄行。 */
@@ -2155,27 +2642,37 @@ window.__ModuleLoader__.load({
         h('span', { className: 'sd-lgo' }, '›'))
     }
 
-    function HomeView({ groups = [], series = [], items = [], onOpen, onOpenGroup, onCreate, onCreateGroup, onPublish }) {
-      const views = seriesGroupsView(groups, series, items)
-      const loose = items.filter(item => !item.seriesId)
+    function HomeView({
+      groups = [], series = [], items = [], stories = [],
+      onOpen, onOpenGroup, onCreate, onCreateGroup, onPublish,
+      onOpenStory = () => {}, onCreateStory = () => {},
+    }) {
+      const views = seriesGroupsView(groups, series, items, stories)
+      const masterIds = new Set(stories.map(row => row.masterId).filter(Boolean))
+      // 未归组 = 没挂通道、也不是任何故事的成员：派生变体没有 seriesId，
+      // 不按 storyId / masterId 过滤的话，故事的母版和变体全会掉进散件堆里；
+      // 反过来不看 seriesId 的话，散件通道（solo，归不到题）里的分集会同时
+      // 出现在通道卡和「未归组」两处，N 虚增、一行两份
+      const loose = items.filter(item => !item.seriesId && !item.storyId && !masterIds.has(item.id))
       const done = items.filter(item => item.render).length
-      const running = items.filter(item => item.task?.running).length
-      // 三档互斥，加起来正好是项目数；「未成片」包含开工到一半的
-      const pending = items.filter(item => !item.render && !item.task?.running).length
+      // 待审按故事数（母版没过审的），未开工按还没写稿的项目数 —— 和设计稿三档口径一致
+      const waiting = stories.filter(row => !row.approvedAt).length
+      const idle = items.filter(item => !item.render && !item.counts?.segments).length
       const latest = items.map(item => item.updatedAt || '').sort().pop() || ''
       const head = h('div', { className: 'sd-head' },
         h('div', { className: 'sd-head-row' },
           h('div', { className: 'sd-head-title' },
             h('h1', { className: 'sd-h1' }, '我的作品'),
             h('div', { className: 'sd-sub' },
-              `${groups.length} 个系列 · ${series.length} 条通道 · ${items.length} 个项目 · ${loose.length} 条未归组`)),
+              `${groups.length} 个系列 · ${stories.length} 个故事 · ${done} 条成片 · ${loose.length} 条未归组`)),
           h('div', { className: 'sd-actions' },
             h('button', { className: 'sd-btn', type: 'button', onClick: onCreate }, '新建单条'),
-            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreateGroup }, '＋ 新建系列'))))
+            // 主按钮换成建故事；建系列的入口收进故事弹窗的「＋ 新建系列…」里
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: onCreateStory }, '＋ 新建故事'))))
       const groupSection = views.length
         ? h('section', { className: 'sd-home-section' },
           h('div', { className: 'sd-group-grid' }, views.map(view => h(GroupCard, {
-            key: view.id, view, onOpen: onOpenGroup,
+            key: view.id, view, onOpen: onOpenGroup, onOpenStory,
           }))))
         : null
       const looseSection = h('section', { className: 'sd-home-section' },
@@ -2185,13 +2682,13 @@ window.__ModuleLoader__.load({
         loose.length
           ? h('div', { className: 'sd-loose' }, loose.map(item => h(LooseRow, { key: item.id, item, onOpen })))
           : h('div', { className: 'sd-home-empty' }, '新建单条，或从系列里添加一集。'))
+      // 底部状态条照设计稿三档：已成片 / 待审（母版没过审的故事）/ 未开工（还没写稿的项目）
       const foot = h('div', { className: 'sd-foot' },
         h('span', null, `● ${done} 条已成片`),
-        h('span', null, `● ${running} 条制作中`),
-        h('span', null, `● ${pending} 条未成片`),
+        h('span', null, `● ${waiting} 条待审`),
+        h('span', null, `● ${idle} 条未开工`),
         h('span', { style: { marginLeft: 'auto' } },
-          latest ? `最后更新 ${monthDayOf(latest)} ${String(latest).slice(11, 16)}` : ''),
-        h('span', null, `全部 ${items.length} 个项目 ›`))
+          latest ? `最后更新 ${monthDayOf(latest)} ${String(latest).slice(11, 16)}` : ''))
       const empty = h('div', { className: 'sd-empty' },
         h('div', null, '还没有作品。'),
         h('div', null, '建一个系列，或者先从一条单集开始。'))
@@ -2199,6 +2696,666 @@ window.__ModuleLoader__.load({
         head,
         h('div', { className: 'sd-body' },
           items.length ? h(React.Fragment, null, groupSection, looseSection, foot) : empty))
+    }
+
+    /**
+     * 新建故事弹窗：故事名 + 所属系列（可顺手「＋ 新建系列…」）+ 母版项目。
+     * 纯 props 驱动：请求由外层 onSave 发，这里只收集字段、把服务端的中文错误显示出来，
+     * 方便测试直接渲染。选「＋ 新建系列…」时不丢掉建系列的能力 —— 新系列名随 payload 交给外层先建系列再建故事。
+     */
+    function StoryDialog({ groups = [], items = [], stories = [], groupContext = null, error = null, onClose, onSave }) {
+      const [title, setTitle] = useState('')
+      // 从系列页进来就预选那个系列（groupContext），否则落第一个系列；
+      // 一个系列都没有时直接落在「＋ 新建系列…」上，不然 groupId 是空的发出去必被 400 打回
+      const [groupId, setGroupId] = useState(groupContext?.id ?? groups[0]?.id ?? '__new__')
+      const [newGroupName, setNewGroupName] = useState('')
+      // 空字符串 = 「新建空白项目」，只有选了已有项目才带 masterId
+      const [masterId, setMasterId] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [formError, setFormError] = useState(null)
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      // 母版候选：还没被故事认领的项目。已被认领的再选会撞服务端 409，干脆不给选
+      const claimed = new Set(stories.map(row => row.masterId).filter(Boolean))
+      const candidates = items.filter(item => !item.storyId && !claimed.has(item.id))
+      const pickingNewGroup = groupId === '__new__'
+      const submit = async () => {
+        if (!title.trim()) { setFormError('先写故事名'); return }
+        if (pickingNewGroup && !newGroupName.trim()) { setFormError('先写新系列名'); return }
+        setBusy(true)
+        setFormError(null)
+        try {
+          await onSave({
+            title: title.trim(),
+            ...(pickingNewGroup ? { newGroupName: newGroupName.trim() } : { groupId }),
+            ...(masterId ? { masterId } : {}),
+          })
+        } catch (err) {
+          setFormError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '新建故事', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, '新建故事'),
+          h('div', { className: 'sd-hint' }, '故事 = 一个母版 + 它的各平台版本；母版没过审前，各平台的派生按钮是灰的。'),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-story-title' }, '故事名'),
+            h('input', {
+              id: 'sd-story-title', className: 'sd-input', value: title, autoFocus: true,
+              placeholder: '例：十一号尸体',
+              onChange: event => setTitle(event.target.value),
+            })),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-story-group' }, '所属系列'),
+            h('select', {
+              id: 'sd-story-group', className: 'sd-select', value: groupId,
+              onChange: event => setGroupId(event.target.value),
+            },
+            groups.map(group => h('option', { key: group.id, value: group.id }, group.name || '未命名系列')),
+            h('option', { value: '__new__' }, '＋ 新建系列…')),
+            pickingNewGroup
+              ? h('input', {
+                className: 'sd-input', value: newGroupName,
+                placeholder: '新系列名，例：案发之后',
+                'aria-label': '新系列名',
+                onChange: event => setNewGroupName(event.target.value),
+              })
+              : null),
+          h('div', { className: 'sd-field' },
+            h('label', { htmlFor: 'sd-story-master' }, '母版项目'),
+            h('select', {
+              id: 'sd-story-master', className: 'sd-select', value: masterId,
+              onChange: event => setMasterId(event.target.value),
+            },
+            h('option', { value: '' }, '新建空白项目（默认）'),
+            candidates.map(item => h('option', { key: item.id, value: item.id },
+              `${item.title || '未命名'}${item.seriesId ? '（已在通道里）' : ''}`))),
+            h('div', { className: 'sd-hint' }, candidates.length
+              ? '选已有项目就把它认领成这个故事的母版；新建空白项目会当场造一个最小项目当母版。'
+              : '现在没有可认领的项目，先建空白母版，回头再往里写。')),
+          (error || formError) ? h('div', { className: 'sd-error' }, error || formError) : null,
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onClose, disabled: busy }, '取消'),
+            h('button', { className: 'sd-btn', 'data-kind': 'primary', type: 'button', onClick: submit, disabled: busy },
+              busy ? '正在创建…' : '建故事'))))
+    }
+
+    // ------------------------------------------------------------------ 故事页（母版卡 + 平台矩阵）
+
+    /**
+     * 竖版图还差几张：有 shots 的段逐句算，没切句的段按段级算。
+     * 口径和服务端过审判据（masterReviewState 的 images 那条）一致 ——
+     * 两处算法一旦分叉，按钮说「出齐了」而体检条说「还缺」，用户不知道信谁。
+     */
+    function verticalMissingCount(item) {
+      const shots = (item?.segments ?? []).flatMap(seg => (Array.isArray(seg?.shots) && seg.shots.length ? seg.shots : [seg]))
+      return shots.filter(row => !row?.verticalImagePath).length
+    }
+
+    /** 出竖版图按钮的文案：缺 0 张时不是「出竖版图 0 张」，而是告诉你已经出齐。 */
+    function verticalButtonLabelOf(count) {
+      return count > 0 ? `出竖版图 ${count} 张` : '竖版图已出齐'
+    }
+
+    /**
+     * 平台格脚上的按钮怎么排：
+     *  · 有 episode → 「打开」+「导出发布包」；
+     *  · 没有 → 「派生」，母版没过审时灰的；
+     *  · X 特殊：它自己从来不派生，等小红书竖版成片切片 —— 没得切就一直灰着。
+     */
+    function platformFootOf(story, platform) {
+      const episodes = story?.platforms?.[platform]?.episodes ?? []
+      const approved = Boolean(story?.approvedAt)
+      if (platform === 'x') {
+        const rendered = episodes.find(row => row.hasRender)
+        if (rendered) return { kind: 'slice', episode: rendered }
+        return {
+          kind: 'derive', label: '派生', disabled: true,
+          hint: '先派生小红书竖版，再从成片切 60 秒',
+        }
+      }
+      if (episodes.length) return { kind: 'episodes', episode: episodes[0] }
+      return {
+        kind: 'derive', label: '派生', disabled: !approved,
+        hint: '还没做。母版过审后可直接派生。',
+      }
+    }
+
+    /**
+     * 规格标签，四格各按设计稿的排法来（不套同一个模板）：
+     * B站 = 画幅 + 分辨率 + 时长 + 封面比例；YouTube = 画幅 + 语言 + 时长 + 章数（不印分辨率）；
+     * 小红书 = 画幅 + 分辨率 + 各集时长 + 封面比例；X = 9:16 + ≤ 60s（没有变体也照印）。
+     * 还没派生的平台 specs 是空的，画幅退回母版的 —— 派生版本的规格跟着母版走。
+     */
+    function platformSpecTagsOf(platform, info = {}, master = null) {
+      if (platform === 'x') return ['9:16', '≤ 60s']
+      const specs = info.specs ?? []
+      const first = specs[0] ?? {}
+      const cfg = master?.settings ?? {}
+      const width = Number(first.width) || Number(cfg.width) || 0
+      const height = Number(first.height) || Number(cfg.height) || 0
+      const tags = []
+      if (width && height) {
+        tags.push(width > height ? '16:9' : '9:16')
+        if (platform !== 'youtube') tags.push(`${width}×${height}`)
+      }
+      if (platform === 'youtube') tags.push(specs.some(row => row.language === 'en') || !specs.length ? 'EN' : '中文')
+      const secs = (info.episodes ?? []).map(row => Number(row.secs) || 0).filter(Boolean)
+      if (secs.length) tags.push(secs.map(formatTimestamp).join(' / '))
+      const chapters = Number(master?.outline?.chapters?.length) || 0
+      if (platform === 'youtube' && chapters) tags.push(`${chapters} 章`)
+      tags.push(platform === 'bilibili' ? '4:3 封面'
+        : platform === 'xiaohongshu' ? '3:4 封面' : '')
+      return tags.filter(Boolean)
+    }
+
+    /** 文案摘录的小标题：各平台发布页要填的字段不一样，照 mockup 分开写。 */
+    const COPY_HEAD_OF = {
+      bilibili: '标题 · 简介 · 标签',
+      youtube: 'Title · Description · Tags',
+      xiaohongshu: '标题 · 正文 · 话题 · 置顶评论',
+      x: '标题 · 正文 · 话题',
+    }
+
+    /**
+     * 页脚状态条的两个数字：
+     *  · 成片 = 四格里去重后的「有 render 的 episode」（X 复用小红书的成片，不去重会翻倍）；
+     *  · 待派生 = 一集都还没有的平台数。
+     */
+    function storyStatuslineOf(story) {
+      const platforms = story?.platforms ?? {}
+      const seen = new Set()
+      let finished = 0
+      for (const info of Object.values(platforms)) {
+        for (const episode of info?.episodes ?? []) {
+          if (episode.hasRender && !seen.has(episode.id)) {
+            seen.add(episode.id)
+            finished += 1
+          }
+        }
+      }
+      const pending = Object.values(platforms).filter(info => !(info?.episodes ?? []).length).length
+      return { finished, pending }
+    }
+
+    /**
+     * 母版卡那句说明：画幅 · 时长 · 章段镜 · 出图方式 · 旁白进度，再补一句竖版同批出图的交代。
+     * 数字全从母版 item 现算；竖版图的张数放在下面体检条里说，这里不重复。
+     */
+    function masterDescOf(story) {
+      const master = story?.master
+      if (!master) return '还没有母版项目'
+      const cfg = master.settings ?? {}
+      const width = Number(cfg.width) || 0
+      const height = Number(cfg.height) || 0
+      const segments = Array.isArray(master.segments) ? master.segments : []
+      const shots = segments.flatMap(seg => (Array.isArray(seg?.shots) && seg.shots.length ? seg.shots : [seg]))
+      const chapters = master.outline?.chapters?.length ?? 0
+      const segCount = Number(master.counts?.segments) || segments.length
+      const parts = []
+      if (width && height) parts.push(`横屏 ${width}×${height}`)
+      parts.push(formatTimestamp(master.totalSecs || 0))
+      parts.push(`${chapters} 章 ${segCount} 段 ${shots.length} 镜`)
+      // 一句一镜：切过句（有 shots）或设置里就是 sentence 模式
+      if (cfg.shotMode === 'sentence' || segments.some(seg => Array.isArray(seg?.shots) && seg.shots.length)) {
+        parts.push('一句一镜')
+      }
+      const voiced = segments.filter(seg => seg?.audioPath).length
+      if (voiced) parts.push(`旁白 ${voiced} 段已配音`)
+      const head = parts.join(' · ')
+      if (!shots.length) return head
+      return `${head}。竖版同批出图 ${shots.length} 张，构图规则按竖屏重写，人物锚点一致。`
+    }
+
+    /**
+     * 母版卡那条体检条：照设计稿只放四条短句 —— 稿子体检 / 分镜图 / 竖版图 / 人物锚点。
+     * 服务端 review.rows 的 label+detail 是给「审一遍」弹窗看的整句，直接拼到这条上会变成
+     * 「稿子体检没有 error 没有错误」这种车轱辘话，所以这里按 id 重新措辞、图的张数自己数。
+     */
+    function masterChipsOf(story, review) {
+      const master = story?.master ?? {}
+      const segments = Array.isArray(master.segments) ? master.segments : []
+      const shots = segments.flatMap(seg => (Array.isArray(seg?.shots) && seg.shots.length ? seg.shots : [seg]))
+      const imgDone = shots.filter(row => row?.imagePath).length
+      const vertDone = shots.filter(row => row?.verticalImagePath).length
+      const rows = review?.rows ?? []
+      const rowOf = id => rows.find(row => row.id === id)
+      const script = rowOf('script')
+      const anchors = rowOf('anchors')
+      // 还没体检是灰点（既不是绿也不是黄），体检过才按结果着色
+      const scriptUnknown = !script || script.detail === '还没体检'
+      const anchorMissing = !anchors || anchors.detail === '没有锚点'
+      const scriptText = scriptUnknown
+        ? '稿子体检还没做'
+        : script.detail === '没有错误'
+          ? '稿子体检无错'
+          : `稿子体检 ${script.detail}`
+      const anchorText = anchorMissing ? '人物锚点未设' : `人物锚点 ${anchors.detail}`
+      return [
+        { id: 'script', level: scriptUnknown ? '' : script.ok ? 'ok' : 'warn', text: scriptText },
+        { id: 'shots', level: shots.length && imgDone === shots.length ? 'ok' : 'warn', text: `分镜图 ${imgDone} / ${shots.length}` },
+        { id: 'vertical', level: shots.length && vertDone === shots.length ? 'ok' : 'warn', text: `竖版图 ${vertDone} / ${shots.length}` },
+        // 一个锚点都没有是「未设」不是「没过」：照设计稿给灰点
+        { id: 'anchors', level: anchorMissing ? '' : anchors.ok ? 'ok' : 'warn', text: anchorText },
+      ]
+    }
+
+    /**
+     * 审一遍弹窗：四条判据列出来，全绿才放行过审。
+     * 纯展示 + 回调：过审请求由 StoryView 发，409 带回来的最新 review 和 error 从外面塞进来。
+     */
+    function ReviewDialog({
+      review = { ok: false, rows: [] }, approved = false, error = null,
+      onApprove = () => {}, onUnapprove = () => {}, onClose = () => {},
+    }) {
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const rows = review?.rows ?? []
+      const canApprove = Boolean(review?.ok)
+      const missing = rows.filter(row => !row.ok).map(row => row.label)
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '审一遍', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, '审一遍'),
+          h('div', { className: 'sd-hint' }, approved
+            ? '母版已过审。取消过审后，四个平台的派生会一起变灰。'
+            : '四条判据全绿才放行派生 —— 按服务端跑出来的结果点，别凭感觉。'),
+          rows.length
+            ? h('div', { className: 'sd-review-list' }, rows.map(row => h('div', { className: 'sd-review-row', key: row.id },
+              h('span', { className: 'sd-review-dot', 'data-level': row.ok ? 'ok' : 'warn' }),
+              h('div', { className: 'sd-review-main' },
+                h('div', { className: 'sd-review-title' }, `${row.ok ? '✓ ' : '✗ '}${row.label}`),
+                h('div', { className: 'sd-review-detail' }, row.detail)))))
+            : h('div', { className: 'sd-hint' }, '还没有体检结果'),
+          error ? h('div', { className: 'sd-error' }, error) : null,
+          h('div', { className: 'sd-review-acts' },
+            approved
+              ? h('button', { className: 'sd-btn', type: 'button', onClick: onUnapprove }, '取消过审')
+              : h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                disabled: !canApprove,
+                // 置灰时说清楚还差哪几条，别让人对着灰按钮猜
+                title: canApprove ? undefined : `还差：${missing.join('、')}`,
+                onClick: onApprove,
+              }, '过审并放行派生'))))
+    }
+
+    /** 派生选择弹窗：YouTube / 小红书 / X 三行，各带当前状态；母版没过审时整组灰掉。 */
+    function DeriveDialog({
+      story = {}, onDerive = async () => true, onOpenPublish = () => {}, onClose = () => {},
+    }) {
+      const boxRef = useRef(null)
+      useDialog(onClose, boxRef)
+      const approved = Boolean(story.approvedAt)
+      const rows = [['youtube', 'YouTube'], ['xiaohongshu', '小红书'], ['x', 'X']]
+      return h('div', { className: 'sd-mask', ...maskHandlers(onClose) },
+        h('div', { className: 'sd-dialog', role: 'dialog', 'aria-label': '派生版本', 'aria-modal': 'true', ref: boxRef },
+          h('h3', null, '派生版本'),
+          h('div', { className: 'sd-hint' }, approved
+            ? '母版已过审，选一个平台开始派生；派生出来的版本挂在同一个故事下。'
+            : '母版还没过审 —— 先「审一遍」把四条判据过完，派生才会放行。'),
+          rows.map(([platform, name]) => {
+            const info = story.platforms?.[platform] ?? {}
+            const foot = platformFootOf(story, platform)
+            const tone = platformToneOf(info.status ?? 'idle')
+            // 已经有版本的平台不再给派生：服务端也会 409 拦一道，重复点只会白弹一次错
+            const hasVersion = (info.episodes ?? []).length > 0
+            const disabled = !approved || (platform === 'x' ? Boolean(foot.disabled) : hasVersion)
+            // 提示语要说当前这个按钮真正卡在哪：X 卡的是「没有可切的竖版成片」，不是有没有版本
+            const hint = !approved
+              ? '母版还没过审'
+              : platform === 'x'
+                ? foot.hint
+                : hasVersion
+                  ? '这个平台已经有版本了，从平台卡打开'
+                  : (foot.disabled ? foot.hint : undefined)
+            return h('div', { className: 'sd-derow', key: platform },
+              h('span', { className: 'sd-chdot', style: { background: channelMeta(platform).color } }),
+              h('span', { className: 'nm' }, name),
+              h('span', { className: 'sd-pill', 'data-tone': tone }, info.label ?? '未做'),
+              foot.kind === 'slice'
+                ? h('button', {
+                  className: 'sd-btn', type: 'button',
+                  onClick: () => { onOpenPublish(foot.episode.id); onClose() },
+                }, '去切片')
+                : h('button', {
+                  className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                  // X 没有可切的竖版成片时永远灰；另外两个平台看母版过审 + 有没有版本
+                  disabled,
+                  title: hint,
+                  onClick: async () => {
+                    const ok = await onDerive(platform)
+                    if (ok !== false) onClose()
+                  },
+                }, '派生'))
+          }),
+          h('div', { className: 'sd-dialog-foot' },
+            h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: onClose }, '关闭'))))
+    }
+
+    /**
+     * 故事页（纯展示）：母版卡 + 四格平台矩阵 + 派生关系说明 + 状态条。
+     * 数据全从 props 来（story = /story view 返回体，data = /state 全量），
+     * 请求都在 StoryView 里发 —— 这样测试可以直接喂夹具渲染，不用起服务。
+     */
+    function StoryPage({
+      story = {}, data = {}, onBack = () => {}, onOpenItem = () => {}, onOpenPublish = () => {},
+      onReload = async () => {}, onApprove = async () => {}, onUnapprove = async () => {}, onDerive = async () => true,
+    }) {
+      const [reviewOpen, setReviewOpen] = useState(false)
+      const [deriveOpen, setDeriveOpen] = useState(false)
+      // 409 时服务端会把最新 review 一起回来：盖在 story.review 上，弹窗当场刷新
+      const [reviewOverride, setReviewOverride] = useState(null)
+      const [reviewError, setReviewError] = useState(null)
+      const items = data.items ?? []
+      const group = (data.groups ?? []).find(row => row.id === story.groupId) ?? null
+      const master = story.master ?? null
+      const approved = Boolean(story.approvedAt)
+      const review = reviewOverride ?? story.review ?? { ok: false, rows: [] }
+      const statusline = storyStatuslineOf(story)
+
+      const itemOf = id => (id === master?.id ? master : items.find(row => row.id === id) ?? null)
+
+      const approve = async () => {
+        setReviewError(null)
+        try {
+          await onApprove()
+          // 成功后服务端那份 review 已经随 view 回来了，别让旧的盖住它
+          setReviewOverride(null)
+        } catch (err) {
+          setReviewError(err.message)
+          if (err.body?.review) setReviewOverride(err.body.review)
+        }
+      }
+
+      const unapprove = async () => {
+        setReviewError(null)
+        try {
+          await onUnapprove()
+          setReviewOverride(null)
+        } catch (err) {
+          setReviewError(err.message)
+        }
+      }
+
+      const platformKeys = ['bilibili', 'youtube', 'xiaohongshu', 'x']
+
+      const thumbNode = (episode, platform) => {
+        const item = itemOf(episode.id)
+        const thumb = item ? projectThumb(item) : null
+        const cfg = item?.settings ?? {}
+        const vertical = Number(cfg.width) > 0 && Number(cfg.height) > 0
+          ? Number(cfg.height) > Number(cfg.width)
+          : platform === 'xiaohongshu' || platform === 'x'
+        // 母版的封面走 view 给的 horizontalCover（第一张分镜图），比现翻 segments 更准
+        const rel = episode.id === master?.id && master.horizontalCover
+          ? master.horizontalCover
+          : thumb?.src ?? null
+        const ratio = vertical ? '9' : '16'
+        if (!rel) return h('span', { className: 'sd-pthumb', 'data-ratio': ratio })
+        const at = thumb?.at
+        return h('img', {
+          className: 'sd-pthumb', 'data-ratio': ratio, alt: '', loading: 'lazy',
+          src: mediaUrl(episode.id, rel, typeof at === 'number' ? at : (at ? Date.parse(at) : undefined)),
+        })
+      }
+
+      const platformCard = platform => {
+        const info = story.platforms?.[platform] ?? {}
+        const episodes = info.episodes ?? []
+        const foot = platformFootOf(story, platform)
+        const meta = channelMeta(platform)
+        const thumbs = episodes.map(episode => thumbNode(episode, platform))
+        const specTags = platformSpecTagsOf(platform, info, story.master ?? null)
+        return h('article', {
+          className: 'sd-pcard', key: platform,
+          ...(foot.kind === 'derive' && foot.disabled ? { 'data-locked': '1' } : null),
+        },
+        h('div', { className: 'sd-phead' },
+          h('span', { className: 'sd-chdot', style: { background: meta.color } }),
+          h('b', null, meta.label),
+          h('span', { className: 'mode' }, info.mode ?? '')),
+        h('div', { className: 'sd-pbody' },
+          thumbs.length > 1
+            ? h('div', { className: 'sd-pthumbs' }, thumbs)
+            : thumbs[0] ?? null,
+          episodes.length
+            ? h('div', { className: 'sd-pname' },
+              episodes.map(row => row.title || '未命名').join(' · ')
+              // 小红书多集时补一句切断说明，不然两行标题看着像重复的两条
+              + (platform === 'xiaohongshu' && episodes.length > 1 ? '（母版按章切断，每集独立冷开场）' : ''))
+            : null,
+          specTags.length
+            ? h('div', { className: 'sd-pspec' }, specTags.map(tag => h('span', { className: 'kb', key: tag }, tag)))
+            : null,
+          info.copy
+            ? h('div', { className: 'sd-pcopy' },
+              h('span', { className: 'h' }, COPY_HEAD_OF[platform] ?? '标题 · 简介 · 文案'),
+              h('br'),
+              h('span', { className: 'txt' }, info.copy))
+            : null,
+          foot.kind !== 'episodes' && foot.kind !== 'slice'
+            ? h('div', { className: 'sd-lockmsg' }, foot.hint)
+            : null,
+          h('div', { className: 'sd-pfoot' },
+            h('span', { className: 'sd-pill', 'data-tone': platformToneOf(info.status ?? 'idle') },
+              info.date ? `${info.label ?? ''} ${info.date}` : info.label ?? '未做'),
+            foot.kind === 'episodes'
+              ? h(React.Fragment, null,
+                h('button', {
+                  className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                  onClick: () => onOpenItem(foot.episode.id),
+                }, '打开'),
+                h('button', {
+                  className: 'sd-btn', type: 'button',
+                  onClick: () => onOpenPublish(foot.episode.id),
+                }, '导出发布包'))
+              : foot.kind === 'slice'
+                ? h('button', {
+                  className: 'sd-btn', type: 'button',
+                  onClick: () => onOpenPublish(foot.episode.id),
+                }, '去切片')
+                : h('button', {
+                  className: 'sd-btn', type: 'button',
+                  disabled: Boolean(foot.disabled),
+                  title: foot.disabled ? foot.hint : undefined,
+                  onClick: () => onDerive(platform),
+                }, foot.label ?? '派生'))))
+      }
+
+      return h(React.Fragment, null,
+        h('div', { className: 'sd-head' },
+          h('button', {
+            className: 'sd-crumb', type: 'button',
+            onClick: () => onBack(group),
+          }, group ? `‹ ${group.name} › 故事` : '‹ 我的作品 › 故事'),
+          h('div', { className: 'sd-head-row' },
+            h('div', { className: 'sd-head-title' },
+              h('h1', { className: 'sd-h1' }, story.title || '未命名故事'),
+              h('div', { className: 'sd-sub' },
+                master?.topic
+                  ? `${master.topic}${story.motif ? ` · 母题：${story.motif}` : ''}`
+                  : story.motif ? `母题：${story.motif}` : (story.brief || '还没有母版'))),
+            h('div', { className: 'sd-actions' },
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'ghost', type: 'button',
+                disabled: !master,
+                onClick: () => master && onOpenItem(master.id),
+              }, '看母版'),
+              h('button', {
+                className: 'sd-btn', 'data-kind': 'primary', type: 'button',
+                onClick: () => setDeriveOpen(true),
+              }, '＋ 派生版本')))),
+        h('div', { className: 'sd-body sd-series-page' },
+          h('section', { className: 'sd-master' },
+            master?.horizontalCover
+              ? h('img', {
+                className: 'sd-m16', alt: '',
+                // 带 updatedAt 当版本号：重出图后 URL 变，浏览器才不会拿旧封面
+                src: mediaUrl(master.id, master.horizontalCover, master.updatedAt ? Date.parse(master.updatedAt) : undefined),
+              })
+              : h('span', { className: 'sd-m16' }),
+            h('div', { className: 'sd-m9wrap' },
+              master?.verticalCover
+                ? h('img', {
+                  className: 'sd-m9', alt: '',
+                  src: mediaUrl(master.id, master.verticalCover, master.updatedAt ? Date.parse(master.updatedAt) : undefined),
+                })
+                // 竖版图没出齐时给灰占位，不留一个裂图图标
+                : h('span', { className: 'sd-m9' }),
+              h('span', null, '9:16 竖版图')),
+            h('div', { className: 'sd-minfo' },
+              h('div', { className: 'sd-mtitle' },
+                '中文母版',
+                h('span', { className: 'sd-pill', ...(approved ? null : { 'data-tone': 'wait' }) },
+                  approved ? `已过审 · ${monthDayOf(story.approvedAt)} 定稿` : '母版待审')),
+              h('div', { className: 'sd-mdesc' }, masterDescOf(story)),
+              h('div', { className: 'sd-mrow' },
+                masterChipsOf(story, review).flatMap((chip, index, list) => [
+                  h('span', {
+                    key: `d-${chip.id}`, className: 'sd-review-dot',
+                    ...(chip.level ? { 'data-level': chip.level } : null),
+                    style: { marginTop: 0 },
+                  }),
+                  h('span', { key: `t-${chip.id}` }, chip.text),
+                  index < list.length - 1
+                    ? h('span', { key: `s-${chip.id}`, style: { color: 'var(--dsw-alias-border-l1)' } }, '|')
+                    : null,
+                ]))),
+            h('div', { className: 'sd-macts' },
+              h('button', { className: 'sd-btn', 'data-kind': 'ghost', type: 'button', onClick: () => setReviewOpen(true) }, '审一遍'),
+              h('button', {
+                className: 'sd-btn', type: 'button',
+                disabled: !master,
+                onClick: () => master && onOpenPublish(master.id),
+              }, '导出母版'))),
+          h('div', { className: 'sd-mgrid' }, platformKeys.map(platformCard)),
+          h('div', { className: 'sd-noteline' },
+            '派生关系：',
+            h('b', { style: { color: 'var(--dsw-alias-brand-primary)' } }, '英文版'),
+            '复制母版分镜图并本地化重写旁白 · ',
+            h('b', { style: { color: 'var(--dsw-alias-brand-primary)' } }, '小红书'),
+            '复用母版事实与人物锚点，竖版图另出、稿子按章切断 · ',
+            h('b', { style: { color: 'var(--dsw-alias-brand-primary)' } }, 'X'),
+            '从任一竖版成片切片。母版改稿后，已派生版本会标「过期」并提示重出。'),
+          h('div', { className: 'sd-statusline' },
+            h('span', { className: 'sd-review-dot', 'data-level': approved ? 'ok' : 'warn' }),
+            approved ? '母版已过审' : '母版待审',
+            h('span', { className: 'sd-review-dot', 'data-level': statusline.finished ? 'ok' : undefined }),
+            `${statusline.finished} 条成片`,
+            h('span', { className: 'sd-review-dot' }),
+            `${statusline.pending} 条待派生`,
+            h('span', { className: 'sp' }),
+            h('span', null, '英文版暂不人工审稿'))),
+        reviewOpen
+          ? h(ReviewDialog, {
+            review, approved, error: reviewError,
+            onApprove: approve, onUnapprove: unapprove,
+            onClose: () => { setReviewOpen(false); setReviewError(null) },
+          })
+          : null,
+        deriveOpen
+          ? h(DeriveDialog, {
+            story, onDerive, onOpenPublish,
+            onClose: () => setDeriveOpen(false),
+          })
+          : null)
+    }
+
+    /**
+     * 故事页容器：负责拉 /story view、发过审 / 取消过审 / 派生，
+     * 页面长什么样全交给 StoryPage（纯 props）。404 时提示一句就停，不渲染空页面。
+     */
+    function StoryView({
+      storyId, data = {}, onBack = () => {}, onOpenItem = () => {}, onOpenPublish = () => {},
+      onReload = async () => {}, setNotice = () => {},
+    }) {
+      const [story, setStory] = useState(null)
+      const [error, setError] = useState(null)
+      const seqRef = useRef(0)
+      // setNotice 每轮渲染都可能是新引用：收进 ref，不能因为它变了就重发 view 请求
+      const noticeRef = useRef(setNotice)
+      noticeRef.current = setNotice
+      const reloadView = useCallback(async () => {
+        if (!storyId) { setError('没有选中故事'); return }
+        const mine = ++seqRef.current
+        try {
+          const result = await post('story', { op: 'view', id: storyId })
+          // 旧响应晚回来不能盖掉新响应
+          if (mine !== seqRef.current) return
+          setStory(result?.story ?? null)
+          setError(null)
+        } catch (err) {
+          if (mine !== seqRef.current) return
+          setError(err.message)
+          // 404：故事刚被删了 —— 提示一句就停在这，别渲染一张空故事页
+          if (err?.status === 404) {
+            setStory(null)
+            noticeRef.current?.({ tone: 'error', text: err.message })
+          }
+        }
+      }, [storyId])
+
+      // 换了一个故事先把上一个的页面收起来：加载态里点不了旧故事的按钮，
+      // 声明在拉取 effect 前面，保证「清空 → 拉新的」这个顺序
+      useEffect(() => { setStory(null); setError(null) }, [storyId])
+      useEffect(() => { reloadView() }, [reloadView])
+
+      const approve = useCallback(async () => {
+        await post('story', { op: 'approve', id: storyId })
+        noticeRef.current?.('母版已过审，四个平台可以派生了')
+        await onReload()
+        await reloadView()
+      }, [storyId, onReload, reloadView])
+
+      const unapprove = useCallback(async () => {
+        await post('story', { op: 'unapprove', id: storyId })
+        noticeRef.current?.('已取消过审，各平台派生重新变灰')
+        await onReload()
+        await reloadView()
+      }, [storyId, onReload, reloadView])
+
+      /** 派生：成功回 true（弹窗好关掉），失败在服务端中文错误上停住并回 false。 */
+      const derive = useCallback(async platform => {
+        try {
+          const result = await post('story', { op: 'derive', id: storyId, platform })
+          if (platform === 'youtube') noticeRef.current?.('英文派生任务已开始')
+          else if (platform === 'xiaohongshu') noticeRef.current?.(`已派生 ${result?.ids?.length ?? 0} 集竖版`)
+          else noticeRef.current?.('派生任务已开始')
+          await onReload()
+          await reloadView()
+          return true
+        } catch (err) {
+          noticeRef.current?.({ tone: 'error', text: err.message })
+          return false
+        }
+      }, [storyId, onReload, reloadView])
+
+      if (error && !story) {
+        return h(React.Fragment, null,
+          h('div', { className: 'sd-head' },
+            h('button', { className: 'sd-crumb', type: 'button', onClick: () => onBack(null) }, '‹ 返回'),
+            h('div', { className: 'sd-head-row' },
+              h('div', { className: 'sd-head-title' },
+                h('h1', { className: 'sd-h1' }, '故事'),
+                h('div', { className: 'sd-sub' }, '故事没能打开')))),
+          h('div', { className: 'sd-body' }, h('div', { className: 'sd-error' }, error)))
+      }
+      if (!story) {
+        return h(React.Fragment, null,
+          h('div', { className: 'sd-head' },
+            h('button', { className: 'sd-crumb', type: 'button', onClick: () => onBack(null) }, '‹ 返回'),
+            h('div', { className: 'sd-head-row' },
+              h('div', { className: 'sd-head-title' },
+                h('h1', { className: 'sd-h1' }, '故事'),
+                h('div', { className: 'sd-sub' }, '正在读故事…')))),
+          h('div', { className: 'sd-body' }, h('div', { className: 'sd-hint' }, '正在拉故事页数据…')))
+      }
+      return h(StoryPage, {
+        story, data, onBack, onOpenItem, onOpenPublish, onReload,
+        onApprove: approve, onUnapprove: unapprove, onDerive: derive,
+      })
     }
 
     // ------------------------------------------------------------------ 全局页（人物 / 素材 / 发布 / 数据）
@@ -4578,6 +5735,8 @@ window.__ModuleLoader__.load({
       const imageTotal = item.counts.imageTotal ?? item.counts.segments
       const imageDone = item.counts.imageDone ?? item.counts.imaged
       const missing = Math.max(0, imageTotal - imageDone)
+      // 竖版图缺几张：9:16 按竖屏构图另出、不裁横版，母版过审前必须出齐（体检条盯的就是它）
+      const verticalMissing = verticalMissingCount(item)
       const shotMode = (settings.shotMode ?? 'segment') === 'sentence'
       const shotCount = item.counts.shots ?? 0
       // 只补切提示词坏掉的段，其他段一个字都不动
@@ -4817,6 +5976,12 @@ window.__ModuleLoader__.load({
                 onAction('image', { id: item.id, force: true }, null)
               },
             }, '全部重出图'),
+            h('button', {
+              className: 'sd-btn', type: 'button',
+              disabled: busy || Boolean(item.task?.running) || verticalMissing === 0,
+              title: '9:16 按竖屏构图重出、不裁横版；母版过审前要出齐',
+              onClick: () => onAction('image/vertical', { id: item.id }, '竖版图任务已开始'),
+            }, verticalButtonLabelOf(verticalMissing)),
             shotMode && shotCount
               ? h('button', {
                 className: 'sd-btn', type: 'button', disabled: busy || Boolean(item.task?.running),
@@ -8647,7 +9812,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // 客户端没有组件测试运行时；暴露无副作用的状态机给 node:test 做竞态回归。
       // Project 是自包含组件（只吃 props），导出给渲染冒烟测试挂载用
-      __test: { createSerialSaveRunner, StoryDesk, Project, IdeasView, HomeView, GroupCard, GroupView, ChannelSection, EpisodeRow, LooseRow, GroupDialog, seriesGroupsView, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, ScriptPage, VoicePage, AnchorPage, AnchorCard, RenderPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate, tabDone, pickCoverRef, unsavedRefLineCount, bumpBusyCounts, api },
+      __test: { createSerialSaveRunner, StoryDesk, Project, IdeasView, HomeView, GroupCard, GroupView, StoryRow, ChannelSection, EpisodeRow, LooseRow, GroupDialog, seriesGroupsView, groupCoverOf, groupStatsOf, storyPlatLights, storyRowMeta, storyPlatformStateOf, masterLinePartsOf, StoryDialog, StoryView, StoryPage, ReviewDialog, DeriveDialog, verticalMissingCount, verticalButtonLabelOf, platformFootOf, platformSpecTagsOf, storyStatuslineOf, masterDescOf, ImagePage, SeriesDialog, AttachProjectDialog, NewDialog, PublishPage, ScriptPage, VoicePage, AnchorPage, AnchorCard, RenderPage, projectThumb, segmentsNeedingPromptRepair, anchorsToFinalize, latestAnchorCandidate, tabDone, pickCoverRef, unsavedRefLineCount, bumpBusyCounts, api },
       apply(ctx) {
         // 中央面板：侧栏条目 id 就是 main 的 key
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MAIN_KEY }, StoryDesk))

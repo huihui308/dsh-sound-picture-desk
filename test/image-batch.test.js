@@ -440,3 +440,39 @@ test('锁定画面不会被自动切句重画', { timeout: 90_000 }, async t => 
   assert.equal(fake.stats.requests, 1, '只该补第二段缺的那张图')
   assert.ok(state.items[0].segments[1].shots[0].imagePath)
 })
+
+test('段级出图的项目也能出竖版图：图记在段上，任务不炸', { timeout: 90_000 }, async t => {
+  if (!(await requireFfmpeg(t))) return
+  const b64 = await makePng()
+  const fake = fakeImageServer(b64)
+  await new Promise(resolve => fake.server.listen(0, '127.0.0.1', resolve))
+  const endpoint = `http://127.0.0.1:${fake.server.address().port}/v1`
+  const itemId = 'bk_vertical_segment'
+  // shotMode=segment（默认值）的老项目：横版图落在段上，没有 shots
+  const segments = [{
+    id: 'seg_1', idx: 0, text: '第 1 段旁白。',
+    imagePrompt: '冷蓝雨夜，一个人站在案卷桌前。',
+    imagePath: 'images/s001.png', imageAt: 1700000000000, shots: [],
+  }]
+  const host = await mountHost({
+    itemId, segments, settings: { shotMode: 'segment', imageEndpoint: endpoint },
+    fake: { close: fake.server.close.bind(fake.server) },
+  })
+  try {
+    const started = await fetch(host.base + '/image/vertical', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: itemId }),
+    })
+    assert.equal(started.status, 200)
+    const { taskOf } = await import('../src/jobs.js')
+    const result = await taskOf(itemId).promise
+    assert.equal(result.ok, true, result.error)
+    assert.equal(fake.stats.requests, 1)
+    const state = JSON.parse(await readFile(join(host.home, 'sound-picture-desk', 'state.json'), 'utf8'))
+    const seg = state.items[0].segments[0]
+    // 段级项目没有 shots，竖版图必须记回段上：记不上的话过审判据永远说「还缺 1 张」
+    assert.equal(seg.verticalImagePath, 'images/v-s001.png')
+    assert.ok(!seg.error, '出图成功不能留下失败标记')
+  } finally {
+    await host.cleanup()
+  }
+})

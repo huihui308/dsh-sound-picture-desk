@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>声画工作台 · 故事工作区效果图</title>
+<style>
+  :root{
+    --bg-base:#16110d; --bg-l1:#1c1611; --bg-l2:#261e16; --bg-l3:#31271c;
+    --label-1:#f1e6d3; --label-2:#b6a48c; --label-3:#82725f;
+    --line-1:#3a2d22; --line-2:#2b2219;
+    --brand:#d9a441; --brand-hi:#e3b357; --on-brand:#1a130c;
+    --ok:#7fa46f; --warn:#d9a441; --idle:#82725f; --bad:#c76a5a;
+    --bili:#fb7299; --yt:#ff4d4d; --xhs:#ff2e4d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg-base);color:var(--label-1);
+    font-family:"WenQuanYi Zen Hei","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size:13px;-webkit-font-smoothing:antialiased}
+  .frame{display:none;width:1440px;height:900px;overflow:hidden}
+  body[data-view="home"] #home,body[data-view="group"] #group,body[data-view="story"] #story{display:flex}
+
+  /* rail */
+  .rail{width:258px;flex:0 0 258px;background:var(--bg-l1);border-right:1px solid var(--line-1);
+    padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+  .brand{display:flex;align-items:center;gap:9px;padding:2px 8px 14px}
+  .logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(145deg,#e8bd63,#b8842c);
+    display:grid;place-items:center;color:#231a10;font-weight:700;font-size:12px}
+  .brand b{font-size:13px;font-weight:600;letter-spacing:.2px}
+  .brand em{font-style:normal;font-size:10px;color:var(--label-3);margin-left:auto}
+  .glabel{font-size:10.5px;color:var(--label-3);letter-spacing:.08em;padding:12px 9px 5px}
+  .nav{display:flex;align-items:center;gap:9px;height:30px;padding:0 9px;border-radius:7px;
+    color:var(--label-2);font-size:12.5px}
+  .nav .ic{width:14px;height:14px;border-radius:4px;border:1.4px solid currentColor;opacity:.75}
+  .nav.active{background:var(--bg-l3);color:var(--label-1);font-weight:600}
+  .nav.active .ic{color:var(--brand);border-color:var(--brand);opacity:1}
+  .nav .n{margin-left:auto;font-size:10.5px;color:var(--label-3)}
+  .rail-fill{flex:1}
+
+  .pane{flex:1;min-width:0;display:flex;flex-direction:column;padding:0 26px;overflow:hidden}
+  .head{padding:20px 0 14px}
+  .hrow{display:flex;align-items:flex-end;gap:12px}
+  .h1{font-size:18px;font-weight:650;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--label-3);margin-top:6px}
+  .hrow .acts{margin-left:auto;display:flex;gap:8px}
+  .btn{height:29px;padding:0 12px;border-radius:7px;border:1px solid var(--line-1);
+    background:var(--bg-l2);color:#e8dcc8;font-size:12px;font-family:inherit;
+    display:inline-flex;align-items:center;gap:6px}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand);font-weight:600}
+  .btn.ghost{background:transparent}
+  .btn.sm{height:26px;padding:0 10px;font-size:11.5px}
+  .btn[disabled]{opacity:.42;cursor:not-allowed}
+  .crumb{font-size:11.5px;color:var(--label-3);margin-bottom:9px;display:flex;align-items:center;gap:6px}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+
+  /* ===== 主页 ===== */
+  .series{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .scard{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:13px;overflow:hidden;
+    display:flex;flex-direction:column}
+  .cover{position:relative;aspect-ratio:16/9;background:var(--bg-l2)}
+  .cover img{width:100%;height:100%;object-fit:cover;display:block;opacity:.94}
+  .cover .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(22,17,13,.05),rgba(22,17,13,.6))}
+  .cover .tag{position:absolute;top:9px;left:10px;height:20px;padding:0 8px;border-radius:6px;
+    background:rgba(22,17,13,.72);font-size:10.5px;color:#e9dcc6;display:flex;align-items:center;gap:5px;
+    border:1px solid rgba(241,230,211,.1)}
+  .cover .right{position:absolute;bottom:9px;right:10px;font-size:10.5px;color:#d9cbb4}
+  .sbody{padding:11px 13px 13px;display:flex;flex-direction:column;gap:9px;flex:1}
+  .sname{display:flex;align-items:center;gap:7px;font-size:14.5px;font-weight:650}
+  .sname .chev{margin-left:auto;color:var(--label-3);font-size:13px}
+  .sbrief{font-size:11.5px;line-height:1.55;color:var(--label-2);height:36px;overflow:hidden}
+  .stories{display:flex;flex-direction:column;gap:5px;margin-top:2px}
+  .storyline{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:8px;
+    background:var(--bg-l2);border:1px solid transparent}
+  .storyline:hover{border-color:var(--line-1)}
+  .sthumb{width:30px;height:30px;border-radius:5px;object-fit:cover;background:var(--bg-l3);flex:0 0 30px}
+  .sthumb.v{width:20px;height:28px;flex:0 0 20px;border-radius:4px}
+  .stitle{font-size:11.5px;color:#e3d6c0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .plats{display:flex;gap:4px;align-items:center}
+  .pd{width:7px;height:7px;border-radius:50%;position:relative}
+  .pd[data-p="bili"]{background:var(--bili)} .pd[data-p="yt"]{background:var(--yt)}
+  .pd[data-p="xhs"]{background:var(--xhs)} .pd[data-p="x"]{background:#8d9aa8}
+  .pd.off{background:var(--bg-l3);border:1px solid var(--line-1);box-sizing:border-box}
+  .stmeta{font-size:10px;color:var(--label-3);display:flex;align-items:center;gap:5px}
+  .sfoot{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--label-3);margin-top:auto}
+  .sfoot .line{flex:1;height:1px;background:var(--line-2)}
+  .sect{display:flex;align-items:baseline;gap:9px;margin:22px 0 10px}
+  .sect .t{font-size:12.5px;font-weight:600;color:#e4d7c1}
+  .sect .d{font-size:11px;color:var(--label-3)}
+  .loose{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px}
+  .lrow{display:flex;align-items:center;gap:11px;padding:7px;border-radius:9px;border:1px solid transparent}
+  .lthumb{width:72px;height:40px;border-radius:6px;object-fit:cover;background:var(--bg-l2);flex:0 0 72px}
+  .ltitle{font-size:12.5px;color:#e6dac5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lmeta{font-size:10.5px;color:var(--label-3);margin-top:3px;display:flex;align-items:center;gap:6px}
+  .statusline{margin-top:auto;padding:12px 0 16px;border-top:1px solid var(--line-2);
+    display:flex;align-items:center;gap:8px;font-size:11px;color:var(--label-3)}
+  .statusline .dot{margin-right:1px;margin-left:12px}
+  .statusline .dot:first-child{margin-left:0}
+  .statusline .sp{flex:1}
+
+  /* ===== 系列页（故事列表） ===== */
+  .shell{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:13px;margin-bottom:14px;
+    display:flex;flex-direction:column}
+  .shell-head{padding:13px 15px;border-bottom:1px solid var(--line-2)}
+  .shell-titlerow{display:flex;align-items:flex-start;gap:12px}
+  .shell-head .sub{margin-top:5px}
+  .shell-body{padding:12px 15px 14px}
+  .secthead{display:flex;align-items:center;gap:9px;padding:2px 2px 9px}
+  .secthead b{font-size:12.5px;font-weight:600;color:#eadfcb}
+  .secthead .hint{font-size:11px;color:var(--label-3)}
+  .secthead .btn{margin-left:auto}
+  .storyrow{display:flex;align-items:center;gap:13px;padding:10px;border-radius:10px;
+    background:var(--bg-l2);border:1px solid var(--line-2);margin-bottom:8px}
+  .storyrow:hover{border-color:var(--line-1);background:var(--bg-l3)}
+  .cover16{width:112px;height:63px;border-radius:7px;object-fit:cover;background:var(--bg-l3);flex:0 0 112px}
+  .cover9{width:44px;height:78px;border-radius:6px;object-fit:cover;background:var(--bg-l3);flex:0 0 44px}
+  .storyrow .main{flex:1;min-width:0}
+  .stitle2{font-size:13.5px;font-weight:600;color:#ecdfc9;display:flex;align-items:center;gap:8px}
+  .stitle2 .sub2{font-size:11px;font-weight:400;color:var(--label-3)}
+  .sdesc{font-size:11px;color:var(--label-2);margin-top:5px;line-height:1.5}
+  .masterline{display:flex;align-items:center;gap:7px;margin-top:7px;font-size:10.5px;color:var(--label-3)}
+  .pill{height:18px;padding:0 7px;border-radius:5px;font-size:10px;display:inline-flex;align-items:center;gap:4px;
+    background:rgba(127,164,111,.14);color:#9dbf8d;border:1px solid rgba(127,164,111,.22)}
+  .pill.wait{background:rgba(217,164,65,.13);color:#e0b96a;border-color:rgba(217,164,65,.24)}
+  .pill.idle{background:rgba(241,230,211,.05);color:#b5a58e;border-color:var(--line-2)}
+  .pill.gray{background:rgba(241,230,211,.04);color:#8d7f6c;border-color:var(--line-2)}
+  .platcol{display:flex;flex-direction:column;gap:5px;flex:0 0 152px}
+  .platrow{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--label-2)}
+  .platrow .nm{width:52px;color:var(--label-3)}
+  .platrow .mini{width:26px;height:15px;border-radius:3px;object-fit:cover;background:var(--bg-3)}
+  .platrow .st{margin-left:auto;font-size:9.5px;color:var(--label-3)}
+  .platrow .st.ok{color:#9dbf8d} .platrow .st.wait{color:#e0b96a} .platrow .st.idle{color:#8d7f6c}
+  .storyrow .go{font-size:13px;color:var(--label-3);flex:0 0 auto}
+
+  /* ===== 故事页（平台矩阵） ===== */
+  .master{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:13px;padding:14px 15px;
+    display:flex;gap:16px;align-items:center;margin-bottom:14px}
+  .master .m16{width:196px;height:110px;border-radius:8px;object-fit:cover;background:var(--bg-l3);flex:0 0 196px}
+  .master .m9{width:62px;height:110px;border-radius:7px;object-fit:cover;background:var(--bg-l3);flex:0 0 62px}
+  .master .m9wrap{display:flex;flex-direction:column;gap:6px;align-items:center}
+  .master .m9wrap span{font-size:9.5px;color:var(--label-3)}
+  .master .minfo{flex:1;min-width:0}
+  .master .mtitle{font-size:15px;font-weight:650;color:#eee1cb;display:flex;align-items:center;gap:9px}
+  .master .mdesc{font-size:11.5px;color:var(--label-2);margin-top:6px;line-height:1.55}
+  .master .mrow{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:10.5px;color:var(--label-3)}
+  .master .macts{margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end;flex:0 0 auto}
+  .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+  .pcard{background:var(--bg-l1);border:1px solid var(--line-2);border-radius:12px;overflow:hidden;
+    display:flex;flex-direction:column}
+  .pcard.locked{opacity:.62}
+  .phead{display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:1px solid var(--line-2)}
+  .phead b{font-size:12.5px;font-weight:600;color:#eadfcb}
+  .phead .mode{margin-left:auto;font-size:9.5px;color:var(--label-3);background:var(--bg-l2);
+    border:1px solid var(--line-2);border-radius:4px;padding:1px 6px}
+  .pbody{padding:11px 12px 12px;display:flex;flex-direction:column;gap:9px;flex:1}
+  .pthumbs{display:flex;gap:7px}
+  .pthumb{width:100%;border-radius:6px;object-fit:cover;background:var(--bg-l3);display:block}
+  .pthumb.w16{aspect-ratio:16/9}
+  .pthumb.w9{aspect-ratio:9/16;width:62px}
+  .pname{font-size:12px;color:#e3d6c0;line-height:1.45}
+  .pspec{font-size:10px;color:var(--label-3);display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .pspec .kb{background:var(--bg-l2);border:1px solid var(--line-2);border-radius:4px;padding:0 5px}
+  .pcopy{font-size:10.5px;color:var(--label-2);line-height:1.5;
+    background:var(--bg-l2);border:1px solid var(--line-2);border-radius:7px;padding:7px 8px}
+  .pcopy .h{font-size:9.5px;color:var(--label-3);letter-spacing:.04em}
+  .pfoot{margin-top:auto;display:flex;align-items:center;gap:7px;padding-top:8px;
+    border-top:1px solid var(--line-2);font-size:10px;color:var(--label-3)}
+  .pfoot .btn{margin-left:auto}
+  .lockmsg{border:1px dashed var(--line-1);border-radius:8px;padding:10px;text-align:center;
+    color:var(--label-3);font-size:10.5px;line-height:1.6}
+  .noteline{margin-top:12px;font-size:10.5px;color:var(--label-3);line-height:1.7}
+</style>
+</head>
+<body data-view="home">
+
+<!-- ============ 主页 ============ -->
+<div class="frame" id="home">
+  <aside class="rail">
+    <div class="brand"><span class="logo">声</span><b>声画工作台</b><em>v1.5.0</em></div>
+    <div class="glabel">管理工作台</div>
+    <div class="nav active"><span class="ic"></span>主页<span class="n">3</span></div>
+    <div class="nav"><span class="ic"></span>选题池</div>
+    <div class="nav"><span class="ic"></span>人物库</div>
+    <div class="nav"><span class="ic"></span>素材库</div>
+    <div class="glabel">产出</div>
+    <div class="nav"><span class="ic"></span>发布<span class="n">8</span></div>
+    <div class="nav"><span class="ic"></span>数据</div>
+    <div class="rail-fill"></div>
+    <div class="nav"><span class="ic"></span>回收站</div>
+    <div class="nav"><span class="ic"></span>设置</div>
+  </aside>
+
+  <main class="pane">
+    <div class="head">
+      <div class="hrow">
+        <div>
+          <div class="h1">我的作品</div>
+          <div class="sub">3 个系列 · 4 个故事 · 8 条成片 · 5 条未归组</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost">新建单条</button>
+          <button class="btn primary">＋ 新建故事</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="series">
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/ser-case.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--ok)"></span>4 / 4 已成片</span>
+          <span class="right">最近 12-08</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">案发之后<span class="chev">›</span></div>
+          <div class="sbrief">鹤岗 1·28 大案：烧掉了脸，却漏了那枚文身。</div>
+          <div class="stories">
+            <div class="storyline">
+              <img class="sthumb" src="covers/master-bili.jpg" alt="">
+              <span class="stitle">十一号尸体</span>
+              <span class="plats"><i class="pd" data-p="bili"></i><i class="pd" data-p="yt"></i><i class="pd" data-p="xhs"></i></span>
+              <span class="stmeta">母版已过审</span>
+            </div>
+          </div>
+          <div class="sfoot"><span>真实案件</span><span class="line"></span><span>1 个故事 · 3 平台</span></div>
+        </div>
+      </article>
+
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/ser-ali.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--warn)"></span>2 / 3 已成片</span>
+          <span class="right">最近 12-07</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">走到今天<span class="chev">›</span></div>
+          <div class="sbrief">阿里巴巴从 1999 到今天：一个人、一个时代、182 亿。</div>
+          <div class="stories">
+            <div class="storyline">
+              <img class="sthumb" src="covers/story-ali-master.jpg" alt="">
+              <span class="stitle">阿里巴巴走到今天</span>
+              <span class="plats"><i class="pd" data-p="bili"></i><i class="pd" data-p="yt"></i><i class="pd" data-p="xhs"></i></span>
+              <span class="stmeta">母版待审</span>
+            </div>
+          </div>
+          <div class="sfoot"><span>人物传记</span><span class="line"></span><span>1 个故事 · 3 平台</span></div>
+        </div>
+      </article>
+
+      <article class="scard">
+        <div class="cover">
+          <img src="covers/ser-print.jpg" alt="">
+          <div class="veil"></div>
+          <span class="tag"><span class="dot" style="background:var(--ok)"></span>1 / 1 已成片</span>
+          <span class="right">最近 12-03</span>
+        </div>
+        <div class="sbody">
+          <div class="sname">历史里的一天<span class="chev">›</span></div>
+          <div class="sbrief">从抄书匠的饭碗里，看印刷术怎样重写欧洲。</div>
+          <div class="stories">
+            <div class="storyline">
+              <img class="sthumb" src="covers/story-print.jpg" alt="">
+              <span class="stitle">印刷术没有杀死抄书匠</span>
+              <span class="plats"><i class="pd" data-p="bili"></i><i class="pd off" data-p="yt"></i><i class="pd off" data-p="xhs"></i></span>
+              <span class="stmeta">仅 B站</span>
+            </div>
+          </div>
+          <div class="sfoot"><span>文艺复兴</span><span class="line"></span><span>1 个故事 · 1 平台</span></div>
+        </div>
+      </article>
+    </div>
+
+    <div class="sect">
+      <span class="t">未归组 · 5</span>
+      <span class="d">还没放进系列的项目，不影响发布，也不占主页主视觉</span>
+    </div>
+    <div class="loose">
+      <div class="lrow"><img class="lthumb" src="covers/loose-yl.jpg" alt="">
+        <div><div class="ltitle">三十六人出玉门</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 西行</div></div></div>
+      <div class="lrow"><img class="lthumb" src="covers/cover-bili.jpg" alt="">
+        <div><div class="ltitle">杯酒释兵权</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 隋唐至宋</div></div></div>
+      <div class="lrow"><img class="lthumb" src="covers/cover-yt.jpg" alt="">
+        <div><div class="ltitle">玄武门之夜</div>
+          <div class="lmeta"><span class="dot" style="background:var(--ok)"></span>已成片 · 隋唐至宋</div></div></div>
+    </div>
+
+    <div class="statusline">
+      <span class="dot" style="background:var(--ok)"></span>8 条已成片
+      <span class="dot" style="background:var(--warn)"></span>1 条待审
+      <span class="dot" style="background:var(--idle)"></span>4 条未开工
+      <span class="sp"></span>
+      <span>最后更新 12-09 21:04</span>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 系列页：故事列表 ============ -->
+<div class="frame" id="group">
+  <aside class="rail">
+    <div class="brand"><span class="logo">声</span><b>声画工作台</b><em>v1.5.0</em></div>
+    <div class="glabel">管理工作台</div>
+    <div class="nav active"><span class="ic"></span>主页</div>
+    <div class="nav"><span class="ic"></span>选题池</div>
+    <div class="nav"><span class="ic"></span>人物库</div>
+    <div class="nav"><span class="ic"></span>素材库</div>
+    <div class="glabel">产出</div>
+    <div class="nav"><span class="ic"></span>发布<span class="n">8</span></div>
+    <div class="nav"><span class="ic"></span>数据</div>
+    <div class="rail-fill"></div>
+    <div class="nav"><span class="ic"></span>回收站</div>
+    <div class="nav"><span class="ic"></span>设置</div>
+  </aside>
+
+  <main class="pane">
+    <div class="head">
+      <div class="crumb">‹ 我的作品</div>
+      <div class="hrow">
+        <div>
+          <div class="h1">案发之后</div>
+          <div class="sub">鹤岗 1·28 大案 · 母题：冷蓝雨夜、案卷桌面、红色线索笔 · 1 个故事</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost">系列设置</button>
+          <button class="btn primary">＋ 新建故事</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="shell">
+      <div class="shell-body">
+        <div class="secthead">
+          <b>故事 · 1</b>
+          <span class="hint">每个故事先做中文母版，内容和图过审后派生各平台版本</span>
+          <button class="btn sm ghost">排序</button>
+        </div>
+
+        <div class="storyrow">
+          <img class="cover16" src="covers/master-bili.jpg" alt="">
+          <img class="cover9" src="covers/vert-up.jpg" alt="">
+          <div class="main">
+            <div class="stitle2">十一号尸体<span class="sub2">1995 鹤岗「1·28」特大持枪抢劫案</span>
+              <span class="pill">母版已过审</span></div>
+            <div class="sdesc">烧掉了脸，却漏了那枚文身 —— 从一具认不出身份的尸体，讲清三个人被撬开的那个夜晚。</div>
+            <div class="masterline">
+              <span class="dot" style="background:var(--ok)"></span>
+              中文母版 16:9 · 12:22 · 8 章 46 段
+              <span style="color:var(--line-1)">|</span>
+              竖版图 9:16 已出 160 张
+              <span style="color:var(--line-1)">|</span>
+              12-09 定稿
+            </div>
+          </div>
+          <div class="platcol">
+            <div class="platrow"><span class="dot" style="background:var(--bili)"></span><span class="nm">B站</span>
+              <span class="st ok">已发布</span></div>
+            <div class="platrow"><span class="dot" style="background:var(--yt)"></span><span class="nm">YouTube</span>
+              <span class="st wait">待导出</span></div>
+            <div class="platrow"><span class="dot" style="background:var(--xhs)"></span><span class="nm">小红书</span>
+              <span class="st ok">2 集</span></div>
+          </div>
+          <span class="go">›</span>
+        </div>
+
+        <div class="storyrow">
+          <img class="cover16" src="covers/story-ali-master.jpg" alt="">
+          <img class="cover9" src="covers/story-alibaba.jpg" alt="">
+          <div class="main">
+            <div class="stitle2">阿里巴巴走到今天<span class="sub2">18 个人、50 万、182 亿罚单</span>
+              <span class="pill wait">母版待审</span></div>
+            <div class="sdesc">一次处罚怎么逼出十八个人的十年 —— 哪一步是拐点，哪一步只是时代。</div>
+            <div class="masterline">
+              <span class="dot" style="background:var(--warn)"></span>
+              中文母版 16:9 · 12:04 · 10 章 12 段
+              <span style="color:var(--line-1)">|</span>
+              竖版图 9:16 出到 70 / 70
+              <span style="color:var(--line-1)">|</span>
+              图已出齐，等定稿
+            </div>
+          </div>
+          <div class="platcol">
+            <div class="platrow"><span class="dot" style="background:var(--bili)"></span><span class="nm">B站</span>
+              <span class="st wait">待派生</span></div>
+            <div class="platrow"><span class="dot" style="background:var(--yt)"></span><span class="nm">YouTube</span>
+              <span class="st idle">未做</span></div>
+            <div class="platrow"><span class="dot" style="background:var(--xhs)"></span><span class="nm">小红书</span>
+              <span class="st idle">未做</span></div>
+          </div>
+          <span class="go">›</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="shell">
+      <div class="shell-body">
+        <div class="secthead"><b>系列设定 · 题级</b>
+          <span class="hint">语言 / 尺寸 / 时长 / 结构不在这里 —— 它们属于母版与各平台版本</span></div>
+        <div class="masterline" style="font-size:11px">
+          <span style="width:74px;color:var(--label-3)">母题</span><span style="color:#dcccb4">冷蓝雨夜、案卷桌面、红色线索笔、时钟与地图</span>
+          <span style="width:74px;color:var(--label-3);margin-left:14px">人物锁</span><span style="color:#dcccb4">未设</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="statusline">
+      <span class="dot" style="background:var(--ok)"></span>1 个故事已过审
+      <span class="dot" style="background:var(--warn)"></span>1 个故事待审
+      <span class="sp"></span>
+      <span>母版未过审时，派生按钮是灰的</span>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 故事页：平台矩阵 ============ -->
+<div class="frame" id="story">
+  <aside class="rail">
+    <div class="brand"><span class="logo">声</span><b>声画工作台</b><em>v1.5.0</em></div>
+    <div class="glabel">管理工作台</div>
+    <div class="nav active"><span class="ic"></span>主页</div>
+    <div class="nav"><span class="ic"></span>选题池</div>
+    <div class="nav"><span class="ic"></span>人物库</div>
+    <div class="nav"><span class="ic"></span>素材库</div>
+    <div class="glabel">产出</div>
+    <div class="nav"><span class="ic"></span>发布<span class="n">8</span></div>
+    <div class="nav"><span class="ic"></span>数据</div>
+    <div class="rail-fill"></div>
+    <div class="nav"><span class="ic"></span>回收站</div>
+    <div class="nav"><span class="ic"></span>设置</div>
+  </aside>
+
+  <main class="pane">
+    <div class="head">
+      <div class="crumb">‹ 案发之后 › 故事</div>
+      <div class="hrow">
+        <div>
+          <div class="h1">十一号尸体</div>
+          <div class="sub">1995 鹤岗「1·28」特大持枪抢劫案 · 母题：冷蓝雨夜、案卷桌面、红色线索笔</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost">看母版</button>
+          <button class="btn primary">＋ 派生版本</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="master">
+      <img class="m16" src="covers/master-bili.jpg" alt="">
+      <div class="m9wrap"><img class="m9" src="covers/vert-up.jpg" alt=""><span>9:16 竖版图</span></div>
+      <div class="minfo">
+        <div class="mtitle">中文母版 <span class="pill">已过审 · 12-09 定稿</span></div>
+        <div class="mdesc">横屏 1920×1080 · 12:22 · 8 章 46 段 160 镜 · 一句一镜 · 旁白 3 段已配音。
+          竖版 1080×1920 同批出图 160 张，构图规则按竖屏重写，人物锚点一致。</div>
+        <div class="mrow">
+          <span class="dot" style="background:var(--ok)"></span>稿子体检无错
+          <span style="color:var(--line-1)">|</span>
+          <span class="dot" style="background:var(--ok)"></span>分镜图 160 / 160
+          <span style="color:var(--line-1)">|</span>
+          <span class="dot" style="background:var(--ok)"></span>竖版图 160 / 160
+          <span style="color:var(--line-1)">|</span>
+          <span class="dot" style="background:var(--idle)"></span>人物锚点未设
+        </div>
+      </div>
+      <div class="macts">
+        <button class="btn sm ghost">审一遍</button>
+        <button class="btn sm">导出母版</button>
+      </div>
+    </div>
+
+    <div class="mgrid">
+      <!-- B站 -->
+      <article class="pcard">
+        <div class="phead"><span class="dot" style="background:var(--bili)"></span><b>B站</b>
+          <span class="mode">母版直出</span></div>
+        <div class="pbody">
+          <img class="pthumb w16" src="covers/cover-bili.jpg" alt="">
+          <div class="pname">十一号尸体：鹤岗 1·28 大案如何被一处文身认出</div>
+          <div class="pspec"><span class="kb">16:9</span><span class="kb">1920×1080</span><span class="kb">12:22</span><span class="kb">4:3 封面</span></div>
+          <div class="pcopy"><span class="h">标题 · 简介 · 标签</span><br>鹤岗 1·28 大案：烧掉了脸，却漏了那枚文身。｜知识·人文历史</div>
+          <div class="pfoot"><span class="pill ok">已发布 12-09</span>
+            <button class="btn sm ghost">导出发布包</button></div>
+        </div>
+      </article>
+
+      <!-- YouTube -->
+      <article class="pcard">
+        <div class="phead"><span class="dot" style="background:var(--yt)"></span><b>YouTube</b>
+          <span class="mode">英文派生</span></div>
+        <div class="pbody">
+          <img class="pthumb w16" src="covers/ver-youtube.jpg" alt="">
+          <div class="pname">Body No. 11: How a Tattoo Cracked the Hegang January 28 Case</div>
+          <div class="pspec"><span class="kb">16:9</span><span class="kb">EN</span><span class="kb">12:06</span><span class="kb">8 章</span></div>
+          <div class="pcopy"><span class="h">Title · Description · Tags</span><br>Body No. 11 — the tattoo that cracked the Hegang case.</div>
+          <div class="pfoot"><span class="pill wait">数字核对通过 · 未人工审</span>
+            <button class="btn sm ghost">导出发布包</button></div>
+        </div>
+      </article>
+
+      <!-- 小红书 -->
+      <article class="pcard">
+        <div class="phead"><span class="dot" style="background:var(--xhs)"></span><b>小红书</b>
+          <span class="mode">竖版 · 切断 2 集</span></div>
+        <div class="pbody">
+          <div class="pthumbs">
+            <img class="pthumb w9" src="covers/vert-up.jpg" alt="">
+            <img class="pthumb w9" src="covers/vert-down.jpg" alt="">
+          </div>
+          <div class="pname">上集 · 下集　（母版按章切断，每集独立冷开场）</div>
+          <div class="pspec"><span class="kb">9:16</span><span class="kb">1080×1920</span><span class="kb">6:04 / 5:58</span><span class="kb">3:4 封面</span></div>
+          <div class="pcopy"><span class="h">标题 · 正文 · 话题 · 置顶评论</span><br>烧掉了脸，为什么漏了左臂文身。</div>
+          <div class="pfoot"><span class="pill ok">已成片 2 / 2</span>
+            <button class="btn sm ghost">导出发布包</button></div>
+        </div>
+      </article>
+
+      <!-- X -->
+      <article class="pcard">
+        <div class="phead"><span class="dot" style="background:#8d9aa8"></span><b>X</b>
+          <span class="mode">60 秒切片</span></div>
+        <div class="pbody">
+          <img class="pthumb w9" src="covers/vert-down.jpg" alt="">
+          <div class="pname">从小红书下集切 60 秒</div>
+          <div class="pspec"><span class="kb">9:16</span><span class="kb">≤ 60s</span></div>
+          <div class="lockmsg">还没做。<br>母版过审后可直接派生。</div>
+          <div class="pfoot"><span class="pill gray">未派生</span>
+            <button class="btn sm" disabled>派生</button></div>
+        </div>
+      </article>
+    </div>
+
+    <div class="noteline">
+      派生关系：<b style="color:#cbb99f">英文版</b>复制母版分镜图并本地化重写旁白 ·
+      <b style="color:#cbb99f">小红书</b>复用母版事实与人物锚点，竖版图另出、稿子按章切断 ·
+      <b style="color:#cbb99f">X</b>从任一竖版成片切片。母版改稿后，已派生版本会标「过期」并提示重出。
+    </div>
+
+    <div class="statusline">
+      <span class="dot" style="background:var(--ok)"></span>母版已过审
+      <span class="dot" style="background:var(--ok)"></span>3 条成片
+      <span class="dot" style="background:var(--idle)"></span>1 条待派生
+      <span class="sp"></span>
+      <span>英文版暂不人工审稿</span>
+    </div>
+  </main>
+</div>
+
+<script>
+  const v = new URLSearchParams(location.search).get('view') || 'home';
+  document.body.dataset.view = v;
+</script>
+</body>
+</html>

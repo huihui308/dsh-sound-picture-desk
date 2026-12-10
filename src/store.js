@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { normalizePublish } from './publish/rules.js'
 import { structureOf } from './structures.js'
+import { normalizeStoryRow, storyIdFor, storyKeyOf, topicDisplayTitle } from './stories.js'
 
 export function dshHome(env = process.env) {
   return env.DSH_HOME || join(homedir(), '.dsh')
@@ -105,7 +106,7 @@ export function stageOf(item) {
 }
 
 export function emptyState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [], series: [], groups: [] }
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [], ideas: [], series: [], groups: [], stories: [] }
 }
 
 /**
@@ -185,6 +186,115 @@ export function normalizeSeriesRow(row = {}) {
   }
 }
 
+
+/**
+ * 把项目自动归并成故事：一个题 + 一支片。
+ *
+ * 归并规则：
+ * 1. 按「系列（题）× 题面键」分组；派生项目跟源项目的题面走，
+ *    所以中英文版本落进同一个故事，不会因为题面不同裂成两个。
+ * 2. 母版选中文横屏长解说（事实、人物、意象都在它身上）；没有就退回横屏中文。
+ * 3. 剩下的按平台分版本：英文派生 → YouTube，竖屏 → 小红书，横屏中文 → B站。
+ * 4. 母版按过审判据自动定稿：合格才算放行派生，不合格的打回待审。
+ */
+function migrateStories(state) {
+  const items = state.items.filter(item => !item.deletedAt)
+  const byId = new Map(items.map(item => [item.id, item]))
+  // 母版进回收站也算「项目还在」：软删只是打个时间戳，7 天内随时能还原。
+  // 按存活项目筛的话，删母版那一次读就会把整条故事（含 approvedAt）丢掉，
+  // 还原回来只剩一条空故事，过审门禁凭空重置；同批变体也会掉出故事、散进主页未归组。
+  const allById = new Map(state.items.map(item => [item.id, item]))
+  const seriesById = new Map((state.series ?? []).map(row => [row.id, row]))
+  const groupById = new Map((state.groups ?? []).map(row => [row.id, row]))
+  const live = state.stories.filter(row => row.masterId && allById.has(row.masterId))
+  const liveIds = new Set(live.map(row => row.id))
+  const claimed = new Set(live.map(row => row.masterId))
+  // 已经挂在活故事上的项目不再重新分桶。派生出来的版本没有 seriesId，
+  // 重新分桶会落到下面「没归组」的分支，把 storyId 抹掉。
+  for (const item of items) {
+    if (item.storyId && liveIds.has(item.storyId)) claimed.add(item.id)
+  }
+  // 母版的 storyId 由它身上那条故事反填：故事在、母版没挂 storyId 时两个字段会各说各话，
+  // 散件过滤和「项目已被认领」的判断都会认错（母版在回收站里时 byId 里没有它，不动）
+  for (const row of live) {
+    const master = byId.get(row.masterId)
+    if (master && master.storyId !== row.id) master.storyId = row.id
+  }
+
+  // 项目归到哪支片：题面键（跟着派生根）
+  const keyOf = item => {
+    const series = seriesById.get(item.seriesId)
+    const groupId = series?.groupId && groupById.has(series.groupId) ? series.groupId : ''
+    return `${groupId}::${storyKeyOf(item, byId)}`
+  }
+  const buckets = new Map()
+  for (const item of items) {
+    if (claimed.has(item.id)) continue
+    const key = keyOf(item)
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key).push(item)
+  }
+
+  const created = []
+  for (const [, bucket] of buckets) {
+    // 只归到某个题下的项目才成故事；没归组的项目还是主页的散件
+    const groupId = keyOf(bucket[0]).split('::')[0]
+    if (!groupId) {
+      for (const item of bucket) delete item.storyId
+      continue
+    }
+    const master = pickMaster(bucket)
+    if (!master) {
+      for (const item of bucket) delete item.storyId
+      continue
+    }
+    const story = normalizeStoryRow({
+      id: storyIdFor(master.id),
+      groupId,
+      title: topicDisplayTitle(master),
+      brief: String(master.angle ?? '').trim() || String(groupById.get(groupId)?.brief ?? ''),
+      motif: String(groupById.get(groupId)?.motif ?? ''),
+      masterId: master.id,
+      approvedAt: '',
+      createdAt: master.createdAt ?? '',
+      updatedAt: master.updatedAt ?? '',
+    })
+    for (const item of bucket) {
+      item.storyId = story.id
+      if (item.id === master.id) {
+        delete item.variantPlatform
+        continue
+      }
+      item.variantPlatform = platformOfVariant(item)
+    }
+    created.push(story)
+  }
+  state.stories = [...live, ...created].map(normalizeStoryRow).filter(Boolean)
+  // 故事引用的项目彻底没了（连回收站里都没有）才撤掉故事；在回收站里的母版还原得回来
+  state.stories = state.stories.filter(row => allById.has(row.masterId))
+}
+
+/** 母版优先选中文横屏长解说：事实、人物锚点、意象都在它身上。 */
+function pickMaster(bucket) {
+  const landscape = item => Number(item.settings?.width) > Number(item.settings?.height)
+  const portrait = item => Number(item.settings?.height) > Number(item.settings?.width)
+  const isLong = item => item.format === 'long' || item.settings?.format === 'long'
+  const zh = item => (item.language ?? 'zh') !== 'en'
+  return bucket.find(item => zh(item) && landscape(item) && isLong(item))
+    ?? bucket.find(item => zh(item) && landscape(item))
+    ?? bucket.find(item => zh(item))
+    ?? bucket[0]
+}
+
+/** 版本归哪个平台：英文派生 → YouTube，竖屏 → 小红书，横屏中文 → B站。 */
+function platformOfVariant(item) {
+  const width = Number(item.settings?.width) || 0
+  const height = Number(item.settings?.height) || 0
+  if (height > width) return 'xiaohongshu'
+  if ((item.language ?? 'zh') === 'en') return 'youtube'
+  return 'bilibili'
+}
+
 /** 老的或无字段的 state 补齐结构，读一次就够。 */
 export function migrateState(raw) {
   const state = raw && typeof raw === 'object' ? raw : emptyState()
@@ -222,6 +332,11 @@ export function migrateState(raw) {
   state.items.forEach(item => {
     item.language = item.language === 'en' ? 'en' : 'zh'
   })
+  // 故事层：一支片 = 一个题 + 它的各平台版本。母版是中文 16:9 的原片。
+  state.stories = (Array.isArray(state.stories) ? state.stories : [])
+    .map(normalizeStoryRow)
+    .filter(Boolean)
+  migrateStories(state)
   state.ideas = Array.isArray(state.ideas) ? state.ideas : []
   // era / field / hook 三件套是矩阵视图的分组依据，老条目可能没有，补空串
   state.ideas.forEach(row => {
